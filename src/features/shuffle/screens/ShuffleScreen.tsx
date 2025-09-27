@@ -39,6 +39,13 @@ const formatKoreanDateTime = (value: number) => {
   return `${date.getFullYear()}년 ${pad(date.getMonth() + 1)}월 ${pad(date.getDate())}일 ${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}`;
 };
 
+const formatLocationLabel = (latitude?: number | null, longitude?: number | null) => {
+  if (latitude == null || longitude == null) {
+    return '위치 정보 없음';
+  }
+  return `${latitude.toFixed(3)}°, ${longitude.toFixed(3)}°`;
+};
+
 export const ShuffleScreen = () => {
   const notes = useNotesStore((state) => state.notes);
   const setLikeScore = useNotesStore((state) => state.setLikeScore);
@@ -111,6 +118,26 @@ export const ShuffleScreen = () => {
   const currentNoteId = deckOrder[currentIndex];
   const currentNote = currentNoteId ? noteMap.get(currentNoteId) ?? null : null;
   const remainingCount = currentNote ? Math.max(deckLength - currentIndex - 1, 0) : 0;
+
+  const likeOpacity = pan.x.interpolate({
+    inputRange: [0, HORIZONTAL_THRESHOLD],
+    outputRange: [0, 1],
+    extrapolate: 'clamp',
+  });
+  const dislikeOpacity = pan.x.interpolate({
+    inputRange: [-HORIZONTAL_THRESHOLD, 0],
+    outputRange: [1, 0],
+    extrapolate: 'clamp',
+  });
+  const skipOpacity = pan.y.interpolate({
+    inputRange: [-VERTICAL_THRESHOLD, -VERTICAL_THRESHOLD * 0.3, 0, VERTICAL_THRESHOLD * 0.3, VERTICAL_THRESHOLD],
+    outputRange: [1, 0, 0, 0, 1],
+    extrapolate: 'clamp',
+  });
+  const tilt = pan.x.interpolate({
+    inputRange: [-200, 0, 200],
+    outputRange: ['-8deg', '0deg', '8deg'],
+  });
 
   const resetPosition = useCallback(() => {
     Animated.spring(pan, {
@@ -241,6 +268,10 @@ export const ShuffleScreen = () => {
 
   const proximityActive = useProximity && coords;
 
+  const locationLabel = !useProximity && currentNote
+    ? formatLocationLabel(currentNote.latitude, currentNote.longitude)
+    : null;
+
   return (
     <View style={[styles.container, { backgroundColor: colors.background }]}>
       <View style={styles.headerRow}>
@@ -255,7 +286,7 @@ export const ShuffleScreen = () => {
           ]}
           onPress={toggleProximity}
         >
-          <Text style={styles.proximityEmoji}>🗺</Text>
+          <Text style={styles.proximityEmoji}>📍</Text>
           <View
             style={[
               styles.statusBadge,
@@ -268,7 +299,6 @@ export const ShuffleScreen = () => {
           </View>
         </TouchableOpacity>
       </View>
-
       {loadingLocation && (
         <View style={styles.loadingRow}>
           <ActivityIndicator />
@@ -282,14 +312,29 @@ export const ShuffleScreen = () => {
             style={[
               styles.card,
               { backgroundColor: colors.card, shadowColor: colors.iconShadow },
-              { transform: [{ translateX: pan.x }, { translateY: pan.y }, { rotate: pan.x.interpolate({ inputRange: [-200, 0, 200], outputRange: ['-8deg', '0deg', '8deg'] }) }] },
+              { transform: [{ translateX: pan.x }, { translateY: pan.y }, { rotate: tilt }] },
             ]}
             {...panResponder.panHandlers}
           >
+            <View pointerEvents="none" style={styles.swipeOverlay}>
+              <Animated.View style={[styles.swipeBadge, styles.swipeBadgeLike, { opacity: likeOpacity }]}>
+                <Text style={styles.swipeBadgeLabel}>좋아요</Text>
+              </Animated.View>
+              <Animated.View style={[styles.swipeBadge, styles.swipeBadgeDislike, { opacity: dislikeOpacity }]}>
+                <Text style={styles.swipeBadgeLabel}>싫어요</Text>
+              </Animated.View>
+              <Animated.View style={[styles.swipeBadge, styles.swipeBadgeSkip, { opacity: skipOpacity }]}>
+                <Text style={styles.swipeBadgeLabel}>스킵</Text>
+              </Animated.View>
+            </View>
             <View style={styles.cardHeader}>
               <Text style={[styles.cardMeta, { color: colors.mutedText }]}>남은 노트 {remainingCount}개</Text>
               <Text style={[styles.cardMeta, { color: colors.mutedText }]}>좋아요 {currentNote.likeScore}</Text>
             </View>
+            {locationLabel && (
+              <Text style={[styles.cardMeta, styles.locationMeta, { color: colors.mutedText }]}>📍 {locationLabel}</Text>
+            )}
+
             <View style={styles.cardBody}>
               <Text style={[styles.noteContent, { color: colors.text }]}>{currentNote.content}</Text>
             </View>
@@ -386,6 +431,46 @@ const styles = StyleSheet.create({
     elevation: 4,
     gap: 16,
   },
+  swipeOverlay: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    bottom: 0,
+    padding: 20,
+    pointerEvents: 'none',
+  },
+  swipeBadge: {
+    position: 'absolute',
+    paddingHorizontal: 18,
+    paddingVertical: 10,
+    borderRadius: 999,
+    borderWidth: 2,
+  },
+  swipeBadgeLike: {
+    top: 24,
+    left: 24,
+    borderColor: '#f43f5e',
+    backgroundColor: 'rgba(244, 63, 94, 0.18)',
+  },
+  swipeBadgeDislike: {
+    top: 24,
+    right: 24,
+    borderColor: '#64748b',
+    backgroundColor: 'rgba(100, 116, 139, 0.2)',
+  },
+  swipeBadgeSkip: {
+    bottom: 24,
+    alignSelf: 'center',
+    borderColor: '#2563eb',
+    backgroundColor: 'rgba(37, 99, 235, 0.18)',
+  },
+  swipeBadgeLabel: {
+    color: '#fff',
+    fontWeight: '700',
+    fontSize: 14,
+    letterSpacing: 1.2,
+  },
   cardHeader: {
     flexDirection: 'row',
     justifyContent: 'space-between',
@@ -393,6 +478,9 @@ const styles = StyleSheet.create({
   cardMeta: {
     fontSize: 13,
     fontWeight: '600',
+  },
+  locationMeta: {
+    marginTop: -6,
   },
   cardBody: {
     flexGrow: 1,
