@@ -9,7 +9,7 @@ import {
   View,
 } from 'react-native';
 import { useNotesStore } from '@/store/useNotesStore';
-import { distanceInMeters, getCurrentPosition } from '@/services/location';
+import { distanceInMeters, getCurrentPosition, reverseGeocodeShort } from '@/services/location';
 import { useTheme } from '@/theme';
 
 const ACTION_BUTTONS = [
@@ -39,13 +39,6 @@ const formatKoreanDateTime = (value: number) => {
   return `${date.getFullYear()}년 ${pad(date.getMonth() + 1)}월 ${pad(date.getDate())}일 ${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}`;
 };
 
-const formatLocationLabel = (latitude?: number | null, longitude?: number | null) => {
-  if (latitude == null || longitude == null) {
-    return '위치 정보 없음';
-  }
-  return `${latitude.toFixed(3)}°, ${longitude.toFixed(3)}°`;
-};
-
 export const ShuffleScreen = () => {
   const notes = useNotesStore((state) => state.notes);
   const setLikeScore = useNotesStore((state) => state.setLikeScore);
@@ -58,6 +51,7 @@ export const ShuffleScreen = () => {
   const [deckOrder, setDeckOrder] = useState<string[]>([]);
   const [currentIndex, setCurrentIndex] = useState(0);
   const [history, setHistory] = useState<number[]>([]);
+  const [locationLabels, setLocationLabels] = useState<Record<string, string>>({});
 
   const deckSignatureRef = useRef<string>('');
   const pan = useRef(new Animated.ValueXY()).current;
@@ -118,6 +112,7 @@ export const ShuffleScreen = () => {
   const currentNoteId = deckOrder[currentIndex];
   const currentNote = currentNoteId ? noteMap.get(currentNoteId) ?? null : null;
   const remainingCount = currentNote ? Math.max(deckLength - currentIndex - 1, 0) : 0;
+  const currentNoteLabel = currentNote ? locationLabels[currentNote.id] : undefined;
 
   const likeOpacity = pan.x.interpolate({
     inputRange: [0, HORIZONTAL_THRESHOLD],
@@ -266,10 +261,51 @@ export const ShuffleScreen = () => {
     setUseProximity((prev) => !prev);
   }, []);
 
+useEffect(() => {
+    if (!currentNote || useProximity) {
+      return;
+    }
+    if (currentNoteLabel) {
+      return;
+    }
+    if (currentNote.latitude == null || currentNote.longitude == null) {
+      setLocationLabels((prev) => {
+        if (prev[currentNote.id]) {
+          return prev;
+        }
+        return { ...prev, [currentNote.id]: '위치 정보 없음' };
+      });
+      return;
+    }
+    let cancelled = false;
+    reverseGeocodeShort({ latitude: currentNote.latitude, longitude: currentNote.longitude })
+      .then((label) => {
+        if (cancelled) return;
+        setLocationLabels((prev) => {
+          if (prev[currentNote.id]) {
+            return prev;
+          }
+          return { ...prev, [currentNote.id]: label };
+        });
+      })
+      .catch(() => {
+        if (cancelled) return;
+        setLocationLabels((prev) => {
+          if (prev[currentNote.id]) {
+            return prev;
+          }
+          return { ...prev, [currentNote.id]: '위치 확인 실패' };
+        });
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [currentNote, currentNoteLabel, useProximity]);
+
   const proximityActive = useProximity && coords;
 
   const locationLabel = !useProximity && currentNote
-    ? formatLocationLabel(currentNote.latitude, currentNote.longitude)
+    ? currentNoteLabel ?? (currentNote.latitude != null && currentNote.longitude != null ? '위치 확인 중...' : '위치 정보 없음')
     : null;
 
   return (
