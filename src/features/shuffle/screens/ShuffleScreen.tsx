@@ -8,6 +8,7 @@ import {
   TouchableOpacity,
   View,
 } from 'react-native';
+import * as Haptics from 'expo-haptics';
 import { useNotesStore } from '@/store/useNotesStore';
 import { distanceInMeters, getCurrentPosition, reverseGeocodeShort } from '@/services/location';
 import { useTheme } from '@/theme';
@@ -21,14 +22,25 @@ const ACTION_BUTTONS = [
 
 type ActionKey = typeof ACTION_BUTTONS[number]['key'];
 
+type HapticKey = 'like' | 'dislike' | 'skipUp' | 'skipDown';
+
 const HORIZONTAL_THRESHOLD = 90;
 const VERTICAL_THRESHOLD = 120;
-const ORB_SIZE = 160;
+const ORB_SIZE = 220;
+const ORB_SIZE_SOFT = ORB_SIZE * 1.55;
+const ORB_SIZE_FAINT = ORB_SIZE * 2.2;
 
 const formatKoreanDateTime = (value: number) => {
   const date = new Date(value);
   const pad = (input: number) => input.toString().padStart(2, '0');
   return `${date.getFullYear()}년 ${pad(date.getMonth() + 1)}월 ${pad(date.getDate())}일 ${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}`;
+};
+
+const getIntensityLevel = (progress: number) => {
+  if (progress >= 0.85) return 3;
+  if (progress >= 0.6) return 2;
+  if (progress >= 0.35) return 1;
+  return 0;
 };
 
 export const ShuffleScreen = () => {
@@ -48,6 +60,13 @@ export const ShuffleScreen = () => {
   const deckSignatureRef = useRef<string>('');
   const pan = useRef(new Animated.ValueXY()).current;
   const [isAnimating, setIsAnimating] = useState(false);
+  const hapticLevelsRef = useRef<Record<HapticKey, number>>({
+    like: 0,
+    dislike: 0,
+    skipUp: 0,
+    skipDown: 0,
+  });
+  const confirmTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
     if (!useProximity) {
@@ -130,6 +149,7 @@ export const ShuffleScreen = () => {
     outputRange: [0, 0.2, 1],
     extrapolate: 'clamp',
   });
+  const skipProgressCombined = Animated.max(skipUpProgress, skipDownProgress);
   const skipTintOpacity = pan.y.interpolate({
     inputRange: [-VERTICAL_THRESHOLD, -VERTICAL_THRESHOLD * 0.25, 0, VERTICAL_THRESHOLD * 0.25, VERTICAL_THRESHOLD],
     outputRange: [0.5, 0.18, 0, 0.18, 0.5],
@@ -140,54 +160,95 @@ export const ShuffleScreen = () => {
     outputRange: ['-8deg', '0deg', '8deg'],
   });
 
-  const likeTintOpacity = likeProgress.interpolate({
+  const cardLikeTintOpacity = likeProgress.interpolate({
     inputRange: [0, 1],
     outputRange: [0, 0.45],
   });
-  const dislikeTintOpacity = dislikeProgress.interpolate({
+  const cardDislikeTintOpacity = dislikeProgress.interpolate({
     inputRange: [0, 1],
     outputRange: [0, 0.45],
   });
+  const screenLikeTintOpacity = likeProgress.interpolate({
+    inputRange: [0, 1],
+    outputRange: [0, 0.65],
+  });
+  const screenDislikeTintOpacity = dislikeProgress.interpolate({
+    inputRange: [0, 1],
+    outputRange: [0, 0.65],
+  });
+  const screenSkipTintOpacity = Animated.multiply(skipProgressCombined, 0.6);
 
-  const likeCircleScale = likeProgress.interpolate({
-    inputRange: [0, 1],
-    outputRange: [0.7, 1.35],
-  });
-  const likeCircleTranslateX = likeProgress.interpolate({
-    inputRange: [0, 1],
-    outputRange: [80, 0],
-  });
-  const dislikeCircleScale = dislikeProgress.interpolate({
-    inputRange: [0, 1],
-    outputRange: [0.7, 1.35],
-  });
-  const dislikeCircleTranslateX = dislikeProgress.interpolate({
-    inputRange: [0, 1],
-    outputRange: [-80, 0],
-  });
-  const skipUpCircleScale = skipUpProgress.interpolate({
-    inputRange: [0, 1],
-    outputRange: [0.7, 1.3],
-  });
-  const skipUpCircleTranslateY = skipUpProgress.interpolate({
-    inputRange: [0, 1],
-    outputRange: [-80, 0],
-  });
-  const skipDownCircleScale = skipDownProgress.interpolate({
-    inputRange: [0, 1],
-    outputRange: [0.7, 1.3],
-  });
-  const skipDownCircleTranslateY = skipDownProgress.interpolate({
-    inputRange: [0, 1],
-    outputRange: [80, 0],
-  });
+  const likeCircleTransform = [{ translateX: likeProgress.interpolate({ inputRange: [0, 1], outputRange: [80, 0] }) }, { scale: likeProgress.interpolate({ inputRange: [0, 1], outputRange: [0.7, 1.4] }) }];
+  const dislikeCircleTransform = [{ translateX: dislikeProgress.interpolate({ inputRange: [0, 1], outputRange: [-80, 0] }) }, { scale: dislikeProgress.interpolate({ inputRange: [0, 1], outputRange: [0.7, 1.4] }) }];
+  const skipUpCircleTransform = [{ translateY: skipUpProgress.interpolate({ inputRange: [0, 1], outputRange: [-80, 0] }) }, { scale: skipUpProgress.interpolate({ inputRange: [0, 1], outputRange: [0.7, 1.3] }) }];
+  const skipDownCircleTransform = [{ translateY: skipDownProgress.interpolate({ inputRange: [0, 1], outputRange: [80, 0] }) }, { scale: skipDownProgress.interpolate({ inputRange: [0, 1], outputRange: [0.7, 1.3] }) }];
+
+  const resetHapticLevels = useCallback(() => {
+    hapticLevelsRef.current = { like: 0, dislike: 0, skipUp: 0, skipDown: 0 };
+  }, []);
+
+  const triggerDirectionalHaptic = useCallback((key: HapticKey, progress: number) => {
+    const level = getIntensityLevel(progress);
+    const previous = hapticLevelsRef.current[key];
+    if (level > previous) {
+      const style = level === 1
+        ? Haptics.ImpactFeedbackStyle.Light
+        : level === 2
+          ? Haptics.ImpactFeedbackStyle.Medium
+          : Haptics.ImpactFeedbackStyle.Heavy;
+      void Haptics.impactAsync(style);
+      hapticLevelsRef.current[key] = level;
+    } else if (level === 0 && previous !== 0) {
+      hapticLevelsRef.current[key] = 0;
+    }
+  }, []);
+
+  useEffect(() => {
+    const subscription = pan.addListener(({ x, y }) => {
+      if (!currentNote) {
+        resetHapticLevels();
+        return;
+      }
+      const likeProg = x > 0 ? Math.min(x / HORIZONTAL_THRESHOLD, 1) : 0;
+      const dislikeProg = x < 0 ? Math.min(-x / HORIZONTAL_THRESHOLD, 1) : 0;
+      const skipUpProg = y < 0 ? Math.min(-y / VERTICAL_THRESHOLD, 1) : 0;
+      const skipDownProg = y > 0 ? Math.min(y / VERTICAL_THRESHOLD, 1) : 0;
+      triggerDirectionalHaptic('like', likeProg);
+      triggerDirectionalHaptic('dislike', dislikeProg);
+      triggerDirectionalHaptic('skipUp', skipUpProg);
+      triggerDirectionalHaptic('skipDown', skipDownProg);
+    });
+
+    return () => {
+      pan.removeListener(subscription);
+    };
+  }, [currentNote, pan, triggerDirectionalHaptic, resetHapticLevels]);
+
+  useEffect(() => () => {
+    if (confirmTimeoutRef.current) {
+      clearTimeout(confirmTimeoutRef.current);
+      confirmTimeoutRef.current = null;
+    }
+  }, []);
 
   const resetPosition = useCallback(() => {
+    resetHapticLevels();
     Animated.spring(pan, {
       toValue: { x: 0, y: 0 },
       useNativeDriver: true,
     }).start();
-  }, [pan]);
+  }, [pan, resetHapticLevels]);
+
+  const triggerConfirmHaptic = useCallback(() => {
+    void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Rigid);
+    if (confirmTimeoutRef.current) {
+      clearTimeout(confirmTimeoutRef.current);
+    }
+    confirmTimeoutRef.current = setTimeout(() => {
+      void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Heavy);
+      confirmTimeoutRef.current = null;
+    }, 55);
+  }, []);
 
   const applyAction = useCallback(
     (key: ActionKey) => {
@@ -203,6 +264,7 @@ export const ShuffleScreen = () => {
           }
           return restored;
         });
+        resetHapticLevels();
         return;
       }
 
@@ -216,14 +278,16 @@ export const ShuffleScreen = () => {
       if (key === 'dislike') {
         setLikeScore(currentNote.id, -1);
       }
+      triggerConfirmHaptic();
 
       setHistory((prev) => [...prev, currentIndex]);
       setCurrentIndex((prev) => {
         const nextIndex = prev + 1;
         return nextIndex > deckLength ? deckLength : nextIndex;
       });
+      resetHapticLevels();
     },
-    [currentIndex, currentNote, deckLength, setLikeScore],
+    [currentNote, currentIndex, deckLength, resetHapticLevels, setLikeScore, triggerConfirmHaptic],
   );
 
   const completeSwipe = useCallback(
@@ -235,7 +299,7 @@ export const ShuffleScreen = () => {
       setIsAnimating(true);
       Animated.timing(pan, {
         toValue,
-        duration: 180,
+        duration: 200,
         useNativeDriver: true,
       }).start(() => {
         pan.setValue({ x: 0, y: 0 });
@@ -303,11 +367,13 @@ export const ShuffleScreen = () => {
   const handleReshuffle = useCallback(() => {
     deckSignatureRef.current = filteredNotes.map((note) => note.id).join('|');
     rebuildDeck(filteredNotes);
-  }, [filteredNotes, rebuildDeck]);
+    resetHapticLevels();
+  }, [filteredNotes, rebuildDeck, resetHapticLevels]);
 
   const toggleProximity = useCallback(() => {
     setUseProximity((prev) => !prev);
-  }, []);
+    resetHapticLevels();
+  }, [resetHapticLevels]);
 
   useEffect(() => {
     if (!currentNote || useProximity) {
@@ -358,6 +424,12 @@ export const ShuffleScreen = () => {
 
   return (
     <View style={[styles.container, { backgroundColor: colors.background }]}>
+      <Animated.View pointerEvents="none" style={styles.screenTintLayer}>
+        <Animated.View style={[styles.screenTint, styles.screenTintLike, { opacity: screenLikeTintOpacity }]} />
+        <Animated.View style={[styles.screenTint, styles.screenTintDislike, { opacity: screenDislikeTintOpacity }]} />
+        <Animated.View style={[styles.screenTint, styles.screenTintSkip, { opacity: screenSkipTintOpacity }]} />
+      </Animated.View>
+
       <View style={styles.headerRow}>
         <TouchableOpacity
           style={[
@@ -395,28 +467,115 @@ export const ShuffleScreen = () => {
         <View style={styles.cardWrapper}>
           <View pointerEvents="none" style={styles.orbLayer}>
             <Animated.View
-              style={[styles.swipeOrb, styles.swipeOrbLike, {
-                opacity: likeProgress,
-                transform: [{ translateX: likeCircleTranslateX }, { scale: likeCircleScale }],
-              }]}
+              style={[styles.swipeOrbBase, styles.swipeOrbLike, { opacity: Animated.multiply(likeProgress, 0.95), transform: likeCircleTransform }]}
             />
             <Animated.View
-              style={[styles.swipeOrb, styles.swipeOrbDislike, {
-                opacity: dislikeProgress,
-                transform: [{ translateX: dislikeCircleTranslateX }, { scale: dislikeCircleScale }],
-              }]}
+              style={[
+                styles.swipeOrbSoft,
+                styles.swipeOrbLike,
+                {
+                  right: -(ORB_SIZE_SOFT / 2),
+                  marginTop: -(ORB_SIZE_SOFT / 2),
+                  opacity: Animated.multiply(likeProgress, 0.55),
+                  transform: likeCircleTransform,
+                },
+              ]}
             />
             <Animated.View
-              style={[styles.swipeOrb, styles.swipeOrbSkipTop, {
-                opacity: skipUpProgress,
-                transform: [{ translateY: skipUpCircleTranslateY }, { scale: skipUpCircleScale }],
-              }]}
+              style={[
+                styles.swipeOrbFaint,
+                styles.swipeOrbLike,
+                {
+                  right: -(ORB_SIZE_FAINT / 2),
+                  marginTop: -(ORB_SIZE_FAINT / 2),
+                  opacity: Animated.multiply(likeProgress, 0.3),
+                  transform: likeCircleTransform,
+                },
+              ]}
+            />
+
+            <Animated.View
+              style={[styles.swipeOrbBase, styles.swipeOrbDislike, { opacity: Animated.multiply(dislikeProgress, 0.95), transform: dislikeCircleTransform }]}
             />
             <Animated.View
-              style={[styles.swipeOrb, styles.swipeOrbSkipBottom, {
-                opacity: skipDownProgress,
-                transform: [{ translateY: skipDownCircleTranslateY }, { scale: skipDownCircleScale }],
-              }]}
+              style={[
+                styles.swipeOrbSoft,
+                styles.swipeOrbDislike,
+                {
+                  left: -(ORB_SIZE_SOFT / 2),
+                  marginTop: -(ORB_SIZE_SOFT / 2),
+                  opacity: Animated.multiply(dislikeProgress, 0.55),
+                  transform: dislikeCircleTransform,
+                },
+              ]}
+            />
+            <Animated.View
+              style={[
+                styles.swipeOrbFaint,
+                styles.swipeOrbDislike,
+                {
+                  left: -(ORB_SIZE_FAINT / 2),
+                  marginTop: -(ORB_SIZE_FAINT / 2),
+                  opacity: Animated.multiply(dislikeProgress, 0.3),
+                  transform: dislikeCircleTransform,
+                },
+              ]}
+            />
+
+            <Animated.View
+              style={[styles.swipeOrbBase, styles.swipeOrbSkipTop, { opacity: Animated.multiply(skipUpProgress, 0.9), transform: skipUpCircleTransform }]}
+            />
+            <Animated.View
+              style={[
+                styles.swipeOrbSoft,
+                styles.swipeOrbSkipTop,
+                {
+                  top: -(ORB_SIZE_SOFT / 2),
+                  marginLeft: -(ORB_SIZE_SOFT / 2),
+                  opacity: Animated.multiply(skipUpProgress, 0.5),
+                  transform: skipUpCircleTransform,
+                },
+              ]}
+            />
+            <Animated.View
+              style={[
+                styles.swipeOrbFaint,
+                styles.swipeOrbSkipTop,
+                {
+                  top: -(ORB_SIZE_FAINT / 2),
+                  marginLeft: -(ORB_SIZE_FAINT / 2),
+                  opacity: Animated.multiply(skipUpProgress, 0.25),
+                  transform: skipUpCircleTransform,
+                },
+              ]}
+            />
+
+            <Animated.View
+              style={[styles.swipeOrbBase, styles.swipeOrbSkipBottom, { opacity: Animated.multiply(skipDownProgress, 0.9), transform: skipDownCircleTransform }]}
+            />
+            <Animated.View
+              style={[
+                styles.swipeOrbSoft,
+                styles.swipeOrbSkipBottom,
+                {
+                  bottom: -(ORB_SIZE_SOFT / 2),
+                  marginLeft: -(ORB_SIZE_SOFT / 2),
+                  opacity: Animated.multiply(skipDownProgress, 0.5),
+                  transform: skipDownCircleTransform,
+                },
+              ]}
+            />
+            <Animated.View
+              style={[
+                styles.swipeOrbFaint,
+                styles.swipeOrbSkipBottom,
+                {
+                  bottom: -(ORB_SIZE_FAINT / 2),
+                  marginLeft: -(ORB_SIZE_FAINT / 2),
+                  opacity: Animated.multiply(skipDownProgress, 0.25),
+                  transform: skipDownCircleTransform,
+                },
+              ]}
             />
           </View>
 
@@ -429,15 +588,9 @@ export const ShuffleScreen = () => {
             {...panResponder.panHandlers}
           >
             <View pointerEvents="none" style={styles.tintLayer}>
-              <Animated.View
-                style={[styles.tintOverlay, styles.tintOverlayLike, { opacity: likeTintOpacity }]}
-              />
-              <Animated.View
-                style={[styles.tintOverlay, styles.tintOverlayDislike, { opacity: dislikeTintOpacity }]}
-              />
-              <Animated.View
-                style={[styles.tintOverlay, styles.tintOverlaySkip, { opacity: skipTintOpacity }]}
-              />
+              <Animated.View style={[styles.tintOverlay, styles.tintOverlayLike, { opacity: cardLikeTintOpacity }]} />
+              <Animated.View style={[styles.tintOverlay, styles.tintOverlayDislike, { opacity: cardDislikeTintOpacity }]} />
+              <Animated.View style={[styles.tintOverlay, styles.tintOverlaySkip, { opacity: skipTintOpacity }]} />
             </View>
 
             <View style={styles.cardHeader}>
@@ -496,6 +649,22 @@ const styles = StyleSheet.create({
     paddingBottom: 24,
     gap: 16,
   },
+  screenTintLayer: {
+    ...StyleSheet.absoluteFillObject,
+    pointerEvents: 'none',
+  },
+  screenTint: {
+    ...StyleSheet.absoluteFillObject,
+  },
+  screenTintLike: {
+    backgroundColor: 'rgba(244, 63, 94, 0.35)',
+  },
+  screenTintDislike: {
+    backgroundColor: 'rgba(100, 116, 139, 0.35)',
+  },
+  screenTintSkip: {
+    backgroundColor: 'rgba(37, 99, 235, 0.35)',
+  },
   headerRow: {
     flexDirection: 'row',
     justifyContent: 'flex-end',
@@ -540,48 +709,57 @@ const styles = StyleSheet.create({
     ...StyleSheet.absoluteFillObject,
     overflow: 'visible',
   },
-  swipeOrb: {
+  swipeOrbBase: {
     position: 'absolute',
     width: ORB_SIZE,
     height: ORB_SIZE,
     borderRadius: ORB_SIZE / 2,
     opacity: 0,
-    borderWidth: 2,
-    shadowOpacity: 0.36,
-    shadowRadius: 36,
+    shadowOpacity: 0.4,
+    shadowRadius: 40,
     shadowOffset: { width: 0, height: 0 },
-    elevation: 12,
+    elevation: 14,
+  },
+  swipeOrbSoft: {
+    position: 'absolute',
+    width: ORB_SIZE_SOFT,
+    height: ORB_SIZE_SOFT,
+    borderRadius: ORB_SIZE_SOFT / 2,
+    opacity: 0,
+  },
+  swipeOrbFaint: {
+    position: 'absolute',
+    width: ORB_SIZE_FAINT,
+    height: ORB_SIZE_FAINT,
+    borderRadius: ORB_SIZE_FAINT / 2,
+    opacity: 0,
   },
   swipeOrbLike: {
     right: -ORB_SIZE / 2,
     top: '50%',
     marginTop: -(ORB_SIZE / 2),
-    backgroundColor: 'rgba(244, 63, 94, 0.22)',
-    borderColor: 'rgba(244, 63, 94, 0.6)',
+    backgroundColor: 'rgba(244, 63, 94, 0.45)',
     shadowColor: '#f43f5e',
   },
   swipeOrbDislike: {
     left: -ORB_SIZE / 2,
     top: '50%',
     marginTop: -(ORB_SIZE / 2),
-    backgroundColor: 'rgba(100, 116, 139, 0.22)',
-    borderColor: 'rgba(100, 116, 139, 0.55)',
+    backgroundColor: 'rgba(100, 116, 139, 0.45)',
     shadowColor: '#64748b',
   },
   swipeOrbSkipTop: {
     top: -ORB_SIZE / 2,
     left: '50%',
     marginLeft: -(ORB_SIZE / 2),
-    backgroundColor: 'rgba(37, 99, 235, 0.2)',
-    borderColor: 'rgba(37, 99, 235, 0.5)',
+    backgroundColor: 'rgba(37, 99, 235, 0.38)',
     shadowColor: '#2563eb',
   },
   swipeOrbSkipBottom: {
     bottom: -ORB_SIZE / 2,
     left: '50%',
     marginLeft: -(ORB_SIZE / 2),
-    backgroundColor: 'rgba(37, 99, 235, 0.2)',
-    borderColor: 'rgba(37, 99, 235, 0.5)',
+    backgroundColor: 'rgba(37, 99, 235, 0.38)',
     shadowColor: '#2563eb',
   },
   card: {
@@ -602,13 +780,13 @@ const styles = StyleSheet.create({
     ...StyleSheet.absoluteFillObject,
   },
   tintOverlayLike: {
-    backgroundColor: 'rgba(244, 63, 94, 0.18)',
+    backgroundColor: 'rgba(244, 63, 94, 0.22)',
   },
   tintOverlayDislike: {
-    backgroundColor: 'rgba(100, 116, 139, 0.18)',
+    backgroundColor: 'rgba(100, 116, 139, 0.22)',
   },
   tintOverlaySkip: {
-    backgroundColor: 'rgba(37, 99, 235, 0.18)',
+    backgroundColor: 'rgba(37, 99, 235, 0.22)',
   },
   cardHeader: {
     flexDirection: 'row',
