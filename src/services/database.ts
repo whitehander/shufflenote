@@ -1,0 +1,186 @@
+import * as SQLite from 'expo-sqlite';
+import { useEffect } from 'react';
+import {
+  DATABASE_NAME,
+  DEFAULT_AUTO_NEW_NOTE_DELAY_SECONDS,
+  DEFAULT_AUTO_NEW_NOTE_ENABLED,
+  DEFAULT_AUTO_SAVE_INTERVAL,
+  DEFAULT_LOCATION_RADIUS,
+  DEFAULT_WRITING_BACKGROUND_COLOR,
+  DEFAULT_WRITING_BACKGROUND_COLOR_DARK,
+  DEFAULT_THEME_PREFERENCE,
+  TABLES,
+} from '@/constants';
+import type { Note, UserPreferences } from '@/types/note';
+
+let db: SQLite.SQLiteDatabase | null = null;
+
+export const getDatabase = () => {
+  if (!db) {
+    db = SQLite.openDatabaseSync(DATABASE_NAME);
+  }
+  return db;
+};
+
+export const bootstrapDatabase = () => {
+  const database = getDatabase();
+  database.execSync(`
+    PRAGMA journal_mode = WAL;
+    CREATE TABLE IF NOT EXISTS ${TABLES.notes} (
+      id TEXT PRIMARY KEY NOT NULL,
+      content TEXT NOT NULL,
+      createdAt INTEGER NOT NULL,
+      likeScore INTEGER DEFAULT 0,
+      latitude REAL,
+      longitude REAL,
+      characterCount INTEGER DEFAULT 0,
+      wordCount INTEGER DEFAULT 0
+    );
+    CREATE TABLE IF NOT EXISTS ${TABLES.preferences} (
+      id INTEGER PRIMARY KEY CHECK (id = 1),
+      autoSaveInterval INTEGER DEFAULT ${DEFAULT_AUTO_SAVE_INTERVAL},
+      isLocationEnabled INTEGER DEFAULT 1,
+      locationFilterRadius INTEGER DEFAULT ${DEFAULT_LOCATION_RADIUS},
+      autoNewNoteEnabled INTEGER DEFAULT ${DEFAULT_AUTO_NEW_NOTE_ENABLED ? 1 : 0},
+      autoNewNoteDelaySeconds INTEGER DEFAULT ${DEFAULT_AUTO_NEW_NOTE_DELAY_SECONDS},
+      writingBackgroundColor TEXT DEFAULT '${DEFAULT_WRITING_BACKGROUND_COLOR}',
+      writingBackgroundColorDark TEXT DEFAULT '${DEFAULT_WRITING_BACKGROUND_COLOR_DARK}',
+      themePreference TEXT DEFAULT '${DEFAULT_THEME_PREFERENCE}'
+    );
+    INSERT INTO ${TABLES.preferences} (id)
+    SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM ${TABLES.preferences} WHERE id = 1);
+  `);
+
+  const alterStatements = [
+    `ALTER TABLE ${TABLES.preferences} ADD COLUMN autoNewNoteEnabled INTEGER DEFAULT ${DEFAULT_AUTO_NEW_NOTE_ENABLED ? 1 : 0}`,
+    `ALTER TABLE ${TABLES.preferences} ADD COLUMN autoNewNoteDelaySeconds INTEGER DEFAULT ${DEFAULT_AUTO_NEW_NOTE_DELAY_SECONDS}`,
+    `ALTER TABLE ${TABLES.preferences} ADD COLUMN writingBackgroundColor TEXT DEFAULT '${DEFAULT_WRITING_BACKGROUND_COLOR}'`,
+    `ALTER TABLE ${TABLES.preferences} ADD COLUMN writingBackgroundColorDark TEXT DEFAULT '${DEFAULT_WRITING_BACKGROUND_COLOR_DARK}'`,
+    `ALTER TABLE ${TABLES.preferences} ADD COLUMN themePreference TEXT DEFAULT '${DEFAULT_THEME_PREFERENCE}'`,
+  ];
+
+  for (const statement of alterStatements) {
+    try {
+     database.execSync(statement);
+    } catch (error) {
+      // Column already exists; ignore
+    }
+  }
+
+  database.runSync(
+    `UPDATE ${TABLES.preferences}
+     SET autoNewNoteEnabled = COALESCE(autoNewNoteEnabled, ?),
+         autoNewNoteDelaySeconds = COALESCE(autoNewNoteDelaySeconds, ?),
+         writingBackgroundColor = COALESCE(writingBackgroundColor, ?),
+         writingBackgroundColorDark = COALESCE(writingBackgroundColorDark, ?),
+         themePreference = COALESCE(themePreference, ?)
+     WHERE id = 1`,
+    DEFAULT_AUTO_NEW_NOTE_ENABLED ? 1 : 0,
+    DEFAULT_AUTO_NEW_NOTE_DELAY_SECONDS,
+    DEFAULT_WRITING_BACKGROUND_COLOR,
+    DEFAULT_WRITING_BACKGROUND_COLOR_DARK,
+    DEFAULT_THEME_PREFERENCE,
+  );
+};
+
+export const useDatabaseBootstrap = () => {
+  useEffect(() => {
+    bootstrapDatabase();
+  }, []);
+};
+
+export const insertNote = (note: Note) => {
+  const database = getDatabase();
+  database.runSync(
+    `INSERT OR REPLACE INTO ${TABLES.notes}
+     (id, content, createdAt, likeScore, latitude, longitude, characterCount, wordCount)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?);`,
+    note.id,
+    note.content,
+    note.createdAt,
+    note.likeScore,
+    note.latitude ?? null,
+    note.longitude ?? null,
+    note.characterCount,
+    note.wordCount,
+  );
+};
+
+export const fetchNotes = (): Note[] => {
+  const database = getDatabase();
+  const result = database.getAllSync<Note>(`SELECT * FROM ${TABLES.notes} ORDER BY createdAt DESC`);
+  return result ?? [];
+};
+
+export const updateLikeScore = (id: string, delta: number) => {
+  const database = getDatabase();
+  database.runSync(
+    `UPDATE ${TABLES.notes} SET likeScore = likeScore + ? WHERE id = ?`,
+    delta,
+    id,
+  );
+};
+
+export const fetchPreferences = (): UserPreferences => {
+  bootstrapDatabase();
+  const database = getDatabase();
+  const row = database.getFirstSync<
+    UserPreferences & {
+      isLocationEnabled: number;
+      autoNewNoteEnabled: number;
+    }
+  >(
+    `SELECT autoSaveInterval,
+            isLocationEnabled,
+            locationFilterRadius,
+            autoNewNoteEnabled,
+            autoNewNoteDelaySeconds,
+            writingBackgroundColor,
+            writingBackgroundColorDark,
+            themePreference
+     FROM ${TABLES.preferences}
+     WHERE id = 1`
+  );
+
+  return {
+    autoSaveInterval: row?.autoSaveInterval ?? DEFAULT_AUTO_SAVE_INTERVAL,
+    isLocationEnabled: Boolean(row?.isLocationEnabled ?? 1),
+    locationFilterRadius: row?.locationFilterRadius ?? DEFAULT_LOCATION_RADIUS,
+    autoNewNoteEnabled: Boolean(row?.autoNewNoteEnabled ?? (DEFAULT_AUTO_NEW_NOTE_ENABLED ? 1 : 0)),
+    autoNewNoteDelaySeconds: row?.autoNewNoteDelaySeconds ?? DEFAULT_AUTO_NEW_NOTE_DELAY_SECONDS,
+    writingBackgroundColor: row?.writingBackgroundColor ?? DEFAULT_WRITING_BACKGROUND_COLOR,
+    writingBackgroundColorDark: row?.writingBackgroundColorDark ?? DEFAULT_WRITING_BACKGROUND_COLOR_DARK,
+    themePreference: (row?.themePreference as typeof DEFAULT_THEME_PREFERENCE | undefined) ?? DEFAULT_THEME_PREFERENCE,
+  };
+};
+
+export const updatePreferences = (preferences: Partial<UserPreferences>) => {
+  bootstrapDatabase();
+  const database = getDatabase();
+  const current = fetchPreferences();
+  const next: UserPreferences = {
+    ...current,
+    ...preferences,
+  };
+
+  database.runSync(
+    `UPDATE ${TABLES.preferences}
+     SET autoSaveInterval = ?,
+         isLocationEnabled = ?,
+         locationFilterRadius = ?,
+         autoNewNoteEnabled = ?,
+         autoNewNoteDelaySeconds = ?,
+         writingBackgroundColor = ?,
+         writingBackgroundColorDark = ?,
+         themePreference = ?
+     WHERE id = 1`,
+    next.autoSaveInterval,
+    next.isLocationEnabled ? 1 : 0,
+    next.locationFilterRadius,
+    next.autoNewNoteEnabled ? 1 : 0,
+    next.autoNewNoteDelaySeconds,
+    next.writingBackgroundColor,
+    next.writingBackgroundColorDark,
+    next.themePreference,
+  );
+};

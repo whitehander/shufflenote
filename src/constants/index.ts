@@ -1,0 +1,41 @@
+export const DEFAULT_AUTO_SAVE_INTERVAL = 600; // seconds
+export const DEFAULT_LOCATION_RADIUS = 1000; // meters
+export const DATABASE_NAME = 'shufflenote.db';
+export const DEFAULT_AUTO_NEW_NOTE_ENABLED = true;
+export const DEFAULT_AUTO_NEW_NOTE_DELAY_SECONDS = 0;
+export const DEFAULT_WRITING_BACKGROUND_COLOR = '#ffffff';
+export const DEFAULT_WRITING_BACKGROUND_COLOR_DARK = '#0f172a';
+export const DEFAULT_THEME_PREFERENCE = 'system';
+
+export const WRITING_BACKGROUND_COLORS_LIGHT = [
+  '#ffffff',
+  '#fdf2f8',
+  '#ecfeff',
+  '#fef3c7',
+  '#dcfce7',
+  '#f5f3ff',
+  '#fee2e2',
+  '#dbeafe',
+  '#ede9fe',
+  '#fef9c3',
+] as const;
+
+export const WRITING_BACKGROUND_COLORS_DARK = [
+  '#0f172a',
+  '#111827',
+  '#1e293b',
+  '#1f2937',
+  '#312e81',
+  '#1d4ed8',
+  '#164e63',
+  '#14532d',
+  '#3f3f46',
+  '#1e1b4b',
+] as const;
+
+export const THEME_PREFERENCES = ['system', 'light', 'dark'] as const;
+
+export const TABLES = {
+  notes: 'notes',
+  preferences: 'user_preferences',
+} as const;
