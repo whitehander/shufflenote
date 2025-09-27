@@ -20,6 +20,14 @@ const MAIN_ROUTES = [
 type MainRouteKey = typeof MAIN_ROUTES[number]['key'];
 type RouteKey = MainRouteKey | 'settings';
 
+const ROUTE_TITLES: Record<RouteKey, string> = {
+  writing: '작성 모드',
+  shuffle: '셔플 노트',
+  ranking: '랭킹',
+  all: '전체 노트',
+  settings: '설정',
+};
+
 type NewNoteHandler = (() => void) | null;
 
 const SIDEBAR_WIDTH = 260;
@@ -40,6 +48,8 @@ export const AppNavigator = () => {
   const autoNewNoteDelaySeconds = useNotesStore((state) => state.preferences.autoNewNoteDelaySeconds);
   const { colors, mode } = useTheme();
   const writingBackgroundColor = mode === 'dark' ? writingBackgroundColorDark : writingBackgroundColorLight;
+  const activeTitle = ROUTE_TITLES[activeRoute];
+  const showNewNote = activeRoute !== 'shuffle';
 
   const openSidebar = useCallback(() => {
     setSidebarOpen(true);
@@ -264,14 +274,24 @@ export const AppNavigator = () => {
           >
             <Ionicons name="menu" size={24} color={colors.text} />
           </TouchableOpacity>
-          <View style={{ flex: 1 }} />
-          <TouchableOpacity
-            onPress={triggerNewNote}
-            style={[styles.iconButton, { backgroundColor: colors.iconBackground, shadowColor: colors.iconShadow }]}
-            hitSlop={16}
-          >
-            <Ionicons name="add-circle" size={28} color={colors.text} />
-          </TouchableOpacity>
+          <View style={styles.topBarTitleWrapper}>
+            <Text style={[styles.topBarTitle, { color: colors.text }]} numberOfLines={1}>
+              {activeTitle}
+            </Text>
+          </View>
+          {showNewNote ? (
+            <TouchableOpacity
+              onPress={triggerNewNote}
+              style={[styles.iconButton, { backgroundColor: colors.iconBackground, shadowColor: colors.iconShadow }]}
+              hitSlop={16}
+            >
+              <Ionicons name="add-circle" size={28} color={colors.text} />
+            </TouchableOpacity>
+          ) : (
+            <View style={[styles.iconButton, styles.iconButtonPlaceholder, { backgroundColor: colors.iconBackground }]}>
+              <Ionicons name="add-circle" size={28} color={colors.text} />
+            </View>
+          )}
         </View>
       </View>
     </View>
@@ -361,5 +381,18 @@ const styles = StyleSheet.create({
   iconButton: {
     padding: 8,
     borderRadius: 999,
+  },
+  topBarTitleWrapper: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 12,
+  },
+  topBarTitle: {
+    fontSize: 16,
+    fontWeight: '700',
+  },
+  iconButtonPlaceholder: {
+    opacity: 0,
   },
 });

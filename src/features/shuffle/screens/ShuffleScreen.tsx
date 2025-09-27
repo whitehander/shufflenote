@@ -1,17 +1,43 @@
-import { useEffect, useMemo, useState } from 'react';
-import { ActivityIndicator, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  ActivityIndicator,
+  Animated,
+  PanResponder,
+  StyleSheet,
+  Text,
+  TouchableOpacity,
+  View,
+} from 'react-native';
 import { useNotesStore } from '@/store/useNotesStore';
 import { distanceInMeters, getCurrentPosition } from '@/services/location';
 import { useTheme } from '@/theme';
 
-const SWIPE_ACTIONS = [
-  { key: 'like', label: '좋아요 +1', delta: 1, color: '#f43f5e' },
-  { key: 'dislike', label: '싫어요 -1', delta: -1, color: '#6b7280' },
+const ACTION_BUTTONS = [
+  { key: 'dislike', label: '싫어요', delta: -1, color: '#64748b' },
   { key: 'skip', label: '스킵', delta: 0, color: '#2563eb' },
-  { key: 'back', label: '이전 노트', delta: 0, color: '#f97316' },
+  { key: 'like', label: '좋아요', delta: 1, color: '#f43f5e' },
+  { key: 'back', label: '이전', delta: 0, color: '#f59e0b' },
 ] as const;
 
-type SwipeKey = typeof SWIPE_ACTIONS[number]['key'];
+type ActionKey = typeof ACTION_BUTTONS[number]['key'];
+
+const HORIZONTAL_THRESHOLD = 90;
+const VERTICAL_THRESHOLD = 120;
+
+const shuffleArray = <T,>(items: T[]) => {
+  const copy = [...items];
+  for (let i = copy.length - 1; i > 0; i -= 1) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [copy[i], copy[j]] = [copy[j], copy[i]];
+  }
+  return copy;
+};
+
+const formatKoreanDateTime = (value: number) => {
+  const date = new Date(value);
+  const pad = (input: number) => input.toString().padStart(2, '0');
+  return `${date.getFullYear()}년 ${pad(date.getMonth() + 1)}월 ${pad(date.getDate())}일 ${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}`;
+};
 
 export const ShuffleScreen = () => {
   const notes = useNotesStore((state) => state.notes);
@@ -19,140 +45,281 @@ export const ShuffleScreen = () => {
   const preferences = useNotesStore((state) => state.preferences);
   const { colors } = useTheme();
 
-  const [index, setIndex] = useState(0);
-  const [history, setHistory] = useState<string[]>([]);
-  const [coords, setCoords] = useState<{ latitude: number; longitude: number } | null>(null);
-  const [loading, setLoading] = useState(false);
   const [useProximity, setUseProximity] = useState(false);
+  const [coords, setCoords] = useState<{ latitude: number; longitude: number } | null>(null);
+  const [loadingLocation, setLoadingLocation] = useState(false);
+  const [deckOrder, setDeckOrder] = useState<string[]>([]);
+  const [currentIndex, setCurrentIndex] = useState(0);
+  const [history, setHistory] = useState<number[]>([]);
+
+  const deckSignatureRef = useRef<string>('');
+  const pan = useRef(new Animated.ValueXY()).current;
+  const [isAnimating, setIsAnimating] = useState(false);
 
   useEffect(() => {
     if (!useProximity) {
+      setCoords(null);
       return;
     }
-    setLoading(true);
+    setLoadingLocation(true);
     getCurrentPosition()
       .then((position) => {
         setCoords(position);
       })
-      .finally(() => setLoading(false));
+      .catch(() => {
+        setCoords(null);
+      })
+      .finally(() => setLoadingLocation(false));
   }, [useProximity]);
 
-  const shuffledNotes = useMemo(() => {
-    const source = [...notes];
-    const filtered = useProximity && coords
-      ? source.filter((note) => {
-          if (note.latitude == null || note.longitude == null) {
-            return false;
-          }
-          return (
-            distanceInMeters(coords, { latitude: note.latitude, longitude: note.longitude }) <=
-            preferences.locationFilterRadius
-          );
-        })
-      : source;
+  const filteredNotes = useMemo(() => {
+    if (!useProximity || !coords) {
+      return notes;
+    }
+    return notes.filter((note) => {
+      if (note.latitude == null || note.longitude == null) {
+        return false;
+      }
+      return (
+        distanceInMeters(coords, { latitude: note.latitude, longitude: note.longitude }) <=
+        preferences.locationFilterRadius
+      );
+    });
+  }, [coords, notes, preferences.locationFilterRadius, useProximity]);
 
-    return filtered.sort((a, b) => (a.createdAt < b.createdAt ? 1 : -1));
-  }, [notes, useProximity, coords, preferences.locationFilterRadius]);
+  const rebuildDeck = useCallback(
+    (source: typeof filteredNotes) => {
+      const ids = shuffleArray(source.map((note) => note.id));
+      setDeckOrder(ids);
+      setCurrentIndex(0);
+      setHistory([]);
+    },
+    [],
+  );
 
   useEffect(() => {
-    setIndex(0);
-    setHistory([]);
-  }, [useProximity, notes]);
-
-  const current = shuffledNotes[index];
-  const remaining = Math.max(shuffledNotes.length - index - 1, 0);
-
-  const handleAction = (key: SwipeKey) => {
-    if (!current) {
-      if (key === 'back' && history.length > 0) {
-        const previousId = history.at(-1);
-        if (!previousId) return;
-        const previousIndex = shuffledNotes.findIndex((note) => note.id === previousId);
-        if (previousIndex !== -1) {
-          setIndex(previousIndex);
-          setHistory((list) => list.slice(0, -1));
-        }
-      }
+    const signature = filteredNotes.map((note) => note.id).join('|');
+    if (signature === deckSignatureRef.current) {
       return;
     }
+    deckSignatureRef.current = signature;
+    rebuildDeck(filteredNotes);
+  }, [filteredNotes, rebuildDeck]);
 
-    if (key === 'back') {
-      const previousId = history.at(-1);
-      if (!previousId) return;
-      const previousIndex = shuffledNotes.findIndex((note) => note.id === previousId);
-      if (previousIndex !== -1) {
-        setIndex(previousIndex);
-        setHistory((list) => list.slice(0, -1));
+  const deckLength = deckOrder.length;
+  const noteMap = useMemo(() => new Map(notes.map((note) => [note.id, note])), [notes]);
+  const currentNoteId = deckOrder[currentIndex];
+  const currentNote = currentNoteId ? noteMap.get(currentNoteId) ?? null : null;
+  const remainingCount = currentNote ? Math.max(deckLength - currentIndex - 1, 0) : 0;
+
+  const resetPosition = useCallback(() => {
+    Animated.spring(pan, {
+      toValue: { x: 0, y: 0 },
+      useNativeDriver: true,
+    }).start();
+  }, [pan]);
+
+  const applyAction = useCallback(
+    (key: ActionKey) => {
+      if (key === 'back') {
+        setHistory((prev) => {
+          if (prev.length === 0) {
+            return prev;
+          }
+          const restored = [...prev];
+          const previousIndex = restored.pop();
+          if (previousIndex != null) {
+            setCurrentIndex(previousIndex);
+          }
+          return restored;
+        });
+        return;
       }
-      return;
-    }
 
-    if (key === 'like' || key === 'dislike') {
-      const delta = key === 'like' ? 1 : -1;
-      setLikeScore(current.id, delta);
-    }
-
-    setHistory((list) => [...list, current.id].slice(-10));
-
-    setIndex((prev) => {
-      const nextIndex = prev + 1;
-      if (nextIndex >= shuffledNotes.length) {
-        return shuffledNotes.length === 0 ? 0 : shuffledNotes.length - 1;
+      if (!currentNote) {
+        return;
       }
-      return nextIndex;
-    });
-  };
+
+      if (key === 'like') {
+        setLikeScore(currentNote.id, 1);
+      }
+      if (key === 'dislike') {
+        setLikeScore(currentNote.id, -1);
+      }
+
+      setHistory((prev) => [...prev, currentIndex]);
+      setCurrentIndex((prev) => {
+        const nextIndex = prev + 1;
+        return nextIndex > deckLength ? deckLength : nextIndex;
+      });
+    },
+    [currentIndex, currentNote, deckLength, setLikeScore],
+  );
+
+  const completeSwipe = useCallback(
+    (action: ActionKey, toValue: { x: number; y: number }) => {
+      if (!currentNote || isAnimating) {
+        resetPosition();
+        return;
+      }
+      setIsAnimating(true);
+      Animated.timing(pan, {
+        toValue,
+        duration: 180,
+        useNativeDriver: true,
+      }).start(() => {
+        pan.setValue({ x: 0, y: 0 });
+        setIsAnimating(false);
+        applyAction(action);
+      });
+    },
+    [applyAction, currentNote, isAnimating, pan, resetPosition],
+  );
+
+  const panResponder = useMemo(
+    () =>
+      PanResponder.create({
+        onMoveShouldSetPanResponder: (_, gesture) => {
+          if (isAnimating || !currentNote) {
+            return false;
+          }
+          return Math.abs(gesture.dx) > 10 || Math.abs(gesture.dy) > 10;
+        },
+        onPanResponderMove: Animated.event([null, { dx: pan.x, dy: pan.y }], { useNativeDriver: false }),
+        onPanResponderRelease: (_, gesture) => {
+          if (isAnimating || !currentNote) {
+            resetPosition();
+            return;
+          }
+
+          const { dx, dy } = gesture;
+          if (Math.abs(dx) > Math.abs(dy) && Math.abs(dx) >= HORIZONTAL_THRESHOLD) {
+            completeSwipe(dx > 0 ? 'like' : 'dislike', { x: dx > 0 ? 420 : -420, y: dy });
+            return;
+          }
+          if (Math.abs(dy) >= VERTICAL_THRESHOLD) {
+            completeSwipe('skip', { x: dx, y: dy < 0 ? -420 : 420 });
+            return;
+          }
+          resetPosition();
+        },
+        onPanResponderTerminate: resetPosition,
+      }),
+    [completeSwipe, currentNote, isAnimating, pan.x, pan.y, resetPosition],
+  );
+
+  const handleManualAction = useCallback(
+    (key: ActionKey) => {
+      if (isAnimating) {
+        return;
+      }
+      if (key === 'like') {
+        completeSwipe('like', { x: 420, y: 0 });
+        return;
+      }
+      if (key === 'dislike') {
+        completeSwipe('dislike', { x: -420, y: 0 });
+        return;
+      }
+      if (key === 'skip') {
+        completeSwipe('skip', { x: 0, y: -420 });
+        return;
+      }
+      applyAction(key);
+    },
+    [applyAction, completeSwipe, isAnimating],
+  );
+
+  const handleReshuffle = useCallback(() => {
+    deckSignatureRef.current = filteredNotes.map((note) => note.id).join('|');
+    rebuildDeck(filteredNotes);
+  }, [filteredNotes, rebuildDeck]);
+
+  const toggleProximity = useCallback(() => {
+    setUseProximity((prev) => !prev);
+  }, []);
+
+  const proximityActive = useProximity && coords;
 
   return (
     <View style={[styles.container, { backgroundColor: colors.background }]}>
-      <View style={styles.header}>
-        <Text style={[styles.title, { color: colors.text }]}>셔플 노트</Text>
+      <View style={styles.headerRow}>
         <TouchableOpacity
           style={[
-            styles.filterTag,
+            styles.proximityButton,
             { borderColor: colors.border, backgroundColor: colors.surface },
-            useProximity && { borderColor: colors.sidebarItemActiveBackground, backgroundColor: colors.surface },
+            proximityActive && {
+              borderColor: colors.sidebarItemActiveBackground,
+              backgroundColor: colors.surface,
+            },
           ]}
-          onPress={() => setUseProximity((prev) => !prev)}
+          onPress={toggleProximity}
         >
-          <Text
+          <Text style={styles.proximityEmoji}>🗺</Text>
+          <View
             style={[
-              styles.filterText,
-              { color: useProximity ? colors.sidebarItemActiveBackground : colors.text },
+              styles.statusBadge,
+              {
+                backgroundColor: proximityActive ? colors.sidebarItemActiveBackground : 'rgba(148, 163, 184, 0.3)',
+              },
             ]}
           >
-            {useProximity ? '근처 노트만 보기' : '모든 노트'}
-          </Text>
+            <Text style={styles.statusLabel}>{proximityActive ? 'ON' : 'OFF'}</Text>
+          </View>
         </TouchableOpacity>
       </View>
 
-      {loading && (
-        <View style={styles.loading}>
+      {loadingLocation && (
+        <View style={styles.loadingRow}>
           <ActivityIndicator />
           <Text style={[styles.loadingText, { color: colors.mutedText }]}>위치를 확인하는 중입니다…</Text>
         </View>
       )}
 
-      {current ? (
-        <View style={[styles.card, { backgroundColor: colors.card, shadowColor: colors.iconShadow }]}>
-          <Text style={[styles.cardMeta, { color: colors.mutedText }]}>작성일: {new Date(current.createdAt).toLocaleString()}</Text>
-          <Text style={[styles.cardContent, { color: colors.text }]}>{current.content}</Text>
-          <Text style={[styles.cardMeta, { color: colors.mutedText }]}>좋아요: {current.likeScore}</Text>
-          <Text style={[styles.cardMeta, { color: colors.mutedText }]}>남은 노트: {remaining}</Text>
+      {currentNote ? (
+        <View style={styles.cardWrapper}>
+          <Animated.View
+            style={[
+              styles.card,
+              { backgroundColor: colors.card, shadowColor: colors.iconShadow },
+              { transform: [{ translateX: pan.x }, { translateY: pan.y }, { rotate: pan.x.interpolate({ inputRange: [-200, 0, 200], outputRange: ['-8deg', '0deg', '8deg'] }) }] },
+            ]}
+            {...panResponder.panHandlers}
+          >
+            <View style={styles.cardHeader}>
+              <Text style={[styles.cardMeta, { color: colors.mutedText }]}>남은 노트 {remainingCount}개</Text>
+              <Text style={[styles.cardMeta, { color: colors.mutedText }]}>좋아요 {currentNote.likeScore}</Text>
+            </View>
+            <View style={styles.cardBody}>
+              <Text style={[styles.noteContent, { color: colors.text }]}>{currentNote.content}</Text>
+            </View>
+            <Text style={[styles.cardFooter, { color: colors.mutedText }]}>작성일 {formatKoreanDateTime(currentNote.createdAt)}</Text>
+          </Animated.View>
         </View>
       ) : (
-        <View style={styles.empty}>
-          <Text style={[styles.emptyText, { color: colors.mutedText }]}>표시할 노트가 없습니다.</Text>
+        <View style={[styles.emptyState, { borderColor: colors.border }]}>
+          <Text style={[styles.emptyTitle, { color: colors.text }]}>모든 노트를 확인했습니다.</Text>
+          <Text style={[styles.emptyDescription, { color: colors.mutedText }]}>다시 셔플하여 새로운 순서로 확인해보세요.</Text>
+          <TouchableOpacity
+            style={[styles.shuffleButton, { backgroundColor: colors.sidebarItemActiveBackground }]}
+            onPress={handleReshuffle}
+          >
+            <Text style={styles.shuffleLabel}>다시 셔플하기</Text>
+          </TouchableOpacity>
         </View>
       )}
 
-      <View style={styles.actions}>
-        {SWIPE_ACTIONS.map((action) => (
+      <View style={styles.actionsRow}>
+        {ACTION_BUTTONS.map((action) => (
           <TouchableOpacity
             key={action.key}
             style={[styles.actionButton, { backgroundColor: action.color }]}
-            onPress={() => handleAction(action.key)}
-            disabled={!current && action.key !== 'back'}
+            onPress={() => handleManualAction(action.key)}
+            disabled={
+              (action.key === 'back' && history.length === 0) ||
+              (!currentNote && action.key !== 'back') ||
+              isAnimating
+            }
           >
             <Text style={styles.actionLabel}>{action.label}</Text>
           </TouchableOpacity>
@@ -165,73 +332,121 @@ export const ShuffleScreen = () => {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    padding: 20,
+    paddingHorizontal: 20,
+    paddingTop: 12,
+    paddingBottom: 24,
     gap: 16,
   },
-  header: {
+  headerRow: {
     flexDirection: 'row',
-    justifyContent: 'space-between',
+    justifyContent: 'flex-end',
+  },
+  proximityButton: {
+    flexDirection: 'row',
     alignItems: 'center',
-  },
-  title: {
-    fontSize: 20,
-    fontWeight: '700',
-  },
-  filterTag: {
-    paddingHorizontal: 14,
-    paddingVertical: 8,
+    gap: 8,
+    paddingHorizontal: 16,
+    paddingVertical: 10,
     borderRadius: 999,
     borderWidth: 1,
   },
-  filterText: {
-    fontWeight: '600',
+  proximityEmoji: {
+    fontSize: 18,
   },
-  loading: {
+  statusBadge: {
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: 999,
+  },
+  statusLabel: {
+    color: '#fff',
+    fontWeight: '700',
+    fontSize: 11,
+    letterSpacing: 0.4,
+  },
+  loadingRow: {
     flexDirection: 'row',
-    gap: 12,
     alignItems: 'center',
+    gap: 12,
   },
   loadingText: {
     fontSize: 13,
     fontWeight: '500',
   },
-  card: {
+  cardWrapper: {
     flex: 1,
-    borderRadius: 16,
-    padding: 20,
-    shadowColor: '#000',
-    shadowOpacity: 0.05,
-    shadowOffset: { width: 0, height: 6 },
-    shadowRadius: 12,
-    elevation: 3,
-  },
-  cardMeta: {
-    marginBottom: 8,
-  },
-  cardContent: {
-    flex: 1,
-    fontSize: 18,
-    lineHeight: 26,
-    marginBottom: 12,
-  },
-  empty: {
-    flex: 1,
-    alignItems: 'center',
     justifyContent: 'center',
   },
-  actions: {
+  card: {
+    borderRadius: 18,
+    padding: 20,
+    shadowOpacity: 0.08,
+    shadowOffset: { width: 0, height: 10 },
+    shadowRadius: 18,
+    elevation: 4,
+    gap: 16,
+  },
+  cardHeader: {
     flexDirection: 'row',
     justifyContent: 'space-between',
+  },
+  cardMeta: {
+    fontSize: 13,
+    fontWeight: '600',
+  },
+  cardBody: {
+    flexGrow: 1,
+  },
+  noteContent: {
+    fontSize: 18,
+    lineHeight: 26,
+  },
+  cardFooter: {
+    fontSize: 12,
+    fontWeight: '500',
+  },
+  emptyState: {
+    flex: 1,
+    borderWidth: 1,
+    borderStyle: 'dashed',
+    borderRadius: 16,
+    alignItems: 'center',
+    justifyContent: 'center',
+    padding: 24,
+    gap: 12,
+  },
+  emptyTitle: {
+    fontSize: 18,
+    fontWeight: '700',
+  },
+  emptyDescription: {
+    fontSize: 13,
+    textAlign: 'center',
+  },
+  shuffleButton: {
+    marginTop: 8,
+    paddingHorizontal: 24,
+    paddingVertical: 12,
+    borderRadius: 999,
+  },
+  shuffleLabel: {
+    color: '#fff',
+    fontWeight: '700',
+    fontSize: 14,
+  },
+  actionsRow: {
+    flexDirection: 'row',
     gap: 12,
   },
   actionButton: {
     flex: 1,
     paddingVertical: 14,
-    borderRadius: 12,
+    borderRadius: 14,
     alignItems: 'center',
   },
   actionLabel: {
     color: '#fff',
     fontWeight: '700',
+    fontSize: 15,
   },
 });
