@@ -149,7 +149,7 @@ export const ShuffleScreen = () => {
     outputRange: [0, 0.2, 1],
     extrapolate: 'clamp',
   });
-  const skipProgressCombined = Animated.max(skipUpProgress, skipDownProgress);
+  const skipProgressCombined = Animated.diffClamp(Animated.add(skipUpProgress, skipDownProgress), 0, 1);
   const skipTintOpacity = pan.y.interpolate({
     inputRange: [-VERTICAL_THRESHOLD, -VERTICAL_THRESHOLD * 0.25, 0, VERTICAL_THRESHOLD * 0.25, VERTICAL_THRESHOLD],
     outputRange: [0.5, 0.18, 0, 0.18, 0.5],
