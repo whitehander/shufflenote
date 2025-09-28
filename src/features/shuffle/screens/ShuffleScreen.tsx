@@ -9,7 +9,6 @@ import {
   View,
 } from 'react-native';
 import * as Haptics from 'expo-haptics';
-import { LinearGradient } from 'expo-linear-gradient';
 import { useNotesStore } from '@/store/useNotesStore';
 import { distanceInMeters, getCurrentPosition, reverseGeocodeShort } from '@/services/location';
 import { useTheme } from '@/theme';
@@ -27,8 +26,6 @@ type HapticKey = 'like' | 'dislike' | 'skipUp' | 'skipDown';
 
 const HORIZONTAL_THRESHOLD = 90;
 const VERTICAL_THRESHOLD = 120;
-const ORB_SIZE = 220;
-
 const ACTION_RESULT_META = {
   like: { label: '좋아요', accent: '#f43f5e' },
   dislike: { label: '싫어요', accent: '#64748b' },
@@ -40,8 +37,6 @@ const formatKoreanDateTime = (value: number) => {
   const pad = (input: number) => input.toString().padStart(2, '0');
   return `${date.getFullYear()}년 ${pad(date.getMonth() + 1)}월 ${pad(date.getDate())}일 ${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}`;
 };
-
-const AnimatedLinearGradient = Animated.createAnimatedComponent(LinearGradient);
 
 const getIntensityLevel = (progress: number) => {
   if (progress >= 0.85) return 3;
@@ -170,26 +165,6 @@ export const ShuffleScreen = () => {
     inputRange: [-200, 0, 200],
     outputRange: ['-8deg', '0deg', '8deg'],
   });
-  const likeCircleTransform = [
-    { translateX: likeProgress.interpolate({ inputRange: [0, 1], outputRange: [130, 0] }) },
-    { translateY: likeProgress.interpolate({ inputRange: [0, 1], outputRange: [90, 0] }) },
-    { scale: likeProgress.interpolate({ inputRange: [0, 1], outputRange: [0.6, 1.55] }) },
-  ];
-  const dislikeCircleTransform = [
-    { translateX: dislikeProgress.interpolate({ inputRange: [0, 1], outputRange: [-130, 0] }) },
-    { translateY: dislikeProgress.interpolate({ inputRange: [0, 1], outputRange: [90, 0] }) },
-    { scale: dislikeProgress.interpolate({ inputRange: [0, 1], outputRange: [0.6, 1.55] }) },
-  ];
-  const skipUpCircleTransform = [
-    { translateY: skipUpProgress.interpolate({ inputRange: [0, 1], outputRange: [-140, 0] }) },
-    { translateX: skipUpProgress.interpolate({ inputRange: [0, 1], outputRange: [40, 0] }) },
-    { scale: skipUpProgress.interpolate({ inputRange: [0, 1], outputRange: [0.6, 1.35] }) },
-  ];
-  const skipDownCircleTransform = [
-    { translateY: skipDownProgress.interpolate({ inputRange: [0, 1], outputRange: [140, 0] }) },
-    { translateX: skipDownProgress.interpolate({ inputRange: [0, 1], outputRange: [40, 0] }) },
-    { scale: skipDownProgress.interpolate({ inputRange: [0, 1], outputRange: [0.6, 1.35] }) },
-  ];
 
   const cardLikeTintOpacity = likeProgress.interpolate({
     inputRange: [0, 1],
@@ -540,60 +515,6 @@ export const ShuffleScreen = () => {
 
       {currentNote ? (
         <View style={styles.cardWrapper}>
-          <View pointerEvents="none" style={styles.orbLayer}>
-            <AnimatedLinearGradient
-              colors={['rgba(244, 63, 94, 0.6)', 'rgba(244, 63, 94, 0)']}
-              start={{ x: 1, y: 0 }}
-              end={{ x: 0.15, y: 0.85 }}
-              style={[
-                styles.gradOrbBase,
-                styles.gradOrbLike,
-                {
-                  opacity: Animated.multiply(likeProgress, 0.95),
-                  transform: likeCircleTransform,
-                },
-              ]}
-            />
-            <AnimatedLinearGradient
-              colors={['rgba(100, 116, 139, 0.6)', 'rgba(100, 116, 139, 0)']}
-              start={{ x: 0, y: 0 }}
-              end={{ x: 0.85, y: 0.85 }}
-              style={[
-                styles.gradOrbBase,
-                styles.gradOrbDislike,
-                {
-                  opacity: Animated.multiply(dislikeProgress, 0.95),
-                  transform: dislikeCircleTransform,
-                },
-              ]}
-            />
-            <AnimatedLinearGradient
-              colors={['rgba(37, 99, 235, 0.55)', 'rgba(37, 99, 235, 0)']}
-              start={{ x: 0.5, y: 0 }}
-              end={{ x: 0.4, y: 0.95 }}
-              style={[
-                styles.gradOrbBase,
-                styles.gradOrbSkipTop,
-                {
-                  opacity: Animated.multiply(skipUpProgress, 0.95),
-                  transform: skipUpCircleTransform,
-                },
-              ]}
-            />
-            <AnimatedLinearGradient
-              colors={['rgba(37, 99, 235, 0.55)', 'rgba(37, 99, 235, 0)']}
-              start={{ x: 0.5, y: 1 }}
-              end={{ x: 0.4, y: 0.05 }}
-              style={[
-                styles.gradOrbBase,
-                styles.gradOrbSkipBottom,
-                {
-                  opacity: Animated.multiply(skipDownProgress, 0.95),
-                  transform: skipDownCircleTransform,
-                },
-              ]}
-            />
-          </View>
           <Animated.View
             style={[
               styles.card,
@@ -718,48 +639,6 @@ const styles = StyleSheet.create({
     flex: 1,
     justifyContent: 'center',
     position: 'relative',
-  },
-  orbLayer: {
-    position: 'absolute',
-    top: 0,
-    right: 0,
-    bottom: 0,
-    left: 0,
-    overflow: 'visible',
-  },
-  gradOrbBase: {
-    position: 'absolute',
-    width: ORB_SIZE,
-    height: ORB_SIZE,
-    borderRadius: ORB_SIZE / 2,
-    opacity: 0,
-    overflow: 'hidden',
-    shadowOpacity: 0.28,
-    shadowRadius: 26,
-    shadowOffset: { width: 0, height: 0 },
-    elevation: 10,
-  },
-  gradOrbLike: {
-    right: -ORB_SIZE * 0.72,
-    top: -ORB_SIZE * 0.72,
-    shadowColor: '#f43f5e',
-  },
-  gradOrbDislike: {
-    left: -ORB_SIZE * 0.72,
-    top: -ORB_SIZE * 0.72,
-    shadowColor: '#64748b',
-  },
-  gradOrbSkipTop: {
-    top: -ORB_SIZE * 0.82,
-    left: '50%',
-    marginLeft: -(ORB_SIZE / 2),
-    shadowColor: '#2563eb',
-  },
-  gradOrbSkipBottom: {
-    bottom: -ORB_SIZE * 0.82,
-    left: '50%',
-    marginLeft: -(ORB_SIZE / 2),
-    shadowColor: '#2563eb',
   },
   actionResultOverlay: {
     position: 'absolute',
