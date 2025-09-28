@@ -169,6 +169,16 @@ export const AppNavigator = () => {
     };
   }, [autoNewNoteEnabled, autoNewNoteDelaySeconds, triggerNewNote]);
 
+  // 파란색과 흰색 이중 선이 꼬인 리본처럼 보이도록 각 레이어의 위치와 방향을 정의한다.
+  const twistLayers = useMemo(
+    () => [
+      { offset: 0, direction: 1 },
+      { offset: 16, direction: -1 },
+      { offset: 32, direction: 1 },
+    ],
+    [],
+  );
+
   return (
     <View style={[styles.root, { backgroundColor: screenBackgroundColor }]}>
       <Animated.View
@@ -182,10 +192,44 @@ export const AppNavigator = () => {
         ]}
       >
         <View style={styles.sidebarHeader}>
-          <Ionicons name="document-text" size={20} color={colors.sidebarTextActive} />
+          <View style={styles.sidebarBrandMark}>
+            {twistLayers.map((layer, index) => {
+              const angle = 32;
+              const translate = 10;
+              return (
+                <View key={`twist-${index}`}>
+                  <View
+                    style={[
+                      styles.sidebarTwistLine,
+                      {
+                        backgroundColor: colors.sidebarItemActiveBackground,
+                        transform: [
+                          { translateY: layer.offset },
+                          { rotate: `${layer.direction * angle}deg` },
+                          { translateX: layer.direction * -translate },
+                        ],
+                      },
+                    ]}
+                  />
+                  <View
+                    style={[
+                      styles.sidebarTwistLine,
+                      {
+                        backgroundColor: '#ffffff',
+                        transform: [
+                          { translateY: layer.offset },
+                          { rotate: `${layer.direction * -angle}deg` },
+                          { translateX: layer.direction * translate },
+                        ],
+                      },
+                    ]}
+                  />
+                </View>
+              );
+            })}
+          </View>
           <View style={styles.sidebarTitleWrap}>
-            <View style={[styles.sidebarTitleBar, { backgroundColor: colors.sidebarTextActive }]} />
-            <View style={[styles.sidebarTitleBarShort, { backgroundColor: colors.sidebarItemActiveBackground }]} />
+            <Text style={[styles.sidebarAppName, { color: colors.sidebarTextActive }]}>ShuffleNote</Text>
           </View>
         </View>
         {MAIN_ROUTES.map((route) => {
@@ -333,19 +377,29 @@ const styles = StyleSheet.create({
     gap: 12,
     marginBottom: 24,
   },
+  sidebarBrandMark: {
+    width: 76,
+    height: 48,
+    position: 'relative',
+    justifyContent: 'center',
+  },
   sidebarTitleWrap: {
     flexDirection: 'column',
     gap: 6,
+    flex: 1,
+    justifyContent: 'center',
   },
-  sidebarTitleBar: {
-    width: 120,
+  sidebarAppName: {
+    fontSize: 20,
+    fontWeight: '700',
+    letterSpacing: 0.4,
+  },
+  sidebarTwistLine: {
+    position: 'absolute',
+    width: 84,
     height: 6,
     borderRadius: 999,
-  },
-  sidebarTitleBarShort: {
-    width: 80,
-    height: 6,
-    borderRadius: 999,
+    opacity: 0.95,
   },
   sidebarItem: {
     flexDirection: 'row',
