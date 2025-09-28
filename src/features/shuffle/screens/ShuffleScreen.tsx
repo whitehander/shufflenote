@@ -33,34 +33,35 @@ const PORTAL_RADIUS = PORTAL_SIZE / 2;
 
 type ActionPortalKey = 'like' | 'dislike' | 'skipUp' | 'skipDown';
 
-interface ActionCueConfig {
-  label: string;
-  color: string;
+interface PortalVisual {
+  background: string;
   accent: string;
 }
 
-const ACTION_CUE_COPY: Record<ActionPortalKey, ActionCueConfig> = {
+const PORTAL_VISUALS: Record<ActionPortalKey, PortalVisual> = {
   like: {
-    label: '좋아요',
-    color: 'rgba(244, 63, 94, 0.18)',
+    background: 'rgba(244, 63, 94, 0.22)',
     accent: '#f43f5e',
   },
   dislike: {
-    label: '패스',
-    color: 'rgba(100, 116, 139, 0.18)',
+    background: 'rgba(100, 116, 139, 0.22)',
     accent: '#64748b',
   },
   skipUp: {
-    label: '위로 보류',
-    color: 'rgba(37, 99, 235, 0.18)',
+    background: 'rgba(37, 99, 235, 0.2)',
     accent: '#2563eb',
   },
   skipDown: {
-    label: '아래로 보류',
-    color: 'rgba(37, 99, 235, 0.18)',
+    background: 'rgba(37, 99, 235, 0.2)',
     accent: '#2563eb',
   },
 };
+
+const ACTION_RESULT_META = {
+  like: { label: '좋아요', accent: '#f43f5e' },
+  dislike: { label: '싫어요', accent: '#64748b' },
+  skip: { label: '스킵', accent: '#2563eb' },
+} as const;
 
 const formatKoreanDateTime = (value: number) => {
   const date = new Date(value);
@@ -90,12 +91,13 @@ export const ShuffleScreen = () => {
   const [currentIndex, setCurrentIndex] = useState(0);
   const [history, setHistory] = useState<number[]>([]);
   const [locationLabels, setLocationLabels] = useState<Record<string, string>>({});
-  const [actionCueKey, setActionCueKey] = useState<ActionPortalKey | null>(null);
+  const [actionResultKey, setActionResultKey] = useState<'like' | 'dislike' | 'skip' | null>(null);
 
   const deckSignatureRef = useRef<string>('');
   const pan = useRef(new Animated.ValueXY()).current;
   const cardEntrance = useRef(new Animated.Value(1)).current;
-  const actionCueOpacity = useRef(new Animated.Value(0)).current;
+  const actionResultOpacity = useRef(new Animated.Value(0)).current;
+  const actionResultScale = useRef(new Animated.Value(0.92)).current;
   const [isAnimating, setIsAnimating] = useState(false);
   const hapticLevelsRef = useRef<Record<HapticKey, number>>({
     like: 0,
@@ -165,7 +167,7 @@ export const ShuffleScreen = () => {
   const currentNote = currentNoteId ? noteMap.get(currentNoteId) ?? null : null;
   const remainingCount = currentNote ? Math.max(deckLength - currentIndex - 1, 0) : 0;
   const currentNoteLabel = currentNote ? locationLabels[currentNote.id] : undefined;
-  const activeActionCue = actionCueKey ? ACTION_CUE_COPY[actionCueKey] : null;
+  const actionResultMeta = actionResultKey ? ACTION_RESULT_META[actionResultKey] : null;
 
   const likeProgress = pan.x.interpolate({
     inputRange: [0, HORIZONTAL_THRESHOLD * 0.3, HORIZONTAL_THRESHOLD],
@@ -187,7 +189,6 @@ export const ShuffleScreen = () => {
     outputRange: [0, 0.2, 1],
     extrapolate: 'clamp',
   });
-  const skipProgressCombined = Animated.diffClamp(Animated.add(skipUpProgress, skipDownProgress), 0, 1);
   const skipTintOpacity = pan.y.interpolate({
     inputRange: [-VERTICAL_THRESHOLD, -VERTICAL_THRESHOLD * 0.25, 0, VERTICAL_THRESHOLD * 0.25, VERTICAL_THRESHOLD],
     outputRange: [0.5, 0.18, 0, 0.18, 0.5],
@@ -197,11 +198,10 @@ export const ShuffleScreen = () => {
     inputRange: [-200, 0, 200],
     outputRange: ['-8deg', '0deg', '8deg'],
   });
-  const actionCueTranslateY = actionCueOpacity.interpolate({ inputRange: [0, 1], outputRange: [12, 0] });
-  const actionPortalScale = actionCueOpacity.interpolate({ inputRange: [0, 1], outputRange: [0.6, 1.1] });
-  const actionPortalOpacity = actionCueOpacity.interpolate({ inputRange: [0, 0.35, 1], outputRange: [0, 0.85, 0] });
-  const actionPortalRippleScale = actionCueOpacity.interpolate({ inputRange: [0, 1], outputRange: [0.8, 1.6] });
-  const actionPortalRippleOpacity = actionCueOpacity.interpolate({ inputRange: [0, 0.4, 1], outputRange: [0, 0.4, 0] });
+  const likePortalScale = likeProgress.interpolate({ inputRange: [0, 1], outputRange: [0.6, 1] });
+  const dislikePortalScale = dislikeProgress.interpolate({ inputRange: [0, 1], outputRange: [0.6, 1] });
+  const skipUpPortalScale = skipUpProgress.interpolate({ inputRange: [0, 1], outputRange: [0.6, 1] });
+  const skipDownPortalScale = skipDownProgress.interpolate({ inputRange: [0, 1], outputRange: [0.6, 1] });
 
   const cardLikeTintOpacity = likeProgress.interpolate({
     inputRange: [0, 1],
@@ -282,32 +282,6 @@ export const ShuffleScreen = () => {
     animateCardEntrance();
   }, [animateCardEntrance, currentNote?.id]);
 
-  const showActionCue = useCallback(
-    (key: ActionPortalKey) => {
-      setActionCueKey(key);
-      actionCueOpacity.stopAnimation();
-      actionCueOpacity.setValue(0);
-      Animated.sequence([
-        Animated.timing(actionCueOpacity, {
-          toValue: 1,
-          duration: 140,
-          useNativeDriver: true,
-        }),
-        Animated.delay(900),
-        Animated.timing(actionCueOpacity, {
-          toValue: 0,
-          duration: 220,
-          useNativeDriver: true,
-        }),
-      ]).start(({ finished }) => {
-        if (finished) {
-          setActionCueKey(null);
-        }
-      });
-    },
-    [actionCueOpacity],
-  );
-
   const resetPosition = useCallback(() => {
     resetHapticLevels();
     Animated.spring(pan, {
@@ -326,6 +300,48 @@ export const ShuffleScreen = () => {
       confirmTimeoutRef.current = null;
     }, 55);
   }, []);
+
+  const showActionResult = useCallback(
+    (key: 'like' | 'dislike' | 'skip') => {
+      setActionResultKey(key);
+      actionResultOpacity.stopAnimation();
+      actionResultScale.stopAnimation();
+      actionResultOpacity.setValue(0);
+      actionResultScale.setValue(0.92);
+      Animated.sequence([
+        Animated.parallel([
+          Animated.timing(actionResultOpacity, {
+            toValue: 1,
+            duration: 120,
+            useNativeDriver: true,
+          }),
+          Animated.timing(actionResultScale, {
+            toValue: 1,
+            duration: 180,
+            useNativeDriver: true,
+          }),
+        ]),
+        Animated.delay(320),
+        Animated.parallel([
+          Animated.timing(actionResultOpacity, {
+            toValue: 0,
+            duration: 240,
+            useNativeDriver: true,
+          }),
+          Animated.timing(actionResultScale, {
+            toValue: 1.08,
+            duration: 240,
+            useNativeDriver: true,
+          }),
+        ]),
+      ]).start(({ finished }) => {
+        if (finished) {
+          setActionResultKey(null);
+        }
+      });
+    },
+    [actionResultOpacity, actionResultScale],
+  );
 
   const applyAction = useCallback(
     (key: ActionKey) => {
@@ -351,9 +367,14 @@ export const ShuffleScreen = () => {
 
       if (key === 'like') {
         setLikeScore(currentNote.id, 1);
+        showActionResult('like');
       }
       if (key === 'dislike') {
         setLikeScore(currentNote.id, -1);
+        showActionResult('dislike');
+      }
+      if (key === 'skip') {
+        showActionResult('skip');
       }
       triggerConfirmHaptic();
 
@@ -364,7 +385,7 @@ export const ShuffleScreen = () => {
       });
       resetHapticLevels();
     },
-    [currentNote, currentIndex, deckLength, resetHapticLevels, setLikeScore, triggerConfirmHaptic],
+    [currentNote, currentIndex, deckLength, resetHapticLevels, setLikeScore, showActionResult, triggerConfirmHaptic],
   );
 
   const completeSwipe = useCallback(
@@ -373,14 +394,6 @@ export const ShuffleScreen = () => {
         resetPosition();
         return;
       }
-      const portalKey: ActionPortalKey = action === 'like'
-        ? 'like'
-        : action === 'dislike'
-          ? 'dislike'
-          : toValue.y < 0
-            ? 'skipUp'
-            : 'skipDown';
-      showActionCue(portalKey);
       setIsAnimating(true);
       Animated.timing(pan, {
         toValue,
@@ -392,7 +405,7 @@ export const ShuffleScreen = () => {
         applyAction(action);
       });
     },
-    [applyAction, currentNote, isAnimating, pan, resetPosition, showActionCue],
+    [applyAction, currentNote, isAnimating, pan, resetPosition],
   );
 
   const panResponder = useMemo(
@@ -544,39 +557,56 @@ export const ShuffleScreen = () => {
 
       {currentNote ? (
         <View style={styles.cardWrapper}>
-          {activeActionCue && (
+          <View pointerEvents="none" style={styles.portalLayer}>
             <Animated.View
-              pointerEvents="none"
               style={[
-                styles.actionPortal,
-                actionCueKey === 'like' && styles.actionPortalRight,
-                actionCueKey === 'dislike' && styles.actionPortalLeft,
-                actionCueKey === 'skipUp' && styles.actionPortalTop,
-                actionCueKey === 'skipDown' && styles.actionPortalBottom,
+                styles.portalHalf,
+                styles.portalHalfRight,
                 {
-                  borderColor: activeActionCue.accent,
-                  opacity: actionPortalOpacity,
-                  shadowColor: activeActionCue.accent,
-                  transform: [{ scale: actionPortalScale }],
+                  backgroundColor: PORTAL_VISUALS.like.background,
+                  borderColor: PORTAL_VISUALS.like.accent,
+                  opacity: likeProgress,
+                  transform: [{ scaleY: likePortalScale }],
                 },
               ]}
-            >
-              <Animated.View
-                style={[
-                  styles.actionPortalRipple,
-                  {
-                    backgroundColor: activeActionCue.color,
-                    opacity: actionPortalRippleOpacity,
-                    transform: [{ scale: actionPortalRippleScale }],
-                  },
-                ]}
-              />
-              <View style={[styles.actionPortalCore, { backgroundColor: activeActionCue.accent }]} />
-              <Animated.View style={{ transform: [{ translateY: actionCueTranslateY }] }}>
-                <Text style={[styles.actionPortalLabel, { color: activeActionCue.accent }]}>{activeActionCue.label}</Text>
-              </Animated.View>
-            </Animated.View>
-          )}
+            />
+            <Animated.View
+              style={[
+                styles.portalHalf,
+                styles.portalHalfLeft,
+                {
+                  backgroundColor: PORTAL_VISUALS.dislike.background,
+                  borderColor: PORTAL_VISUALS.dislike.accent,
+                  opacity: dislikeProgress,
+                  transform: [{ scaleY: dislikePortalScale }],
+                },
+              ]}
+            />
+            <Animated.View
+              style={[
+                styles.portalHalf,
+                styles.portalHalfTop,
+                {
+                  backgroundColor: PORTAL_VISUALS.skipUp.background,
+                  borderColor: PORTAL_VISUALS.skipUp.accent,
+                  opacity: skipUpProgress,
+                  transform: [{ scaleX: skipUpPortalScale }],
+                },
+              ]}
+            />
+            <Animated.View
+              style={[
+                styles.portalHalf,
+                styles.portalHalfBottom,
+                {
+                  backgroundColor: PORTAL_VISUALS.skipDown.background,
+                  borderColor: PORTAL_VISUALS.skipDown.accent,
+                  opacity: skipDownProgress,
+                  transform: [{ scaleX: skipDownPortalScale }],
+                },
+              ]}
+            />
+          </View>
           <View pointerEvents="none" style={styles.orbLayer}>
             <AnimatedLinearGradient
               colors={['rgba(244, 63, 94, 0.65)', 'rgba(244, 63, 94, 0)']}
@@ -660,6 +690,20 @@ export const ShuffleScreen = () => {
             </View>
             <Text style={[styles.cardFooter, { color: colors.mutedText }]}>작성일 {formatKoreanDateTime(currentNote.createdAt)}</Text>
           </Animated.View>
+          {actionResultMeta && (
+            <Animated.View
+              pointerEvents="none"
+              style={[
+                styles.actionResultOverlay,
+                {
+                  opacity: actionResultOpacity,
+                  transform: [{ scale: actionResultScale }],
+                },
+              ]}
+            >
+              <Text style={[styles.actionResultText, { color: actionResultMeta.accent }]}>{actionResultMeta.label}</Text>
+            </Animated.View>
+          )}
         </View>
       ) : (
         <View style={[styles.emptyState, { borderColor: colors.border }]}>
@@ -743,57 +787,62 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     position: 'relative',
   },
-  actionPortal: {
+  portalLayer: {
+    ...StyleSheet.absoluteFillObject,
+  },
+  portalHalf: {
     position: 'absolute',
-    width: PORTAL_SIZE,
+    borderWidth: 1,
+  },
+  portalHalfRight: {
+    width: PORTAL_RADIUS,
     height: PORTAL_SIZE,
-    borderRadius: PORTAL_RADIUS,
-    borderWidth: 2,
-    justifyContent: 'center',
-    alignItems: 'center',
-    backgroundColor: 'transparent',
-    shadowOpacity: 0.25,
-    shadowRadius: 28,
-    shadowOffset: { width: 0, height: 14 },
-    elevation: 14,
-  },
-  actionPortalRight: {
-    right: -PORTAL_RADIUS,
+    right: -PORTAL_RADIUS * 0.6,
     top: '50%',
     marginTop: -PORTAL_RADIUS,
+    borderTopRightRadius: PORTAL_RADIUS,
+    borderBottomRightRadius: PORTAL_RADIUS,
   },
-  actionPortalLeft: {
-    left: -PORTAL_RADIUS,
+  portalHalfLeft: {
+    width: PORTAL_RADIUS,
+    height: PORTAL_SIZE,
+    left: -PORTAL_RADIUS * 0.6,
     top: '50%',
     marginTop: -PORTAL_RADIUS,
+    borderTopLeftRadius: PORTAL_RADIUS,
+    borderBottomLeftRadius: PORTAL_RADIUS,
   },
-  actionPortalTop: {
-    top: -PORTAL_RADIUS,
+  portalHalfTop: {
+    width: PORTAL_SIZE,
+    height: PORTAL_RADIUS,
+    top: -PORTAL_RADIUS * 0.6,
     left: '50%',
     marginLeft: -PORTAL_RADIUS,
+    borderTopLeftRadius: PORTAL_RADIUS,
+    borderTopRightRadius: PORTAL_RADIUS,
   },
-  actionPortalBottom: {
-    bottom: -PORTAL_RADIUS,
+  portalHalfBottom: {
+    width: PORTAL_SIZE,
+    height: PORTAL_RADIUS,
+    bottom: -PORTAL_RADIUS * 0.6,
     left: '50%',
     marginLeft: -PORTAL_RADIUS,
+    borderBottomLeftRadius: PORTAL_RADIUS,
+    borderBottomRightRadius: PORTAL_RADIUS,
   },
-  actionPortalRipple: {
+  actionResultOverlay: {
     position: 'absolute',
-    width: '100%',
-    height: '100%',
-    borderRadius: PORTAL_RADIUS,
+    top: '45%',
+    alignSelf: 'center',
+    paddingHorizontal: 18,
+    paddingVertical: 10,
+    borderRadius: 999,
+    backgroundColor: 'rgba(15, 23, 42, 0.82)',
   },
-  actionPortalCore: {
-    width: PORTAL_RADIUS * 0.6,
-    height: PORTAL_RADIUS * 0.6,
-    borderRadius: (PORTAL_RADIUS * 0.6) / 2,
-    opacity: 0.18,
-  },
-  actionPortalLabel: {
-    fontSize: 12,
-    fontWeight: '600',
-    textAlign: 'center',
-    letterSpacing: 0.4,
+  actionResultText: {
+    fontSize: 15,
+    fontWeight: '700',
+    letterSpacing: 0.5,
   },
   orbLayer: {
     position: 'absolute',
