@@ -575,7 +575,6 @@ const styles = StyleSheet.create({
     paddingBottom: 24,
     gap: 16,
   },
-  },
   headerRow: {
     flexDirection: 'row',
     justifyContent: 'flex-end',
