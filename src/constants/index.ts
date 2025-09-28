@@ -25,7 +25,7 @@ export const WRITING_BACKGROUND_COLORS_DARK = [
   '#0f172a',
   '#111827',
   '#1e293b',
-  '#1f2937',
+  '#7f1d1d',
   '#312e81',
   '#1d4ed8',
   '#164e63',
