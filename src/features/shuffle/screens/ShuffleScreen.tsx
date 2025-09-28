@@ -12,6 +12,7 @@ import * as Haptics from 'expo-haptics';
 import { useNotesStore } from '@/store/useNotesStore';
 import { distanceInMeters, getCurrentPosition, reverseGeocodeShort } from '@/services/location';
 import { useTheme } from '@/theme';
+import { formatKoreanDateTime } from '@/utils/datetime';
 
 const ACTION_BUTTONS = [
   { key: 'dislike', label: '싫어요', delta: -1, color: '#64748b' },
@@ -31,12 +32,6 @@ const ACTION_RESULT_META = {
   dislike: { label: '싫어요', accent: '#64748b' },
   skip: { label: '스킵', accent: '#2563eb' },
 } as const;
-
-const formatKoreanDateTime = (value: number) => {
-  const date = new Date(value);
-  const pad = (input: number) => input.toString().padStart(2, '0');
-  return `${date.getFullYear()}년 ${pad(date.getMonth() + 1)}월 ${pad(date.getDate())}일 ${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}`;
-};
 
 const getIntensityLevel = (progress: number) => {
   if (progress >= 0.85) return 3;

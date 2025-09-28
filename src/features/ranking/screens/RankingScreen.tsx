@@ -1,5 +1,6 @@
 import { useMemo } from 'react';
 import { FlatList, StyleSheet, Text, View } from 'react-native';
+import { formatKoreanDateTime } from '@/utils/datetime';
 import { useNotesStore } from '@/store/useNotesStore';
 import { useTheme } from '@/theme';
 
@@ -26,7 +27,7 @@ export const RankingScreen = () => {
           <Text style={[styles.content, { color: colors.text }]} numberOfLines={4}>
             {item.content}
           </Text>
-          <Text style={[styles.meta, { color: colors.mutedText }]}>{new Date(item.createdAt).toLocaleString()}</Text>
+          <Text style={[styles.meta, { color: colors.mutedText }]}>{formatKoreanDateTime(item.createdAt)}</Text>
         </View>
       )}
       ListEmptyComponent={

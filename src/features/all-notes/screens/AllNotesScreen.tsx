@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react';
 import { FlatList, StyleSheet, Text, TextInput, View } from 'react-native';
+import { formatKoreanDateTime } from '@/utils/datetime';
 import { useNotesStore } from '@/store/useNotesStore';
 import { useTheme } from '@/theme';
 
@@ -77,7 +78,7 @@ export const AllNotesScreen = () => {
               {item.content}
             </Text>
             <View style={styles.metaRow}>
-              <Text style={[styles.meta, { color: colors.mutedText }]}>{new Date(item.createdAt).toLocaleString()}</Text>
+              <Text style={[styles.meta, { color: colors.mutedText }]}>{formatKoreanDateTime(item.createdAt)}</Text>
               <Text style={[styles.meta, { color: colors.mutedText }]}>좋아요 {item.likeScore}</Text>
             </View>
           </View>
