@@ -554,49 +554,77 @@ export const ShuffleScreen = () => {
                 styles.portalHalf,
                 styles.portalHalfRight,
                 {
-                  backgroundColor: PORTAL_VISUALS.like.background,
                   borderColor: PORTAL_VISUALS.like.accent,
                   opacity: likeProgress,
                   transform: [{ scaleY: likePortalScale }],
                 },
               ]}
-            />
+            >
+              <View
+                style={[
+                  styles.portalCircle,
+                  styles.portalCircleRight,
+                  { backgroundColor: PORTAL_VISUALS.like.background },
+                ]}
+              />
+            </Animated.View>
             <Animated.View
               style={[
                 styles.portalHalf,
                 styles.portalHalfLeft,
                 {
-                  backgroundColor: PORTAL_VISUALS.dislike.background,
                   borderColor: PORTAL_VISUALS.dislike.accent,
                   opacity: dislikeProgress,
                   transform: [{ scaleY: dislikePortalScale }],
                 },
               ]}
-            />
+            >
+              <View
+                style={[
+                  styles.portalCircle,
+                  styles.portalCircleLeft,
+                  { backgroundColor: PORTAL_VISUALS.dislike.background },
+                ]}
+              />
+            </Animated.View>
             <Animated.View
               style={[
                 styles.portalHalf,
                 styles.portalHalfTop,
                 {
-                  backgroundColor: PORTAL_VISUALS.skipUp.background,
                   borderColor: PORTAL_VISUALS.skipUp.accent,
                   opacity: skipUpProgress,
                   transform: [{ scaleX: skipUpPortalScale }],
                 },
               ]}
-            />
+            >
+              <View
+                style={[
+                  styles.portalCircle,
+                  styles.portalCircleTop,
+                  { backgroundColor: PORTAL_VISUALS.skipUp.background },
+                ]}
+              />
+            </Animated.View>
             <Animated.View
               style={[
                 styles.portalHalf,
                 styles.portalHalfBottom,
                 {
-                  backgroundColor: PORTAL_VISUALS.skipDown.background,
                   borderColor: PORTAL_VISUALS.skipDown.accent,
                   opacity: skipDownProgress,
                   transform: [{ scaleX: skipDownPortalScale }],
                 },
               ]}
-            />
+            >
+              <View
+                style={[
+                  styles.portalCircle,
+                  styles.portalCircleBottom,
+                  { backgroundColor: PORTAL_VISUALS.skipDown.background },
+                ]}
+              />
+            </Animated.View>
           </View>
           <Animated.View
             style={[
@@ -730,11 +758,12 @@ const styles = StyleSheet.create({
     position: 'absolute',
     borderWidth: 1,
     borderColor: 'transparent',
+    overflow: 'hidden',
   },
   portalHalfRight: {
     width: PORTAL_RADIUS,
     height: PORTAL_SIZE,
-    right: -PORTAL_RADIUS,
+    right: 0,
     top: '50%',
     marginTop: -PORTAL_RADIUS,
     borderTopRightRadius: PORTAL_RADIUS,
@@ -743,7 +772,7 @@ const styles = StyleSheet.create({
   portalHalfLeft: {
     width: PORTAL_RADIUS,
     height: PORTAL_SIZE,
-    left: -PORTAL_RADIUS,
+    left: 0,
     top: '50%',
     marginTop: -PORTAL_RADIUS,
     borderTopLeftRadius: PORTAL_RADIUS,
@@ -752,7 +781,7 @@ const styles = StyleSheet.create({
   portalHalfTop: {
     width: PORTAL_SIZE,
     height: PORTAL_RADIUS,
-    top: -PORTAL_RADIUS,
+    top: 0,
     left: '50%',
     marginLeft: -PORTAL_RADIUS,
     borderTopLeftRadius: PORTAL_RADIUS,
@@ -761,11 +790,33 @@ const styles = StyleSheet.create({
   portalHalfBottom: {
     width: PORTAL_SIZE,
     height: PORTAL_RADIUS,
-    bottom: -PORTAL_RADIUS,
+    bottom: 0,
     left: '50%',
     marginLeft: -PORTAL_RADIUS,
     borderBottomLeftRadius: PORTAL_RADIUS,
     borderBottomRightRadius: PORTAL_RADIUS,
+  },
+  portalCircle: {
+    position: 'absolute',
+    width: PORTAL_SIZE,
+    height: PORTAL_SIZE,
+    borderRadius: PORTAL_RADIUS,
+  },
+  portalCircleRight: {
+    left: 0,
+    top: 0,
+  },
+  portalCircleLeft: {
+    left: -PORTAL_RADIUS,
+    top: 0,
+  },
+  portalCircleTop: {
+    top: -PORTAL_RADIUS,
+    left: 0,
+  },
+  portalCircleBottom: {
+    top: 0,
+    left: 0,
   },
   actionResultOverlay: {
     position: 'absolute',
