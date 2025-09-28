@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Animated,
+  Easing,
   PanResponder,
   StyleSheet,
   Text,
@@ -28,6 +29,37 @@ type HapticKey = 'like' | 'dislike' | 'skipUp' | 'skipDown';
 const HORIZONTAL_THRESHOLD = 90;
 const VERTICAL_THRESHOLD = 120;
 const ORB_SIZE = 110;
+const SESSION_TARGET = 6;
+
+type ActionCueKey = Exclude<ActionKey, 'back'>;
+
+interface ActionCueConfig {
+  label: string;
+  caption: string;
+  color: string;
+  accent: string;
+}
+
+const ACTION_CUE_COPY: Record<ActionCueKey, ActionCueConfig> = {
+  like: {
+    label: '좋아요 저장 완료',
+    caption: '다음 복습 때 상단에 먼저 등장해요.',
+    color: 'rgba(244, 63, 94, 0.18)',
+    accent: '#f43f5e',
+  },
+  dislike: {
+    label: '기록 정리했어요',
+    caption: '다음 셔플에선 노출 빈도가 줄어듭니다.',
+    color: 'rgba(100, 116, 139, 0.18)',
+    accent: '#64748b',
+  },
+  skip: {
+    label: '잠깐 보류',
+    caption: '집중이 될 때 다시 꺼내볼 수 있어요.',
+    color: 'rgba(37, 99, 235, 0.18)',
+    accent: '#2563eb',
+  },
+};
 
 const formatKoreanDateTime = (value: number) => {
   const date = new Date(value);
@@ -57,9 +89,15 @@ export const ShuffleScreen = () => {
   const [currentIndex, setCurrentIndex] = useState(0);
   const [history, setHistory] = useState<number[]>([]);
   const [locationLabels, setLocationLabels] = useState<Record<string, string>>({});
+  const [progressTrackWidth, setProgressTrackWidth] = useState(0);
+  const [actionCue, setActionCue] = useState<ActionCueConfig | null>(null);
 
   const deckSignatureRef = useRef<string>('');
   const pan = useRef(new Animated.ValueXY()).current;
+  const cardEntrance = useRef(new Animated.Value(1)).current;
+  const sessionProgressWidth = useRef(new Animated.Value(0)).current;
+  const sessionPulse = useRef(new Animated.Value(0)).current;
+  const actionCueOpacity = useRef(new Animated.Value(0)).current;
   const [isAnimating, setIsAnimating] = useState(false);
   const hapticLevelsRef = useRef<Record<HapticKey, number>>({
     like: 0,
@@ -129,6 +167,50 @@ export const ShuffleScreen = () => {
   const currentNote = currentNoteId ? noteMap.get(currentNoteId) ?? null : null;
   const remainingCount = currentNote ? Math.max(deckLength - currentIndex - 1, 0) : 0;
   const currentNoteLabel = currentNote ? locationLabels[currentNote.id] : undefined;
+  const sessionGoal = useMemo(() => (deckLength === 0 ? 0 : Math.min(deckLength, SESSION_TARGET)), [deckLength]);
+  const completedForGoal = Math.min(currentIndex, sessionGoal);
+  const stepsToGoal = Math.max(sessionGoal - completedForGoal, 0);
+  const sessionCounterLabel = sessionGoal > 0 ? `${completedForGoal}/${sessionGoal}` : '0/0';
+  const sessionProgressRatio = sessionGoal === 0 ? 0 : Math.min(completedForGoal / sessionGoal, 1);
+  const motivationalCopy = useMemo(() => {
+    if (sessionGoal === 0) {
+      return '작성한 노트가 아직 없어요. 짧은 한 줄이라도 적으면 셔플을 시작할 수 있어요.';
+    }
+    if (stepsToGoal === 0) {
+      return deckLength > sessionGoal
+        ? '목표를 이미 넘겼어요! 몰입이 이어질 때 몇 개만 더 정리해볼까요?'
+        : '오늘 목표를 달성했어요. 감정이 선명할 때 이어서 정리해보세요.';
+    }
+    if (stepsToGoal === 1) {
+      return '이 노트까지 정리하면 오늘 목표 달성!';
+    }
+    return `노트 ${stepsToGoal}개만 더 보면 오늘 목표 완료!`;
+  }, [deckLength, sessionGoal, stepsToGoal]);
+  const nextEncouragement = useMemo(() => {
+    if (!currentNote) {
+      return '다시 섞으면 새로운 조합으로 몰입을 이어갈 수 있어요.';
+    }
+    if (currentNote.likeScore > 0) {
+      return '이미 좋아요한 노트예요. 새로운 포인트를 발견해보세요.';
+    }
+    if (currentNote.likeScore < 0) {
+      return '지난번엔 패스했어요. 한 번만 다른 시선으로 읽어볼까요?';
+    }
+    return '느낌이 오면 좋아요로 기억 서랍에 저장하세요.';
+  }, [currentNote]);
+
+  useEffect(() => {
+    if (progressTrackWidth === 0) {
+      sessionProgressWidth.setValue(0);
+      return;
+    }
+    Animated.timing(sessionProgressWidth, {
+      toValue: sessionProgressRatio * progressTrackWidth,
+      duration: 420,
+      easing: Easing.out(Easing.circle),
+      useNativeDriver: false,
+    }).start();
+  }, [progressTrackWidth, sessionProgressRatio, sessionProgressWidth]);
 
   const likeProgress = pan.x.interpolate({
     inputRange: [0, HORIZONTAL_THRESHOLD * 0.3, HORIZONTAL_THRESHOLD],
@@ -160,6 +242,8 @@ export const ShuffleScreen = () => {
     inputRange: [-200, 0, 200],
     outputRange: ['-8deg', '0deg', '8deg'],
   });
+  const sessionPulseScale = sessionPulse.interpolate({ inputRange: [0, 1], outputRange: [1, 1.06] });
+  const actionCueTranslateY = actionCueOpacity.interpolate({ inputRange: [0, 1], outputRange: [12, 0] });
 
   const cardLikeTintOpacity = likeProgress.interpolate({
     inputRange: [0, 1],
@@ -222,6 +306,73 @@ export const ShuffleScreen = () => {
     }
   }, []);
 
+  const animateCardEntrance = useCallback(() => {
+    cardEntrance.stopAnimation();
+    cardEntrance.setValue(0.9);
+    Animated.spring(cardEntrance, {
+      toValue: 1,
+      tension: 160,
+      friction: 12,
+      useNativeDriver: true,
+    }).start();
+  }, [cardEntrance]);
+
+  useEffect(() => {
+    if (!currentNote) {
+      return;
+    }
+    animateCardEntrance();
+  }, [animateCardEntrance, currentNote?.id]);
+
+  const runSessionPulse = useCallback(() => {
+    sessionPulse.stopAnimation();
+    sessionPulse.setValue(0);
+    Animated.sequence([
+      Animated.timing(sessionPulse, {
+        toValue: 1,
+        duration: 200,
+        easing: Easing.out(Easing.quad),
+        useNativeDriver: false,
+      }),
+      Animated.timing(sessionPulse, {
+        toValue: 0,
+        duration: 260,
+        easing: Easing.out(Easing.quad),
+        useNativeDriver: false,
+      }),
+    ]).start();
+  }, [sessionPulse]);
+
+  const showActionCue = useCallback(
+    (key: ActionKey) => {
+      if (key === 'back') {
+        return;
+      }
+      const config = ACTION_CUE_COPY[key];
+      setActionCue(config);
+      actionCueOpacity.stopAnimation();
+      actionCueOpacity.setValue(0);
+      Animated.sequence([
+        Animated.timing(actionCueOpacity, {
+          toValue: 1,
+          duration: 140,
+          useNativeDriver: true,
+        }),
+        Animated.delay(900),
+        Animated.timing(actionCueOpacity, {
+          toValue: 0,
+          duration: 220,
+          useNativeDriver: true,
+        }),
+      ]).start(({ finished }) => {
+        if (finished) {
+          setActionCue(null);
+        }
+      });
+    },
+    [actionCueOpacity],
+  );
+
   const resetPosition = useCallback(() => {
     resetHapticLevels();
     Animated.spring(pan, {
@@ -270,6 +421,8 @@ export const ShuffleScreen = () => {
         setLikeScore(currentNote.id, -1);
       }
       triggerConfirmHaptic();
+      showActionCue(key);
+      runSessionPulse();
 
       setHistory((prev) => [...prev, currentIndex]);
       setCurrentIndex((prev) => {
@@ -278,7 +431,7 @@ export const ShuffleScreen = () => {
       });
       resetHapticLevels();
     },
-    [currentNote, currentIndex, deckLength, resetHapticLevels, setLikeScore, triggerConfirmHaptic],
+    [currentNote, currentIndex, deckLength, resetHapticLevels, runSessionPulse, setLikeScore, showActionCue, triggerConfirmHaptic],
   );
 
   const completeSwipe = useCallback(
@@ -441,6 +594,54 @@ export const ShuffleScreen = () => {
         </TouchableOpacity>
       </View>
 
+      <View style={[styles.sessionContainer, { backgroundColor: colors.surface, borderColor: colors.border }]}>
+        <View style={styles.sessionHeaderRow}>
+          <Text style={[styles.sessionTitle, { color: colors.text }]}>집중 셔플</Text>
+          <Text style={[styles.sessionCounter, { color: colors.mutedText }]}>{sessionCounterLabel}</Text>
+        </View>
+        <Text style={[styles.sessionSubtitle, { color: colors.mutedText }]}>{motivationalCopy}</Text>
+        <View
+          style={[styles.sessionProgressMeter, { borderColor: colors.border }]}
+          onLayout={(event) => setProgressTrackWidth(event.nativeEvent.layout.width)}
+        >
+          <AnimatedLinearGradient
+            colors={['rgba(244, 63, 94, 0.85)', 'rgba(37, 99, 235, 0.85)']}
+            start={{ x: 0, y: 0.5 }}
+            end={{ x: 1, y: 0.5 }}
+            style={[
+              styles.sessionProgressFill,
+              {
+                width: sessionProgressWidth,
+                opacity: sessionProgressWidth.interpolate({
+                  inputRange: [0, 8],
+                  outputRange: [0, 1],
+                  extrapolate: 'clamp',
+                }),
+                transform: [{ scaleY: sessionPulseScale }],
+              },
+            ]}
+          />
+          <Animated.View
+            pointerEvents="none"
+            style={[
+              styles.sessionProgressHalo,
+              {
+                width: sessionProgressWidth,
+                opacity: sessionPulse.interpolate({ inputRange: [0, 1], outputRange: [0, 0.45] }),
+              },
+            ]}
+          />
+        </View>
+        <View style={styles.sessionSubRow}>
+          <Text style={[styles.sessionSubLabel, { color: colors.mutedText }]}>
+            {deckLength > 0 ? `지금 ${Math.min(currentIndex + 1, deckLength)}번째 노트` : '셔플할 노트가 없어요'}
+          </Text>
+          <Text style={[styles.sessionSubHint, { color: colors.text }]} numberOfLines={1}>
+            {nextEncouragement}
+          </Text>
+        </View>
+      </View>
+
       {loadingLocation && (
         <View style={styles.loadingRow}>
           <ActivityIndicator />
@@ -450,6 +651,22 @@ export const ShuffleScreen = () => {
 
       {currentNote ? (
         <View style={styles.cardWrapper}>
+          {actionCue && (
+            <Animated.View
+              pointerEvents="none"
+              style={[
+                styles.actionCueContainer,
+                {
+                  backgroundColor: actionCue.color,
+                  opacity: actionCueOpacity,
+                  transform: [{ translateY: actionCueTranslateY }],
+                },
+              ]}
+            >
+              <Text style={[styles.actionCueTitle, { color: actionCue.accent }]}>{actionCue.label}</Text>
+              <Text style={[styles.actionCueCaption, { color: colors.text }]}>{actionCue.caption}</Text>
+            </Animated.View>
+          )}
           <View pointerEvents="none" style={styles.orbLayer}>
             <AnimatedLinearGradient
               colors={['rgba(244, 63, 94, 0.65)', 'rgba(244, 63, 94, 0)']}
@@ -509,7 +726,7 @@ export const ShuffleScreen = () => {
             style={[
               styles.card,
               { backgroundColor: colors.card, shadowColor: colors.iconShadow },
-              { transform: [{ translateX: pan.x }, { translateY: pan.y }, { rotate: tilt }] },
+              { transform: [{ scale: cardEntrance }, { translateX: pan.x }, { translateY: pan.y }, { rotate: tilt }] },
             ]}
             {...panResponder.panHandlers}
           >
@@ -575,6 +792,65 @@ const styles = StyleSheet.create({
     paddingBottom: 24,
     gap: 16,
   },
+  sessionContainer: {
+    borderRadius: 18,
+    borderWidth: 1,
+    paddingHorizontal: 18,
+    paddingVertical: 16,
+    gap: 12,
+  },
+  sessionHeaderRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+  },
+  sessionTitle: {
+    fontSize: 16,
+    fontWeight: '700',
+  },
+  sessionCounter: {
+    fontSize: 13,
+    fontWeight: '600',
+  },
+  sessionSubtitle: {
+    fontSize: 13,
+    lineHeight: 18,
+  },
+  sessionProgressMeter: {
+    height: 12,
+    borderRadius: 999,
+    borderWidth: 1,
+    overflow: 'hidden',
+    backgroundColor: 'rgba(148, 163, 184, 0.16)',
+    justifyContent: 'center',
+  },
+  sessionProgressFill: {
+    height: '100%',
+    borderRadius: 999,
+  },
+  sessionProgressHalo: {
+    position: 'absolute',
+    height: '100%',
+    top: 0,
+    borderRadius: 999,
+    backgroundColor: 'rgba(37, 99, 235, 0.4)',
+  },
+  sessionSubRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    gap: 12,
+  },
+  sessionSubLabel: {
+    fontSize: 12,
+    fontWeight: '500',
+  },
+  sessionSubHint: {
+    fontSize: 12,
+    fontWeight: '600',
+    flexShrink: 1,
+    textAlign: 'right',
+  },
   headerRow: {
     flexDirection: 'row',
     justifyContent: 'flex-end',
@@ -614,6 +890,30 @@ const styles = StyleSheet.create({
   cardWrapper: {
     flex: 1,
     justifyContent: 'center',
+    position: 'relative',
+  },
+  actionCueContainer: {
+    position: 'absolute',
+    top: -28,
+    alignSelf: 'center',
+    borderRadius: 18,
+    paddingHorizontal: 16,
+    paddingVertical: 10,
+    shadowColor: '#000',
+    shadowOpacity: 0.16,
+    shadowRadius: 20,
+    shadowOffset: { width: 0, height: 12 },
+    elevation: 16,
+    gap: 4,
+  },
+  actionCueTitle: {
+    fontSize: 14,
+    fontWeight: '700',
+  },
+  actionCueCaption: {
+    fontSize: 12,
+    fontWeight: '500',
+    opacity: 0.9,
   },
   orbLayer: {
     position: 'absolute',
