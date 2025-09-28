@@ -1,6 +1,7 @@
 import { useMemo } from 'react';
 import { FlatList, StyleSheet, Text, View } from 'react-native';
 import { formatDateTime } from '@/utils/datetime';
+import { formatLikeScore } from '@/utils/likes';
 import { useNotesStore } from '@/store/useNotesStore';
 import { useTheme } from '@/theme';
 import { useTranslation } from '@/i18n';
@@ -26,7 +27,7 @@ export const RankingScreen = () => {
           <View style={styles.header}>
             <Text style={[styles.rank, { color: colors.text }]}>#{index + 1}</Text>
           <Text style={[styles.likes, { color: colors.sidebarItemActiveBackground }]}>
-            {t('ranking.likes', { count: item.likeScore })}
+            {formatLikeScore(item.likeScore)}
           </Text>
           </View>
           <Text style={[styles.content, { color: colors.text }]} numberOfLines={4}>

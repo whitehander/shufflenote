@@ -36,14 +36,14 @@ const translations: Record<LanguageOption, TranslationTree> = {
     },
     shuffle: {
       actions: {
-        dislike: '싫어요',
+        dislike: '-1',
         skip: '스킵',
-        like: '좋아요',
+        like: '+1',
         back: '이전',
       },
       result: {
-        like: '좋아요',
-        dislike: '싫어요',
+        like: '+1',
+        dislike: '-1',
         skip: '스킵',
       },
       proximity: {
@@ -143,14 +143,14 @@ const translations: Record<LanguageOption, TranslationTree> = {
     },
     shuffle: {
       actions: {
-        dislike: 'Dislike',
+        dislike: '-1',
         skip: 'Skip',
-        like: 'Like',
+        like: '+1',
         back: 'Back',
       },
       result: {
-        like: 'Liked',
-        dislike: 'Dismissed',
+        like: '+1',
+        dislike: '-1',
         skip: 'Skipped',
       },
       proximity: {

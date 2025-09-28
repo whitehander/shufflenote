@@ -13,6 +13,7 @@ import { useNotesStore } from '@/store/useNotesStore';
 import { distanceInMeters, getCurrentPosition, reverseGeocodeShort, UNKNOWN_LOCATION_TOKEN, LOCATION_FAILED_TOKEN } from '@/services/location';
 import { useTheme } from '@/theme';
 import { formatDateTime } from '@/utils/datetime';
+import { formatLikeScore } from '@/utils/likes';
 import { useTranslation } from '@/i18n';
 
 const ACTION_BUTTONS = [
@@ -554,7 +555,7 @@ export const ShuffleScreen = () => {
                 {t('shuffle.remaining', { count: remainingCount })}
               </Text>
               <Text style={[styles.cardMeta, { color: colors.mutedText }]}>
-                {t('shuffle.likes', { count: currentNote.likeScore })}
+                {formatLikeScore(currentNote.likeScore)}
               </Text>
             </View>
 

@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 import { FlatList, StyleSheet, Text, TextInput, View } from 'react-native';
 import { formatDateTime } from '@/utils/datetime';
+import { formatLikeScore } from '@/utils/likes';
 import { useNotesStore } from '@/store/useNotesStore';
 import { useTheme } from '@/theme';
 import { useTranslation } from '@/i18n';
@@ -77,7 +78,7 @@ export const AllNotesScreen = () => {
             </Text>
             <View style={styles.metaRow}>
               <Text style={[styles.meta, { color: colors.mutedText }]}>{formatDateTime(item.createdAt, dateFormat)}</Text>
-              <Text style={[styles.meta, { color: colors.mutedText }]}>{t('allNotes.likes', { count: item.likeScore })}</Text>
+              <Text style={[styles.meta, { color: colors.mutedText }]}>{formatLikeScore(item.likeScore)}</Text>
             </View>
           </View>
         )}
