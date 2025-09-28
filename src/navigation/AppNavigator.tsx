@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Animated, AppState, PanResponder, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { Animated, AppState, Keyboard, PanResponder, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { WritingScreen } from '@/features/writing/screens/WritingScreen';
@@ -52,13 +52,16 @@ export const AppNavigator = () => {
   const showNewNote = activeRoute !== 'shuffle';
 
   const openSidebar = useCallback(() => {
+    if (activeRoute === 'writing') {
+      Keyboard.dismiss();
+    }
     setSidebarOpen(true);
     Animated.timing(translateX, {
       toValue: 0,
       duration: 180,
       useNativeDriver: true,
     }).start();
-  }, [translateX]);
+  }, [activeRoute, translateX]);
 
   const closeSidebar = useCallback(() => {
     Animated.timing(translateX, {
