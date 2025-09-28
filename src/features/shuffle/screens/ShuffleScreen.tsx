@@ -10,15 +10,16 @@ import {
 } from 'react-native';
 import * as Haptics from 'expo-haptics';
 import { useNotesStore } from '@/store/useNotesStore';
-import { distanceInMeters, getCurrentPosition, reverseGeocodeShort } from '@/services/location';
+import { distanceInMeters, getCurrentPosition, reverseGeocodeShort, UNKNOWN_LOCATION_TOKEN, LOCATION_FAILED_TOKEN } from '@/services/location';
 import { useTheme } from '@/theme';
 import { formatDateTime } from '@/utils/datetime';
+import { useTranslation } from '@/i18n';
 
 const ACTION_BUTTONS = [
-  { key: 'dislike', label: '싫어요', delta: -1, color: '#64748b' },
-  { key: 'skip', label: '스킵', delta: 0, color: '#2563eb' },
-  { key: 'like', label: '좋아요', delta: 1, color: '#f43f5e' },
-  { key: 'back', label: '이전', delta: 0, color: '#f59e0b' },
+  { key: 'dislike', delta: -1, color: '#64748b' },
+  { key: 'skip', delta: 0, color: '#2563eb' },
+  { key: 'like', delta: 1, color: '#f43f5e' },
+  { key: 'back', delta: 0, color: '#f59e0b' },
 ] as const;
 
 type ActionKey = typeof ACTION_BUTTONS[number]['key'];
@@ -27,10 +28,15 @@ type HapticKey = 'like' | 'dislike' | 'skipUp' | 'skipDown';
 
 const HORIZONTAL_THRESHOLD = 90;
 const VERTICAL_THRESHOLD = 120;
-const ACTION_RESULT_META = {
-  like: { label: '좋아요', accent: '#f43f5e' },
-  dislike: { label: '싫어요', accent: '#64748b' },
-  skip: { label: '스킵', accent: '#2563eb' },
+const ACTION_RESULT_ACCENT = {
+  like: '#f43f5e',
+  dislike: '#64748b',
+  skip: '#2563eb',
+} as const;
+
+const LOCATION_PLACEHOLDER = {
+  none: '__NONE__',
+  error: '__ERROR__',
 } as const;
 
 const getIntensityLevel = (progress: number) => {
@@ -45,6 +51,7 @@ export const ShuffleScreen = () => {
   const setLikeScore = useNotesStore((state) => state.setLikeScore);
   const preferences = useNotesStore((state) => state.preferences);
   const { colors } = useTheme();
+  const { t } = useTranslation();
 
   const [useProximity, setUseProximity] = useState(false);
   const [coords, setCoords] = useState<{ latitude: number; longitude: number } | null>(null);
@@ -129,7 +136,7 @@ export const ShuffleScreen = () => {
   const currentNote = currentNoteId ? noteMap.get(currentNoteId) ?? null : null;
   const remainingCount = currentNote ? Math.max(deckLength - currentIndex - 1, 0) : 0;
   const currentNoteLabel = currentNote ? locationLabels[currentNote.id] : undefined;
-  const actionResultMeta = actionResultKey ? ACTION_RESULT_META[actionResultKey] : null;
+  const actionResultAccent = actionResultKey ? ACTION_RESULT_ACCENT[actionResultKey] : null;
 
   const likeProgress = pan.x.interpolate({
     inputRange: [0, HORIZONTAL_THRESHOLD * 0.3, HORIZONTAL_THRESHOLD],
@@ -438,7 +445,7 @@ export const ShuffleScreen = () => {
         if (prev[currentNote.id]) {
           return prev;
         }
-        return { ...prev, [currentNote.id]: '위치 정보 없음' };
+        return { ...prev, [currentNote.id]: LOCATION_PLACEHOLDER.none };
       });
       return;
     }
@@ -450,7 +457,13 @@ export const ShuffleScreen = () => {
           if (prev[currentNote.id]) {
             return prev;
           }
-          return { ...prev, [currentNote.id]: label };
+          let normalized = label;
+          if (label === UNKNOWN_LOCATION_TOKEN) {
+            normalized = LOCATION_PLACEHOLDER.none;
+          } else if (label === LOCATION_FAILED_TOKEN) {
+            normalized = LOCATION_PLACEHOLDER.error;
+          }
+          return { ...prev, [currentNote.id]: normalized };
         });
       })
       .catch(() => {
@@ -459,7 +472,7 @@ export const ShuffleScreen = () => {
           if (prev[currentNote.id]) {
             return prev;
           }
-          return { ...prev, [currentNote.id]: '위치 확인 실패' };
+          return { ...prev, [currentNote.id]: LOCATION_PLACEHOLDER.error };
         });
       });
     return () => {
@@ -469,8 +482,18 @@ export const ShuffleScreen = () => {
 
   const proximityActive = useProximity && coords;
 
+  const resolveStoredLocationLabel = useCallback((value: string | undefined) => {
+    if (value === LOCATION_PLACEHOLDER.none) {
+      return t('shuffle.location.none');
+    }
+    if (value === LOCATION_PLACEHOLDER.error) {
+      return t('shuffle.location.error');
+    }
+    return value;
+  }, [t]);
+
   const locationLabel = !useProximity && currentNote
-    ? currentNoteLabel ?? (currentNote.latitude != null && currentNote.longitude != null ? '위치 확인 중...' : '위치 정보 없음')
+    ? resolveStoredLocationLabel(currentNoteLabel) ?? (currentNote.latitude != null && currentNote.longitude != null ? t('shuffle.location.loading') : t('shuffle.location.none'))
     : null;
 
   return (
@@ -496,7 +519,9 @@ export const ShuffleScreen = () => {
               },
             ]}
           >
-            <Text style={styles.statusLabel}>{proximityActive ? 'ON' : 'OFF'}</Text>
+            <Text style={styles.statusLabel}>
+              {proximityActive ? t('shuffle.proximity.on') : t('shuffle.proximity.off')}
+            </Text>
           </View>
         </TouchableOpacity>
       </View>
@@ -504,7 +529,7 @@ export const ShuffleScreen = () => {
       {loadingLocation && (
         <View style={styles.loadingRow}>
           <ActivityIndicator />
-          <Text style={[styles.loadingText, { color: colors.mutedText }]}>위치를 확인하는 중입니다…</Text>
+          <Text style={[styles.loadingText, { color: colors.mutedText }]}>{t('shuffle.loadingLocation')}</Text>
         </View>
       )}
 
@@ -525,8 +550,12 @@ export const ShuffleScreen = () => {
             </View>
 
             <View style={styles.cardHeader}>
-              <Text style={[styles.cardMeta, { color: colors.mutedText }]}>남은 노트 {remainingCount}개</Text>
-              <Text style={[styles.cardMeta, { color: colors.mutedText }]}>좋아요 {currentNote.likeScore}</Text>
+              <Text style={[styles.cardMeta, { color: colors.mutedText }]}>
+                {t('shuffle.remaining', { count: remainingCount })}
+              </Text>
+              <Text style={[styles.cardMeta, { color: colors.mutedText }]}>
+                {t('shuffle.likes', { count: currentNote.likeScore })}
+              </Text>
             </View>
 
             {locationLabel && (
@@ -536,9 +565,11 @@ export const ShuffleScreen = () => {
             <View style={styles.cardBody}>
               <Text style={[styles.noteContent, { color: colors.text }]}>{currentNote.content}</Text>
             </View>
-            <Text style={[styles.cardFooter, { color: colors.mutedText }]}>작성일 {formatDateTime(currentNote.createdAt, preferences.dateFormat)}</Text>
+            <Text style={[styles.cardFooter, { color: colors.mutedText }]}>
+              {t('shuffle.recordedAt', { datetime: formatDateTime(currentNote.createdAt, preferences.dateFormat) })}
+            </Text>
           </Animated.View>
-          {actionResultMeta && (
+          {actionResultKey && actionResultAccent && (
             <Animated.View
               pointerEvents="none"
               style={[
@@ -549,19 +580,21 @@ export const ShuffleScreen = () => {
                 },
               ]}
             >
-              <Text style={[styles.actionResultText, { color: actionResultMeta.accent }]}>{actionResultMeta.label}</Text>
+              <Text style={[styles.actionResultText, { color: actionResultAccent }]}>
+                {t(`shuffle.result.${actionResultKey}`)}
+              </Text>
             </Animated.View>
           )}
         </View>
       ) : (
         <View style={[styles.emptyState, { borderColor: colors.border }]}>
-          <Text style={[styles.emptyTitle, { color: colors.text }]}>모든 노트를 확인했습니다.</Text>
-          <Text style={[styles.emptyDescription, { color: colors.mutedText }]}>다시 셔플하여 새로운 순서로 확인해보세요.</Text>
+          <Text style={[styles.emptyTitle, { color: colors.text }]}>{t('shuffle.emptyTitle')}</Text>
+          <Text style={[styles.emptyDescription, { color: colors.mutedText }]}>{t('shuffle.emptyDescription')}</Text>
           <TouchableOpacity
             style={[styles.shuffleButton, { backgroundColor: colors.sidebarItemActiveBackground }]}
             onPress={handleReshuffle}
           >
-            <Text style={styles.shuffleLabel}>다시 셔플하기</Text>
+            <Text style={styles.shuffleLabel}>{t('shuffle.reshuffle')}</Text>
           </TouchableOpacity>
         </View>
       )}
@@ -578,7 +611,7 @@ export const ShuffleScreen = () => {
               isAnimating
             }
           >
-            <Text style={styles.actionLabel}>{action.label}</Text>
+            <Text style={styles.actionLabel}>{t(`shuffle.actions.${action.key}`)}</Text>
           </TouchableOpacity>
         ))}
       </View>

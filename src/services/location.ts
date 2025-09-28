@@ -6,6 +6,9 @@ export type Coordinates = {
   longitude: number;
 };
 
+export const UNKNOWN_LOCATION_TOKEN = '__LOCATION_UNKNOWN__';
+export const LOCATION_FAILED_TOKEN = '__LOCATION_FAILED__';
+
 export const requestLocationPermission = async () => {
   const { status } = await Location.requestForegroundPermissionsAsync();
   return status === Location.PermissionStatus.GRANTED;
@@ -38,7 +41,7 @@ export const reverseGeocode = async (coords: Coordinates) => {
     const results = await Location.reverseGeocodeAsync(coords);
     const first = results.at(0);
     if (!first) {
-      return '알 수 없는 위치';
+      return UNKNOWN_LOCATION_TOKEN;
     }
 
     const parts = [first.region, first.city, first.subregion, first.streetNumber, first.street]
@@ -46,10 +49,11 @@ export const reverseGeocode = async (coords: Coordinates) => {
       .map((part) => part?.toString().trim())
       .filter(Boolean);
 
-    return parts.join(' ').trim() || '알 수 없는 위치';
+    const formatted = parts.join(' ').trim();
+    return formatted || UNKNOWN_LOCATION_TOKEN;
   } catch (error) {
     console.warn('reverseGeocode failed', error);
-    return '위치 확인 실패';
+    return LOCATION_FAILED_TOKEN;
   }
 };
 export const reverseGeocodeShort = async (coords: Coordinates) => {
@@ -57,16 +61,17 @@ export const reverseGeocodeShort = async (coords: Coordinates) => {
     const results = await Location.reverseGeocodeAsync(coords);
     const first = results.at(0);
     if (!first) {
-      return '알 수 없는 위치';
+      return UNKNOWN_LOCATION_TOKEN;
     }
 
     const major = first.city || first.region || first.district || first.subregion || first.country || '';
     const minor = first.subLocality || first.subregion || first.district || first.street || '';
     const parts = [major, minor].filter(Boolean).map((part) => part.trim());
-    return parts.join(' ') || major || '알 수 없는 위치';
+    const formatted = parts.join(' ') || major;
+    return formatted && formatted.trim().length > 0 ? formatted : UNKNOWN_LOCATION_TOKEN;
   } catch (error) {
     console.warn('reverseGeocodeShort failed', error);
-    return '위치 확인 실패';
+    return LOCATION_FAILED_TOKEN;
   }
 };
 

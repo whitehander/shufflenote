@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { KeyboardAvoidingView, Keyboard, PanResponder, Platform, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useNotesStore } from '@/store/useNotesStore';
-import { getCurrentPosition, reverseGeocodeShort } from '@/services/location';
+import { getCurrentPosition, reverseGeocodeShort, UNKNOWN_LOCATION_TOKEN, LOCATION_FAILED_TOKEN } from '@/services/location';
 import { useAutoSave } from '@/hooks/useAutoSave';
 import { useTheme } from '@/theme';
+import { useTranslation } from '@/i18n';
 
 interface WritingScreenProps {
   registerNewNoteHandler: (handler: (() => void) | null) => void;
@@ -13,12 +14,13 @@ export const WritingScreen = ({ registerNewNoteHandler }: WritingScreenProps) =>
   const addNote = useNotesStore((state) => state.addNote);
   const preferences = useNotesStore((state) => state.preferences);
   const { mode } = useTheme();
+  const { t, language } = useTranslation();
   const writingBackgroundColor =
     mode === 'dark' ? preferences.writingBackgroundColorDark : preferences.writingBackgroundColor;
 
   const [content, setContent] = useState('');
   const [coords, setCoords] = useState<{ latitude: number; longitude: number } | undefined>();
-  const [locationLabel, setLocationLabel] = useState('위치 정보 없음');
+  const [locationLabel, setLocationLabel] = useState(t('writing.location.none'));
 
   const counts = useMemo(() => {
     const trimmed = content.trim();
@@ -56,7 +58,7 @@ export const WritingScreen = ({ registerNewNoteHandler }: WritingScreenProps) =>
   useEffect(() => {
     if (!preferences.isLocationEnabled) {
       setCoords(undefined);
-      setLocationLabel('위치 정보 없음');
+      setLocationLabel(t('writing.location.none'));
       return;
     }
 
@@ -65,12 +67,18 @@ export const WritingScreen = ({ registerNewNoteHandler }: WritingScreenProps) =>
       if (position) {
         setCoords(position);
         const label = await reverseGeocodeShort(position);
-        setLocationLabel(label === '알 수 없는 위치' ? formatLocationLabel(position) : label);
+        if (label === UNKNOWN_LOCATION_TOKEN) {
+          setLocationLabel(formatLocationLabel(position));
+        } else if (label === LOCATION_FAILED_TOKEN) {
+          setLocationLabel(t('writing.location.none'));
+        } else {
+          setLocationLabel(label);
+        }
       } else {
-        setLocationLabel('위치 확인 중...');
+        setLocationLabel(t('writing.location.loading'));
       }
     })();
-  }, [preferences.isLocationEnabled]);
+  }, [preferences.isLocationEnabled, t, language]);
 
   const handleChangeText = useCallback((text: string) => {
     setContent(text);
@@ -112,7 +120,7 @@ export const WritingScreen = ({ registerNewNoteHandler }: WritingScreenProps) =>
             },
           ]}
           multiline
-          placeholder="아이디어를 적어보세요"
+          placeholder={t('writing.placeholder')}
           placeholderTextColor={placeholderColor}
           value={content}
           onChangeText={handleChangeText}
@@ -124,7 +132,7 @@ export const WritingScreen = ({ registerNewNoteHandler }: WritingScreenProps) =>
         </View>
         <View style={[styles.counterTrailing, isBackgroundDark && styles.counterTrailingDark]}>
           <Text style={[styles.counterTrailingText, isBackgroundDark && styles.counterTrailingTextDark]}>
-            {counts.characters}자 · {counts.words}단어
+            {t('writing.counter', { characters: counts.characters, words: counts.words })}
           </Text>
         </View>
       </View>

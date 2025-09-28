@@ -19,7 +19,9 @@ export interface UserPreferences {
   writingBackgroundColorDark: string;
   themePreference: ThemePreference;
   dateFormat: DateFormatOption;
+  language: LanguageOption;
 }
 
 export type ThemePreference = 'system' | 'light' | 'dark';
 export type DateFormatOption = 'MDY' | 'DMY' | 'YMD';
+export type LanguageOption = 'ko' | 'en';

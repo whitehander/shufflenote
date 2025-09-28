@@ -7,11 +7,14 @@ import {
   THEME_PREFERENCES,
   DATE_FORMAT_VALUES,
   DATE_FORMAT_LABELS,
+  LANGUAGE_OPTIONS,
+  LANGUAGE_LABELS,
 } from '@/constants';
 import { useTheme } from '@/theme';
-import type { ThemePreference, DateFormatOption } from '@/types/note';
+import { useTranslation } from '@/i18n';
+import type { ThemePreference, DateFormatOption, LanguageOption } from '@/types/note';
 
-const DELAY_OPTIONS = ['안함', '직후', '이후'] as const;
+const DELAY_OPTIONS = ['none', 'immediate', 'later'] as const;
 
 type DelayOption = typeof DELAY_OPTIONS[number];
 
@@ -20,15 +23,15 @@ const deriveDelayState = (
   delaySeconds: number,
 ): { option: DelayOption; minutes: string; seconds: string } => {
   if (!enabled) {
-    return { option: '안함', minutes: '0', seconds: '0' };
+    return { option: 'none', minutes: '0', seconds: '0' };
   }
   if (delaySeconds === 0) {
-    return { option: '직후', minutes: '0', seconds: '0' };
+    return { option: 'immediate', minutes: '0', seconds: '0' };
   }
   const minutes = Math.floor(delaySeconds / 60);
   const seconds = delaySeconds % 60;
   return {
-    option: '이후',
+    option: 'later',
     minutes: String(minutes),
     seconds: String(seconds),
   };
@@ -38,6 +41,7 @@ export const SettingsScreen = () => {
   const preferences = useNotesStore((state) => state.preferences);
   const updatePreferences = useNotesStore((state) => state.updatePreferences);
   const { colors, mode } = useTheme();
+  const { t } = useTranslation();
 
   const { option: initialOption, minutes: initialMinutes, seconds: initialSeconds } = useMemo(
     () => deriveDelayState(preferences.autoNewNoteEnabled, preferences.autoNewNoteDelaySeconds),
@@ -59,14 +63,14 @@ export const SettingsScreen = () => {
   }, [preferences.autoNewNoteEnabled, preferences.autoNewNoteDelaySeconds]);
 
   const applyDelay = (option: DelayOption, minutes: string, seconds: string) => {
-    if (option === '안함') {
+    if (option === 'none') {
       updatePreferences({ autoNewNoteEnabled: false, autoNewNoteDelaySeconds: 0 });
       return;
     }
 
     const mins = Math.max(Number(minutes) || 0, 0);
     const secs = Math.max(Number(seconds) || 0, 0);
-    const totalSeconds = option === '직후' ? 0 : mins * 60 + secs;
+    const totalSeconds = option === 'immediate' ? 0 : mins * 60 + secs;
     updatePreferences({
       autoNewNoteEnabled: true,
       autoNewNoteDelaySeconds: totalSeconds,
@@ -75,9 +79,9 @@ export const SettingsScreen = () => {
 
   const handleOptionChange = (option: DelayOption) => {
     setDelayOption(option);
-    if (option === '안함') {
+    if (option === 'none') {
       applyDelay(option, minutesValue, secondsValue);
-    } else if (option === '직후') {
+    } else if (option === 'immediate') {
       applyDelay(option, minutesValue, secondsValue);
     } else {
       const mins = minutesValue === '0' && secondsValue === '0' ? '0' : minutesValue;
@@ -89,16 +93,16 @@ export const SettingsScreen = () => {
   const handleMinutesChange = (value: string) => {
     const sanitized = value.replace(/[^0-9]/g, '').slice(0, 3);
     setMinutesValue(sanitized);
-    if (delayOption === '이후') {
-      applyDelay('이후', sanitized, secondsValue);
+    if (delayOption === 'later') {
+      applyDelay('later', sanitized, secondsValue);
     }
   };
 
   const handleSecondsChange = (value: string) => {
     const sanitized = value.replace(/[^0-9]/g, '').slice(0, 3);
     setSecondsValue(sanitized);
-    if (delayOption === '이후') {
-      applyDelay('이후', minutesValue, sanitized);
+    if (delayOption === 'later') {
+      applyDelay('later', minutesValue, sanitized);
     }
   };
 
@@ -121,68 +125,26 @@ export const SettingsScreen = () => {
     updatePreferences({ dateFormat: value });
   };
 
+  const handleLanguageChange = (value: LanguageOption) => {
+    updatePreferences({ language: value });
+  };
+
   return (
     <ScrollView contentContainerStyle={[styles.container, { backgroundColor: colors.background }]}>
       <View style={[styles.card, { backgroundColor: colors.card, shadowColor: colors.iconShadow }]}>
-        <Text style={[styles.cardTitle, { color: colors.text }]}>새 노트 자동 전환</Text>
-        <Text style={[styles.description, { color: colors.mutedText }]}>백그라운드에서 돌아왔을 때 새 노트를 열 타이밍을 고르세요.</Text>
-
+        <Text style={[styles.cardTitle, { color: colors.text }]}>{t('settings.language.title')}</Text>
+        <Text style={[styles.description, { color: colors.mutedText }]}>{t('settings.language.description')}</Text>
         <View style={[styles.unitRow, { borderColor: colors.border, backgroundColor: colors.surface }]}> 
-          {DELAY_OPTIONS.map((option) => {
-            const active = delayOption === option;
-            return (
-              <Pressable
-                key={option}
-                style={[styles.unitButton, active && { backgroundColor: colors.sidebarItemActiveBackground }]}
-                onPress={() => handleOptionChange(option)}
-              >
-                <Text style={[styles.unitText, { color: active ? colors.sidebarTextActive : colors.text }]}>{option}</Text>
-              </Pressable>
-            );
-          })}
-        </View>
-
-        {delayOption === '이후' && (
-          <View style={styles.delayInputGroup}>
-            <View style={styles.delayInputWrapper}>
-              <TextInput
-                style={[styles.numberInput, { borderColor: colors.border, backgroundColor: colors.surface, color: colors.text }]}
-                value={minutesValue}
-                onChangeText={handleMinutesChange}
-                keyboardType="number-pad"
-                maxLength={3}
-              />
-              <Text style={[styles.inputUnitLabel, { color: colors.mutedText }]}>분</Text>
-            </View>
-            <View style={styles.delayInputWrapper}>
-              <TextInput
-                style={[styles.numberInput, { borderColor: colors.border, backgroundColor: colors.surface, color: colors.text }]}
-                value={secondsValue}
-                onChangeText={handleSecondsChange}
-                keyboardType="number-pad"
-                maxLength={3}
-              />
-              <Text style={[styles.inputUnitLabel, { color: colors.mutedText }]}>초</Text>
-            </View>
-          </View>
-        )}
-      </View>
-
-      <View style={[styles.card, { backgroundColor: colors.card, shadowColor: colors.iconShadow }]}>
-        <Text style={[styles.cardTitle, { color: colors.text }]}>테마</Text>
-        <Text style={[styles.description, { color: colors.mutedText }]}>앱 전체의 밝기 모드를 선택하세요.</Text>
-        <View style={[styles.unitRow, { borderColor: colors.border, backgroundColor: colors.surface }]}> 
-          {THEME_PREFERENCES.map((value) => {
-            const active = preferences.themePreference === value;
-            const label = value === 'system' ? '시스템' : value === 'light' ? '라이트' : '다크';
+          {LANGUAGE_OPTIONS.map((value) => {
+            const active = preferences.language === value;
             return (
               <Pressable
                 key={value}
                 style={[styles.unitButton, active && { backgroundColor: colors.sidebarItemActiveBackground }]}
-                onPress={() => handleThemePreferenceChange(value)}
+                onPress={() => handleLanguageChange(value)}
               >
                 <Text style={[styles.unitText, { color: active ? colors.sidebarTextActive : colors.text }]}>
-                  {label}
+                  {LANGUAGE_LABELS[value]}
                 </Text>
               </Pressable>
             );
@@ -191,8 +153,8 @@ export const SettingsScreen = () => {
       </View>
 
       <View style={[styles.card, { backgroundColor: colors.card, shadowColor: colors.iconShadow }]}>
-        <Text style={[styles.cardTitle, { color: colors.text }]}>날짜 형식</Text>
-        <Text style={[styles.description, { color: colors.mutedText }]}>노트에 표시되는 날짜 형식을 선택하세요.</Text>
+        <Text style={[styles.cardTitle, { color: colors.text }]}>{t('settings.dateFormat.title')}</Text>
+        <Text style={[styles.description, { color: colors.mutedText }]}>{t('settings.dateFormat.description')}</Text>
         <View style={[styles.unitRow, { borderColor: colors.border, backgroundColor: colors.surface }]}> 
           {DATE_FORMAT_VALUES.map((value) => {
             const active = preferences.dateFormat === value;
@@ -212,8 +174,76 @@ export const SettingsScreen = () => {
       </View>
 
       <View style={[styles.card, { backgroundColor: colors.card, shadowColor: colors.iconShadow }]}>
-        <Text style={[styles.cardTitle, { color: colors.text }]}>작성 모드 배경색</Text>
-        <Text style={[styles.description, { color: colors.mutedText }]}>글 작성 화면의 배경색을 선택하세요.</Text>
+        <Text style={[styles.cardTitle, { color: colors.text }]}>{t('settings.autoNewNote.title')}</Text>
+        <Text style={[styles.description, { color: colors.mutedText }]}>{t('settings.autoNewNote.description')}</Text>
+
+        <View style={[styles.unitRow, { borderColor: colors.border, backgroundColor: colors.surface }]}> 
+          {DELAY_OPTIONS.map((option) => {
+            const active = delayOption === option;
+            return (
+              <Pressable
+                key={option}
+                style={[styles.unitButton, active && { backgroundColor: colors.sidebarItemActiveBackground }]}
+                onPress={() => handleOptionChange(option)}
+              >
+                <Text style={[styles.unitText, { color: active ? colors.sidebarTextActive : colors.text }]}>
+                  {t(`settings.delayOptions.${option}`)}
+                </Text>
+              </Pressable>
+            );
+          })}
+        </View>
+
+        {delayOption === 'later' && (
+          <View style={styles.delayInputGroup}>
+            <View style={styles.delayInputWrapper}>
+              <TextInput
+                style={[styles.numberInput, { borderColor: colors.border, backgroundColor: colors.surface, color: colors.text }]}
+                value={minutesValue}
+                onChangeText={handleMinutesChange}
+                keyboardType="number-pad"
+                maxLength={3}
+              />
+              <Text style={[styles.inputUnitLabel, { color: colors.mutedText }]}>{t('settings.inputUnits.minutes')}</Text>
+            </View>
+            <View style={styles.delayInputWrapper}>
+              <TextInput
+                style={[styles.numberInput, { borderColor: colors.border, backgroundColor: colors.surface, color: colors.text }]}
+                value={secondsValue}
+                onChangeText={handleSecondsChange}
+                keyboardType="number-pad"
+                maxLength={3}
+              />
+              <Text style={[styles.inputUnitLabel, { color: colors.mutedText }]}>{t('settings.inputUnits.seconds')}</Text>
+            </View>
+          </View>
+        )}
+      </View>
+
+      <View style={[styles.card, { backgroundColor: colors.card, shadowColor: colors.iconShadow }]}>
+        <Text style={[styles.cardTitle, { color: colors.text }]}>{t('settings.theme.title')}</Text>
+        <Text style={[styles.description, { color: colors.mutedText }]}>{t('settings.theme.description')}</Text>
+        <View style={[styles.unitRow, { borderColor: colors.border, backgroundColor: colors.surface }]}> 
+          {THEME_PREFERENCES.map((value) => {
+            const active = preferences.themePreference === value;
+            return (
+              <Pressable
+                key={value}
+                style={[styles.unitButton, active && { backgroundColor: colors.sidebarItemActiveBackground }]}
+                onPress={() => handleThemePreferenceChange(value)}
+              >
+                <Text style={[styles.unitText, { color: active ? colors.sidebarTextActive : colors.text }]}>
+                  {t(`settings.theme.${value}`)}
+                </Text>
+              </Pressable>
+            );
+          })}
+        </View>
+      </View>
+
+      <View style={[styles.card, { backgroundColor: colors.card, shadowColor: colors.iconShadow }]}>
+        <Text style={[styles.cardTitle, { color: colors.text }]}>{t('settings.writingBackground.title')}</Text>
+        <Text style={[styles.description, { color: colors.mutedText }]}>{t('settings.writingBackground.description')}</Text>
         <View style={styles.colorGrid}>
           {writingColorOptions.map((color) => {
             const active = selectedWritingBackground === color;

@@ -1,0 +1,269 @@
+import { useCallback } from 'react';
+import { useNotesStore } from '@/store/useNotesStore';
+import type { LanguageOption } from '@/types/note';
+
+type TranslationParams = Record<string, string | number | undefined>;
+
+interface TranslationTree {
+  [key: string]: string | TranslationTree;
+}
+
+const translations: Record<LanguageOption, TranslationTree> = {
+  ko: {
+    nav: {
+      tabs: {
+        writing: '작성',
+        shuffle: '셔플',
+        ranking: '랭킹',
+        all: '전체보기',
+        settings: '설정',
+      },
+      titles: {
+        writing: '작성 모드',
+        shuffle: '셔플 노트',
+        ranking: '랭킹',
+        all: '전체 노트',
+        settings: '설정',
+      },
+    },
+    writing: {
+      placeholder: '아이디어를 적어보세요',
+      location: {
+        none: '위치 정보 없음',
+        loading: '위치 확인 중...',
+      },
+      counter: '{{characters}}자 · {{words}}단어',
+    },
+    shuffle: {
+      actions: {
+        dislike: '싫어요',
+        skip: '스킵',
+        like: '좋아요',
+        back: '이전',
+      },
+      result: {
+        like: '좋아요',
+        dislike: '싫어요',
+        skip: '스킵',
+      },
+      proximity: {
+        on: '켜짐',
+        off: '꺼짐',
+      },
+      loadingLocation: '위치를 확인하는 중입니다…',
+      remaining: '남은 노트 {{count}}개',
+      likes: '좋아요 {{count}}',
+      emptyTitle: '모든 노트를 확인했습니다.',
+      emptyDescription: '다시 셔플하여 새로운 순서로 확인해보세요.',
+      reshuffle: '다시 셔플하기',
+      recordedAt: '작성일 {{datetime}}',
+      location: {
+        none: '위치 정보 없음',
+        loading: '위치 확인 중...',
+        error: '위치 확인 실패',
+      },
+    },
+    ranking: {
+      likes: '좋아요 {{count}}',
+      empty: '아직 좋아요를 받은 노트가 없습니다.',
+    },
+    allNotes: {
+      searchPlaceholder: '검색',
+      sort: {
+        recent: '최신순',
+        oldest: '오래된순',
+        likes: '좋아요순',
+        length: '길이순',
+      },
+      empty: '저장된 노트가 없습니다.',
+      likes: '좋아요 {{count}}',
+    },
+    settings: {
+      autoNewNote: {
+        title: '새 노트 자동 전환',
+        description: '백그라운드에서 돌아왔을 때 새 노트를 열 타이밍을 고르세요.',
+      },
+      delayOptions: {
+        none: '안함',
+        immediate: '직후',
+        later: '이후',
+      },
+      inputUnits: {
+        minutes: '분',
+        seconds: '초',
+      },
+      theme: {
+        title: '테마',
+        description: '앱 전체의 밝기 모드를 선택하세요.',
+        system: '시스템',
+        light: '라이트',
+        dark: '다크',
+      },
+      writingBackground: {
+        title: '작성 모드 배경색',
+        description: '글 작성 화면의 배경색을 선택하세요.',
+      },
+      dateFormat: {
+        title: '날짜 형식',
+        description: '노트에 표시되는 날짜 형식을 선택하세요.',
+      },
+      language: {
+        title: '언어',
+        description: '앱에서 사용할 언어를 선택하세요.',
+      },
+    },
+    common: {
+      likes: '좋아요 {{count}}',
+    },
+  },
+  en: {
+    nav: {
+      tabs: {
+        writing: 'Writing',
+        shuffle: 'Shuffle',
+        ranking: 'Ranking',
+        all: 'All Notes',
+        settings: 'Settings',
+      },
+      titles: {
+        writing: 'Writing Mode',
+        shuffle: 'Shuffle Notes',
+        ranking: 'Ranking',
+        all: 'All Notes',
+        settings: 'Settings',
+      },
+    },
+    writing: {
+      placeholder: 'Write down your idea',
+      location: {
+        none: 'No location',
+        loading: 'Resolving location...',
+      },
+      counter: '{{characters}} chars · {{words}} words',
+    },
+    shuffle: {
+      actions: {
+        dislike: 'Dislike',
+        skip: 'Skip',
+        like: 'Like',
+        back: 'Back',
+      },
+      result: {
+        like: 'Liked',
+        dislike: 'Dismissed',
+        skip: 'Skipped',
+      },
+      proximity: {
+        on: 'On',
+        off: 'Off',
+      },
+      loadingLocation: 'Checking location…',
+      remaining: '{{count}} notes remaining',
+      likes: '{{count}} likes',
+      emptyTitle: 'You reviewed every note.',
+      emptyDescription: 'Shuffle again to see them in a new order.',
+      reshuffle: 'Shuffle Again',
+      recordedAt: 'Created {{datetime}}',
+      location: {
+        none: 'No location',
+        loading: 'Resolving location...',
+        error: 'Location unavailable',
+      },
+    },
+    ranking: {
+      likes: '{{count}} likes',
+      empty: 'No notes have likes yet.',
+    },
+    allNotes: {
+      searchPlaceholder: 'Search',
+      sort: {
+        recent: 'Newest',
+        oldest: 'Oldest',
+        likes: 'Most liked',
+        length: 'Longest',
+      },
+      empty: 'No notes saved yet.',
+      likes: '{{count}} likes',
+    },
+    settings: {
+      autoNewNote: {
+        title: 'Auto new note',
+        description: 'Choose when to open a fresh note after returning to the app.',
+      },
+      delayOptions: {
+        none: 'Off',
+        immediate: 'Immediately',
+        later: 'After',
+      },
+      inputUnits: {
+        minutes: 'min',
+        seconds: 'sec',
+      },
+      theme: {
+        title: 'Theme',
+        description: 'Choose the overall appearance of the app.',
+        system: 'System',
+        light: 'Light',
+        dark: 'Dark',
+      },
+      writingBackground: {
+        title: 'Writing background',
+        description: 'Pick a background color for the writing screen.',
+      },
+      dateFormat: {
+        title: 'Date format',
+        description: 'Choose how dates appear on notes.',
+      },
+      language: {
+        title: 'Language',
+        description: 'Select the language used in the app.',
+      },
+    },
+    common: {
+      likes: '{{count}} likes',
+    },
+  },
+};
+
+const FALLBACK_LANGUAGE: LanguageOption = 'ko';
+
+const interpolate = (template: string, params?: TranslationParams) =>
+  template.replace(/\{\{(.*?)\}\}/g, (match, key) => {
+    const trimmed = key.trim();
+    const value = params?.[trimmed];
+    return value != null ? String(value) : match;
+  });
+
+const resolveKey = (language: LanguageOption, key: string): string | undefined => {
+  const segments = key.split('.');
+  let current: any = translations[language];
+  for (const segment of segments) {
+    if (current && typeof current === 'object' && segment in current) {
+      current = current[segment];
+    } else {
+      current = undefined;
+      break;
+    }
+  }
+  if (typeof current === 'string') {
+    return current;
+  }
+  if (language !== FALLBACK_LANGUAGE) {
+    return resolveKey(FALLBACK_LANGUAGE, key);
+  }
+  return undefined;
+};
+
+export const translate = (language: LanguageOption, key: string, params?: TranslationParams) => {
+  const template = resolveKey(language, key);
+  if (!template) {
+    return key;
+  }
+  return interpolate(template, params);
+};
+
+export const useTranslation = () => {
+  const language = useNotesStore((state) => state.preferences.language);
+  const t = useCallback((key: string, params?: TranslationParams) => translate(language, key, params), [language]);
+  return { t, language };
+};

@@ -3,10 +3,12 @@ import { FlatList, StyleSheet, Text, View } from 'react-native';
 import { formatDateTime } from '@/utils/datetime';
 import { useNotesStore } from '@/store/useNotesStore';
 import { useTheme } from '@/theme';
+import { useTranslation } from '@/i18n';
 
 export const RankingScreen = () => {
   const notes = useNotesStore((state) => state.notes);
   const dateFormat = useNotesStore((state) => state.preferences.dateFormat);
+  const { t } = useTranslation();
   const { colors } = useTheme();
 
   const ranked = useMemo(() => {
@@ -23,7 +25,9 @@ export const RankingScreen = () => {
         <View style={[styles.card, { backgroundColor: colors.card, shadowColor: colors.iconShadow }]}>
           <View style={styles.header}>
             <Text style={[styles.rank, { color: colors.text }]}>#{index + 1}</Text>
-            <Text style={[styles.likes, { color: colors.sidebarItemActiveBackground }]}>좋아요 {item.likeScore}</Text>
+          <Text style={[styles.likes, { color: colors.sidebarItemActiveBackground }]}>
+            {t('ranking.likes', { count: item.likeScore })}
+          </Text>
           </View>
           <Text style={[styles.content, { color: colors.text }]} numberOfLines={4}>
             {item.content}
@@ -33,7 +37,7 @@ export const RankingScreen = () => {
       )}
       ListEmptyComponent={
         <View style={styles.empty}>
-          <Text style={[styles.emptyText, { color: colors.mutedText }]}>아직 좋아요를 받은 노트가 없습니다.</Text>
+          <Text style={[styles.emptyText, { color: colors.mutedText }]}>{t('ranking.empty')}</Text>
         </View>
       }
     />

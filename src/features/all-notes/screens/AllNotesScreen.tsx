@@ -3,15 +3,11 @@ import { FlatList, StyleSheet, Text, TextInput, View } from 'react-native';
 import { formatDateTime } from '@/utils/datetime';
 import { useNotesStore } from '@/store/useNotesStore';
 import { useTheme } from '@/theme';
+import { useTranslation } from '@/i18n';
 
-const SORT_OPTIONS = [
-  { key: 'recent', label: '최신순' },
-  { key: 'oldest', label: '오래된순' },
-  { key: 'likes', label: '좋아요순' },
-  { key: 'length', label: '길이순' },
-] as const;
+const SORT_OPTIONS = ['recent', 'oldest', 'likes', 'length'] as const;
 
-type SortKey = typeof SORT_OPTIONS[number]['key'];
+type SortKey = typeof SORT_OPTIONS[number];
 
 export const AllNotesScreen = () => {
   const notes = useNotesStore((state) => state.notes);
@@ -19,6 +15,7 @@ export const AllNotesScreen = () => {
   const [query, setQuery] = useState('');
   const [sortKey, setSortKey] = useState<SortKey>('recent');
   const { colors } = useTheme();
+  const { t } = useTranslation();
 
   const filtered = useMemo(() => {
     const lower = query.trim().toLowerCase();
@@ -46,7 +43,7 @@ export const AllNotesScreen = () => {
     <View style={[styles.container, { backgroundColor: colors.background }]}>
       <View style={styles.searchRow}>
         <TextInput
-          placeholder="검색"
+          placeholder={t('allNotes.searchPlaceholder')}
           placeholderTextColor={colors.mutedText}
           style={[styles.search, { borderColor: colors.border, backgroundColor: colors.surface, color: colors.text }]}
           value={query}
@@ -55,15 +52,15 @@ export const AllNotesScreen = () => {
         <View style={styles.sortRow}>
           {SORT_OPTIONS.map((option) => (
             <Text
-              key={option.key}
+              key={option}
               style={[
                 styles.sortChip,
                 { backgroundColor: colors.surface, color: colors.text },
-                sortKey === option.key && { backgroundColor: colors.sidebarItemActiveBackground, color: colors.sidebarTextActive },
+                sortKey === option && { backgroundColor: colors.sidebarItemActiveBackground, color: colors.sidebarTextActive },
               ]}
-              onPress={() => setSortKey(option.key)}
+              onPress={() => setSortKey(option)}
             >
-              {option.label}
+              {t(`allNotes.sort.${option}`)}
             </Text>
           ))}
         </View>
@@ -80,13 +77,13 @@ export const AllNotesScreen = () => {
             </Text>
             <View style={styles.metaRow}>
               <Text style={[styles.meta, { color: colors.mutedText }]}>{formatDateTime(item.createdAt, dateFormat)}</Text>
-              <Text style={[styles.meta, { color: colors.mutedText }]}>좋아요 {item.likeScore}</Text>
+              <Text style={[styles.meta, { color: colors.mutedText }]}>{t('allNotes.likes', { count: item.likeScore })}</Text>
             </View>
           </View>
         )}
         ListEmptyComponent={
           <View style={styles.empty}>
-            <Text style={[styles.emptyText, { color: colors.mutedText }]}>저장된 노트가 없습니다.</Text>
+            <Text style={[styles.emptyText, { color: colors.mutedText }]}>{t('allNotes.empty')}</Text>
           </View>
         }
       />

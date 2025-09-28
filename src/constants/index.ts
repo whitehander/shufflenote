@@ -7,6 +7,7 @@ export const DEFAULT_WRITING_BACKGROUND_COLOR = '#ffffff';
 export const DEFAULT_WRITING_BACKGROUND_COLOR_DARK = '#0f172a';
 export const DEFAULT_THEME_PREFERENCE = 'system';
 export const DEFAULT_DATE_FORMAT = 'YMD';
+export const DEFAULT_LANGUAGE = 'ko';
 
 export const WRITING_BACKGROUND_COLORS_LIGHT = [
   '#ffffff',
@@ -40,6 +41,12 @@ export const DATE_FORMAT_LABELS = {
   MDY: 'MM/DD/YY',
   DMY: 'DD/MM/YY',
   YMD: 'YY/MM/DD',
+} as const;
+
+export const LANGUAGE_OPTIONS = ['ko', 'en'] as const;
+export const LANGUAGE_LABELS = {
+  ko: '한국어',
+  en: 'English',
 } as const;
 
 export const TABLES = {

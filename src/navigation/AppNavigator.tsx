@@ -9,24 +9,17 @@ import { AllNotesScreen } from '@/features/all-notes/screens/AllNotesScreen';
 import SettingsScreen from '@/features/settings/screens/SettingsScreen';
 import { useNotesStore } from '@/store/useNotesStore';
 import { useTheme } from '@/theme';
+import { useTranslation } from '@/i18n';
 
 const MAIN_ROUTES = [
-  { key: 'writing', label: '작성', icon: 'create' as const },
-  { key: 'shuffle', label: '셔플', icon: 'shuffle' as const },
-  { key: 'ranking', label: '랭킹', icon: 'trophy' as const },
-  { key: 'all', label: '전체보기', icon: 'reader' as const },
-];
+  { key: 'writing', icon: 'create' as const },
+  { key: 'shuffle', icon: 'shuffle' as const },
+  { key: 'ranking', icon: 'trophy' as const },
+  { key: 'all', icon: 'reader' as const },
+] as const;
 
 type MainRouteKey = typeof MAIN_ROUTES[number]['key'];
 type RouteKey = MainRouteKey | 'settings';
-
-const ROUTE_TITLES: Record<RouteKey, string> = {
-  writing: '작성 모드',
-  shuffle: '셔플 노트',
-  ranking: '랭킹',
-  all: '전체 노트',
-  settings: '설정',
-};
 
 type NewNoteHandler = (() => void) | null;
 
@@ -47,8 +40,9 @@ export const AppNavigator = () => {
   const autoNewNoteEnabled = useNotesStore((state) => state.preferences.autoNewNoteEnabled);
   const autoNewNoteDelaySeconds = useNotesStore((state) => state.preferences.autoNewNoteDelaySeconds);
   const { colors, mode } = useTheme();
+  const { t } = useTranslation();
   const writingBackgroundColor = mode === 'dark' ? writingBackgroundColorDark : writingBackgroundColorLight;
-  const activeTitle = ROUTE_TITLES[activeRoute];
+  const activeTitle = t(`nav.titles.${activeRoute}`);
   const showNewNote = activeRoute !== 'shuffle';
 
   const openSidebar = useCallback(() => {
@@ -215,7 +209,7 @@ export const AppNavigator = () => {
               <Animated.Text
                 style={[styles.sidebarLabel, { color: focused ? colors.sidebarTextActive : colors.sidebarText }]}
               >
-                {route.label}
+                {t(`nav.tabs.${route.key}`)}
               </Animated.Text>
             </TouchableOpacity>
           );
@@ -237,7 +231,7 @@ export const AppNavigator = () => {
             color={activeRoute === 'settings' ? colors.sidebarTextActive : colors.sidebarText}
           />
           <Text style={[styles.sidebarLabel, { color: activeRoute === 'settings' ? colors.sidebarTextActive : colors.sidebarText }]}>
-            설정
+            {t('nav.tabs.settings')}
           </Text>
         </TouchableOpacity>
       </Animated.View>
