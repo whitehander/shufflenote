@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { KeyboardAvoidingView, Platform, StyleSheet, Text, TextInput, View } from 'react-native';
+import { KeyboardAvoidingView, Keyboard, PanResponder, Platform, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useNotesStore } from '@/store/useNotesStore';
 import { getCurrentPosition, reverseGeocodeShort } from '@/services/location';
 import { useAutoSave } from '@/hooks/useAutoSave';
@@ -77,6 +77,22 @@ export const WritingScreen = ({ registerNewNoteHandler }: WritingScreenProps) =>
     restart();
   }, [restart]);
 
+  const panResponder = useMemo(
+    () =>
+      PanResponder.create({
+        onMoveShouldSetPanResponder: (_, gesture) => {
+          if (gesture.dy <= 0) return false;
+          return Math.abs(gesture.dy) > Math.abs(gesture.dx) && gesture.dy > 18;
+        },
+        onPanResponderRelease: (_, gesture) => {
+          if (gesture.dy > 60) {
+            Keyboard.dismiss();
+          }
+        },
+      }),
+    [],
+  );
+
   const isBackgroundDark = shouldUseLightText(writingBackgroundColor);
   const inputBackgroundColor = writingBackgroundColor;
   const placeholderColor = isBackgroundDark ? 'rgba(241, 245, 249, 0.7)' : 'rgba(15, 23, 42, 0.4)';
@@ -86,7 +102,7 @@ export const WritingScreen = ({ registerNewNoteHandler }: WritingScreenProps) =>
       style={[styles.container, { backgroundColor: writingBackgroundColor }]}
       behavior={Platform.OS === 'ios' ? 'padding' : undefined}
     >
-      <View style={styles.editorWrapper}>
+      <View style={styles.editorWrapper} {...panResponder.panHandlers}>
         <TextInput
           style={[
             styles.input,
