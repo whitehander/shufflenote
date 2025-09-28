@@ -666,8 +666,9 @@ const styles = StyleSheet.create({
   },
   cardWrapper: {
     flex: 1,
-    justifyContent: 'center',
+    justifyContent: 'flex-start',
     position: 'relative',
+    paddingTop: 8,
   },
   actionResultOverlay: {
     position: 'absolute',
