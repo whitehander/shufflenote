@@ -22,6 +22,7 @@ export const RankingScreen = () => {
       data={ranked}
       contentContainerStyle={styles.list}
       keyExtractor={(item) => item.id}
+      showsVerticalScrollIndicator={false}
       renderItem={({ item, index }) => (
         <View style={[styles.card, { backgroundColor: colors.card, shadowColor: colors.iconShadow }]}>
           <View style={styles.header}>

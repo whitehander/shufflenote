@@ -71,6 +71,7 @@ export const AllNotesScreen = () => {
         data={filtered}
         keyExtractor={(item) => item.id}
         contentContainerStyle={styles.list}
+        showsVerticalScrollIndicator={false}
         renderItem={({ item }) => (
           <View style={[styles.card, { backgroundColor: colors.card, shadowColor: colors.iconShadow }]}>
             <Text style={[styles.content, { color: colors.text }]} numberOfLines={3}>
