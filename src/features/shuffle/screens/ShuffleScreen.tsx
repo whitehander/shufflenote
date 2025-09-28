@@ -9,7 +9,6 @@ import {
   View,
 } from 'react-native';
 import * as Haptics from 'expo-haptics';
-import { LinearGradient } from 'expo-linear-gradient';
 import { useNotesStore } from '@/store/useNotesStore';
 import { distanceInMeters, getCurrentPosition, reverseGeocodeShort } from '@/services/location';
 import { useTheme } from '@/theme';
@@ -27,7 +26,6 @@ type HapticKey = 'like' | 'dislike' | 'skipUp' | 'skipDown';
 
 const HORIZONTAL_THRESHOLD = 90;
 const VERTICAL_THRESHOLD = 120;
-const ORB_SIZE = 110;
 const PORTAL_SIZE = 150;
 const PORTAL_RADIUS = PORTAL_SIZE / 2;
 
@@ -68,8 +66,6 @@ const formatKoreanDateTime = (value: number) => {
   const pad = (input: number) => input.toString().padStart(2, '0');
   return `${date.getFullYear()}년 ${pad(date.getMonth() + 1)}월 ${pad(date.getDate())}일 ${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}`;
 };
-
-const AnimatedLinearGradient = Animated.createAnimatedComponent(LinearGradient);
 
 const getIntensityLevel = (progress: number) => {
   if (progress >= 0.85) return 3;
@@ -211,11 +207,6 @@ export const ShuffleScreen = () => {
     inputRange: [0, 1],
     outputRange: [0, 0.45],
   });
-  const likeCircleTransform = [{ translateX: likeProgress.interpolate({ inputRange: [0, 1], outputRange: [80, 0] }) }, { scale: likeProgress.interpolate({ inputRange: [0, 1], outputRange: [0.7, 1.4] }) }];
-  const dislikeCircleTransform = [{ translateX: dislikeProgress.interpolate({ inputRange: [0, 1], outputRange: [-80, 0] }) }, { scale: dislikeProgress.interpolate({ inputRange: [0, 1], outputRange: [0.7, 1.4] }) }];
-  const skipUpCircleTransform = [{ translateY: skipUpProgress.interpolate({ inputRange: [0, 1], outputRange: [-80, 0] }) }, { scale: skipUpProgress.interpolate({ inputRange: [0, 1], outputRange: [0.7, 1.3] }) }];
-  const skipDownCircleTransform = [{ translateY: skipDownProgress.interpolate({ inputRange: [0, 1], outputRange: [80, 0] }) }, { scale: skipDownProgress.interpolate({ inputRange: [0, 1], outputRange: [0.7, 1.3] }) }];
-
   const resetHapticLevels = useCallback(() => {
     hapticLevelsRef.current = { like: 0, dislike: 0, skipUp: 0, skipDown: 0 };
   }, []);
@@ -607,61 +598,6 @@ export const ShuffleScreen = () => {
               ]}
             />
           </View>
-          <View pointerEvents="none" style={styles.orbLayer}>
-            <AnimatedLinearGradient
-              colors={['rgba(244, 63, 94, 0.65)', 'rgba(244, 63, 94, 0)']}
-              start={{ x: 1, y: 0.5 }}
-              end={{ x: 0, y: 0.5 }}
-              style={[
-                styles.gradOrbBase,
-                styles.gradOrbLike,
-                {
-                  opacity: Animated.multiply(likeProgress, 0.92),
-                  transform: likeCircleTransform,
-                },
-              ]}
-            />
-            <AnimatedLinearGradient
-              colors={['rgba(100, 116, 139, 0.65)', 'rgba(100, 116, 139, 0)']}
-              start={{ x: 0, y: 0.5 }}
-              end={{ x: 1, y: 0.5 }}
-              style={[
-                styles.gradOrbBase,
-                styles.gradOrbDislike,
-                {
-                  opacity: Animated.multiply(dislikeProgress, 0.92),
-                  transform: dislikeCircleTransform,
-                },
-              ]}
-            />
-            <AnimatedLinearGradient
-              colors={['rgba(37, 99, 235, 0.6)', 'rgba(37, 99, 235, 0)']}
-              start={{ x: 0.5, y: 0 }}
-              end={{ x: 0.5, y: 1 }}
-              style={[
-                styles.gradOrbBase,
-                styles.gradOrbSkipTop,
-                {
-                  opacity: Animated.multiply(skipUpProgress, 0.92),
-                  transform: skipUpCircleTransform,
-                },
-              ]}
-            />
-            <AnimatedLinearGradient
-              colors={['rgba(37, 99, 235, 0.6)', 'rgba(37, 99, 235, 0)']}
-              start={{ x: 0.5, y: 1 }}
-              end={{ x: 0.5, y: 0 }}
-              style={[
-                styles.gradOrbBase,
-                styles.gradOrbSkipBottom,
-                {
-                  opacity: Animated.multiply(skipDownProgress, 0.92),
-                  transform: skipDownCircleTransform,
-                },
-              ]}
-            />
-          </View>
-
           <Animated.View
             style={[
               styles.card,
@@ -793,11 +729,12 @@ const styles = StyleSheet.create({
   portalHalf: {
     position: 'absolute',
     borderWidth: 1,
+    borderColor: 'transparent',
   },
   portalHalfRight: {
     width: PORTAL_RADIUS,
     height: PORTAL_SIZE,
-    right: -PORTAL_RADIUS * 0.6,
+    right: -PORTAL_RADIUS,
     top: '50%',
     marginTop: -PORTAL_RADIUS,
     borderTopRightRadius: PORTAL_RADIUS,
@@ -806,7 +743,7 @@ const styles = StyleSheet.create({
   portalHalfLeft: {
     width: PORTAL_RADIUS,
     height: PORTAL_SIZE,
-    left: -PORTAL_RADIUS * 0.6,
+    left: -PORTAL_RADIUS,
     top: '50%',
     marginTop: -PORTAL_RADIUS,
     borderTopLeftRadius: PORTAL_RADIUS,
@@ -815,7 +752,7 @@ const styles = StyleSheet.create({
   portalHalfTop: {
     width: PORTAL_SIZE,
     height: PORTAL_RADIUS,
-    top: -PORTAL_RADIUS * 0.6,
+    top: -PORTAL_RADIUS,
     left: '50%',
     marginLeft: -PORTAL_RADIUS,
     borderTopLeftRadius: PORTAL_RADIUS,
@@ -824,7 +761,7 @@ const styles = StyleSheet.create({
   portalHalfBottom: {
     width: PORTAL_SIZE,
     height: PORTAL_RADIUS,
-    bottom: -PORTAL_RADIUS * 0.6,
+    bottom: -PORTAL_RADIUS,
     left: '50%',
     marginLeft: -PORTAL_RADIUS,
     borderBottomLeftRadius: PORTAL_RADIUS,
@@ -843,50 +780,6 @@ const styles = StyleSheet.create({
     fontSize: 15,
     fontWeight: '700',
     letterSpacing: 0.5,
-  },
-  orbLayer: {
-    position: 'absolute',
-    top: 0,
-    right: 0,
-    bottom: 0,
-    left: 0,
-    overflow: 'visible',
-  },
-  gradOrbBase: {
-    position: 'absolute',
-    width: ORB_SIZE,
-    height: ORB_SIZE,
-    borderRadius: ORB_SIZE / 2,
-    opacity: 0,
-    overflow: 'hidden',
-    shadowOpacity: 0.32,
-    shadowRadius: 28,
-    shadowOffset: { width: 0, height: 0 },
-    elevation: 12,
-  },
-  gradOrbLike: {
-    right: -ORB_SIZE / 2,
-    top: '50%',
-    marginTop: -(ORB_SIZE / 2),
-    shadowColor: '#f43f5e',
-  },
-  gradOrbDislike: {
-    left: -ORB_SIZE / 2,
-    top: '50%',
-    marginTop: -(ORB_SIZE / 2),
-    shadowColor: '#64748b',
-  },
-  gradOrbSkipTop: {
-    top: -ORB_SIZE / 2,
-    left: '50%',
-    marginLeft: -(ORB_SIZE / 2),
-    shadowColor: '#2563eb',
-  },
-  gradOrbSkipBottom: {
-    bottom: -ORB_SIZE / 2,
-    left: '50%',
-    marginLeft: -(ORB_SIZE / 2),
-    shadowColor: '#2563eb',
   },
   card: {
     borderRadius: 18,
