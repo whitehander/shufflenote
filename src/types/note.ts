@@ -18,6 +18,8 @@ export interface UserPreferences {
   writingBackgroundColor: string;
   writingBackgroundColorDark: string;
   themePreference: ThemePreference;
+  dateFormat: DateFormatOption;
 }
 
 export type ThemePreference = 'system' | 'light' | 'dark';
+export type DateFormatOption = 'MDY' | 'DMY' | 'YMD';

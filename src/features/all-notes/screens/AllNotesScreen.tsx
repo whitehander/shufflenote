@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import { FlatList, StyleSheet, Text, TextInput, View } from 'react-native';
-import { formatKoreanDateTime } from '@/utils/datetime';
+import { formatDateTime } from '@/utils/datetime';
 import { useNotesStore } from '@/store/useNotesStore';
 import { useTheme } from '@/theme';
 
@@ -15,6 +15,7 @@ type SortKey = typeof SORT_OPTIONS[number]['key'];
 
 export const AllNotesScreen = () => {
   const notes = useNotesStore((state) => state.notes);
+  const dateFormat = useNotesStore((state) => state.preferences.dateFormat);
   const [query, setQuery] = useState('');
   const [sortKey, setSortKey] = useState<SortKey>('recent');
   const { colors } = useTheme();
@@ -78,7 +79,7 @@ export const AllNotesScreen = () => {
               {item.content}
             </Text>
             <View style={styles.metaRow}>
-              <Text style={[styles.meta, { color: colors.mutedText }]}>{formatKoreanDateTime(item.createdAt)}</Text>
+              <Text style={[styles.meta, { color: colors.mutedText }]}>{formatDateTime(item.createdAt, dateFormat)}</Text>
               <Text style={[styles.meta, { color: colors.mutedText }]}>좋아요 {item.likeScore}</Text>
             </View>
           </View>

@@ -12,7 +12,7 @@ import * as Haptics from 'expo-haptics';
 import { useNotesStore } from '@/store/useNotesStore';
 import { distanceInMeters, getCurrentPosition, reverseGeocodeShort } from '@/services/location';
 import { useTheme } from '@/theme';
-import { formatKoreanDateTime } from '@/utils/datetime';
+import { formatDateTime } from '@/utils/datetime';
 
 const ACTION_BUTTONS = [
   { key: 'dislike', label: '싫어요', delta: -1, color: '#64748b' },
@@ -536,7 +536,7 @@ export const ShuffleScreen = () => {
             <View style={styles.cardBody}>
               <Text style={[styles.noteContent, { color: colors.text }]}>{currentNote.content}</Text>
             </View>
-            <Text style={[styles.cardFooter, { color: colors.mutedText }]}>작성일 {formatKoreanDateTime(currentNote.createdAt)}</Text>
+            <Text style={[styles.cardFooter, { color: colors.mutedText }]}>작성일 {formatDateTime(currentNote.createdAt, preferences.dateFormat)}</Text>
           </Animated.View>
           {actionResultMeta && (
             <Animated.View

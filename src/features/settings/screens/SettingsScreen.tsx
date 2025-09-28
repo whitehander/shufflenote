@@ -5,9 +5,11 @@ import {
   WRITING_BACKGROUND_COLORS_LIGHT,
   WRITING_BACKGROUND_COLORS_DARK,
   THEME_PREFERENCES,
+  DATE_FORMAT_VALUES,
+  DATE_FORMAT_LABELS,
 } from '@/constants';
 import { useTheme } from '@/theme';
-import type { ThemePreference } from '@/types/note';
+import type { ThemePreference, DateFormatOption } from '@/types/note';
 
 const DELAY_OPTIONS = ['안함', '직후', '이후'] as const;
 
@@ -115,6 +117,10 @@ export const SettingsScreen = () => {
     updatePreferences({ themePreference: value });
   };
 
+  const handleDateFormatChange = (value: DateFormatOption) => {
+    updatePreferences({ dateFormat: value });
+  };
+
   return (
     <ScrollView contentContainerStyle={[styles.container, { backgroundColor: colors.background }]}>
       <View style={[styles.card, { backgroundColor: colors.card, shadowColor: colors.iconShadow }]}>
@@ -177,6 +183,27 @@ export const SettingsScreen = () => {
               >
                 <Text style={[styles.unitText, { color: active ? colors.sidebarTextActive : colors.text }]}>
                   {label}
+                </Text>
+              </Pressable>
+            );
+          })}
+        </View>
+      </View>
+
+      <View style={[styles.card, { backgroundColor: colors.card, shadowColor: colors.iconShadow }]}>
+        <Text style={[styles.cardTitle, { color: colors.text }]}>날짜 형식</Text>
+        <Text style={[styles.description, { color: colors.mutedText }]}>노트에 표시되는 날짜 형식을 선택하세요.</Text>
+        <View style={[styles.unitRow, { borderColor: colors.border, backgroundColor: colors.surface }]}> 
+          {DATE_FORMAT_VALUES.map((value) => {
+            const active = preferences.dateFormat === value;
+            return (
+              <Pressable
+                key={value}
+                style={[styles.unitButton, active && { backgroundColor: colors.sidebarItemActiveBackground }]}
+                onPress={() => handleDateFormatChange(value)}
+              >
+                <Text style={[styles.unitText, { color: active ? colors.sidebarTextActive : colors.text }]}>
+                  {DATE_FORMAT_LABELS[value]}
                 </Text>
               </Pressable>
             );

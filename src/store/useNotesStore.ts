@@ -15,6 +15,7 @@ import {
   DEFAULT_WRITING_BACKGROUND_COLOR,
   DEFAULT_WRITING_BACKGROUND_COLOR_DARK,
   DEFAULT_THEME_PREFERENCE,
+  DEFAULT_DATE_FORMAT,
 } from '@/constants';
 import type { Note, UserPreferences } from '@/types/note';
 
@@ -40,6 +41,7 @@ export const useNotesStore = create<NotesState>((set, get) => ({
     writingBackgroundColor: DEFAULT_WRITING_BACKGROUND_COLOR,
     writingBackgroundColorDark: DEFAULT_WRITING_BACKGROUND_COLOR_DARK,
     themePreference: DEFAULT_THEME_PREFERENCE,
+    dateFormat: DEFAULT_DATE_FORMAT,
   },
   hydrate: () => {
     set({ loading: true });

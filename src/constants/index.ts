@@ -6,6 +6,7 @@ export const DEFAULT_AUTO_NEW_NOTE_DELAY_SECONDS = 0;
 export const DEFAULT_WRITING_BACKGROUND_COLOR = '#ffffff';
 export const DEFAULT_WRITING_BACKGROUND_COLOR_DARK = '#0f172a';
 export const DEFAULT_THEME_PREFERENCE = 'system';
+export const DEFAULT_DATE_FORMAT = 'YMD';
 
 export const WRITING_BACKGROUND_COLORS_LIGHT = [
   '#ffffff',
@@ -34,6 +35,12 @@ export const WRITING_BACKGROUND_COLORS_DARK = [
 ] as const;
 
 export const THEME_PREFERENCES = ['system', 'light', 'dark'] as const;
+export const DATE_FORMAT_VALUES = ['MDY', 'DMY', 'YMD'] as const;
+export const DATE_FORMAT_LABELS = {
+  MDY: 'MM/DD/YYYY',
+  DMY: 'DD/MM/YYYY',
+  YMD: 'YYYY/MM/DD',
+} as const;
 
 export const TABLES = {
   notes: 'notes',

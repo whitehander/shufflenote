@@ -9,6 +9,7 @@ import {
   DEFAULT_WRITING_BACKGROUND_COLOR,
   DEFAULT_WRITING_BACKGROUND_COLOR_DARK,
   DEFAULT_THEME_PREFERENCE,
+  DEFAULT_DATE_FORMAT,
   TABLES,
 } from '@/constants';
 import type { Note, UserPreferences } from '@/types/note';
@@ -45,7 +46,8 @@ export const bootstrapDatabase = () => {
       autoNewNoteDelaySeconds INTEGER DEFAULT ${DEFAULT_AUTO_NEW_NOTE_DELAY_SECONDS},
       writingBackgroundColor TEXT DEFAULT '${DEFAULT_WRITING_BACKGROUND_COLOR}',
       writingBackgroundColorDark TEXT DEFAULT '${DEFAULT_WRITING_BACKGROUND_COLOR_DARK}',
-      themePreference TEXT DEFAULT '${DEFAULT_THEME_PREFERENCE}'
+      themePreference TEXT DEFAULT '${DEFAULT_THEME_PREFERENCE}',
+      dateFormat TEXT DEFAULT '${DEFAULT_DATE_FORMAT}'
     );
     INSERT INTO ${TABLES.preferences} (id)
     SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM ${TABLES.preferences} WHERE id = 1);
@@ -57,6 +59,7 @@ export const bootstrapDatabase = () => {
     `ALTER TABLE ${TABLES.preferences} ADD COLUMN writingBackgroundColor TEXT DEFAULT '${DEFAULT_WRITING_BACKGROUND_COLOR}'`,
     `ALTER TABLE ${TABLES.preferences} ADD COLUMN writingBackgroundColorDark TEXT DEFAULT '${DEFAULT_WRITING_BACKGROUND_COLOR_DARK}'`,
     `ALTER TABLE ${TABLES.preferences} ADD COLUMN themePreference TEXT DEFAULT '${DEFAULT_THEME_PREFERENCE}'`,
+    `ALTER TABLE ${TABLES.preferences} ADD COLUMN dateFormat TEXT DEFAULT '${DEFAULT_DATE_FORMAT}'`,
   ];
 
   for (const statement of alterStatements) {
@@ -73,13 +76,15 @@ export const bootstrapDatabase = () => {
          autoNewNoteDelaySeconds = COALESCE(autoNewNoteDelaySeconds, ?),
          writingBackgroundColor = COALESCE(writingBackgroundColor, ?),
          writingBackgroundColorDark = COALESCE(writingBackgroundColorDark, ?),
-         themePreference = COALESCE(themePreference, ?)
+         themePreference = COALESCE(themePreference, ?),
+         dateFormat = COALESCE(dateFormat, ?)
      WHERE id = 1`,
     DEFAULT_AUTO_NEW_NOTE_ENABLED ? 1 : 0,
     DEFAULT_AUTO_NEW_NOTE_DELAY_SECONDS,
     DEFAULT_WRITING_BACKGROUND_COLOR,
     DEFAULT_WRITING_BACKGROUND_COLOR_DARK,
     DEFAULT_THEME_PREFERENCE,
+    DEFAULT_DATE_FORMAT,
   );
 };
 
@@ -137,7 +142,8 @@ export const fetchPreferences = (): UserPreferences => {
             autoNewNoteDelaySeconds,
             writingBackgroundColor,
             writingBackgroundColorDark,
-            themePreference
+            themePreference,
+            dateFormat
      FROM ${TABLES.preferences}
      WHERE id = 1`
   );
@@ -151,6 +157,7 @@ export const fetchPreferences = (): UserPreferences => {
     writingBackgroundColor: row?.writingBackgroundColor ?? DEFAULT_WRITING_BACKGROUND_COLOR,
     writingBackgroundColorDark: row?.writingBackgroundColorDark ?? DEFAULT_WRITING_BACKGROUND_COLOR_DARK,
     themePreference: (row?.themePreference as typeof DEFAULT_THEME_PREFERENCE | undefined) ?? DEFAULT_THEME_PREFERENCE,
+    dateFormat: (row?.dateFormat as typeof DEFAULT_DATE_FORMAT | undefined) ?? DEFAULT_DATE_FORMAT,
   };
 };
 
@@ -172,7 +179,8 @@ export const updatePreferences = (preferences: Partial<UserPreferences>) => {
          autoNewNoteDelaySeconds = ?,
          writingBackgroundColor = ?,
          writingBackgroundColorDark = ?,
-         themePreference = ?
+         themePreference = ?,
+         dateFormat = ?
      WHERE id = 1`,
     next.autoSaveInterval,
     next.isLocationEnabled ? 1 : 0,
@@ -182,5 +190,6 @@ export const updatePreferences = (preferences: Partial<UserPreferences>) => {
     next.writingBackgroundColor,
     next.writingBackgroundColorDark,
     next.themePreference,
+    next.dateFormat,
   );
 };
