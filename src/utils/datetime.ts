@@ -3,7 +3,8 @@ import type { DateFormatOption } from '@/types/note';
 const pad = (input: number) => input.toString().padStart(2, '0');
 
 const formatByPattern = (date: Date, format: DateFormatOption) => {
-  const year = date.getFullYear();
+  const yearFull = date.getFullYear();
+  const yearShort = String(yearFull).slice(-2);
   const month = pad(date.getMonth() + 1);
   const day = pad(date.getDate());
   const hour = pad(date.getHours());
@@ -12,12 +13,12 @@ const formatByPattern = (date: Date, format: DateFormatOption) => {
 
   switch (format) {
     case 'MDY':
-      return `${month}/${day}/${year} ${hour}:${minute}:${second}`;
+      return `${month}/${day}/${yearShort} ${hour}:${minute}:${second}`;
     case 'DMY':
-      return `${day}/${month}/${year} ${hour}:${minute}:${second}`;
+      return `${day}/${month}/${yearShort} ${hour}:${minute}:${second}`;
     case 'YMD':
     default:
-      return `${year}/${month}/${day} ${hour}:${minute}:${second}`;
+      return `${yearShort}/${month}/${day} ${hour}:${minute}:${second}`;
   }
 };
 
