@@ -9,6 +9,7 @@ import {
   View,
 } from 'react-native';
 import * as Haptics from 'expo-haptics';
+import { LinearGradient } from 'expo-linear-gradient';
 import { useNotesStore } from '@/store/useNotesStore';
 import { distanceInMeters, getCurrentPosition, reverseGeocodeShort } from '@/services/location';
 import { useTheme } from '@/theme';
@@ -26,34 +27,7 @@ type HapticKey = 'like' | 'dislike' | 'skipUp' | 'skipDown';
 
 const HORIZONTAL_THRESHOLD = 90;
 const VERTICAL_THRESHOLD = 120;
-const PORTAL_SIZE = 150;
-const PORTAL_RADIUS = PORTAL_SIZE / 2;
-
-type ActionPortalKey = 'like' | 'dislike' | 'skipUp' | 'skipDown';
-
-interface PortalVisual {
-  background: string;
-  accent: string;
-}
-
-const PORTAL_VISUALS: Record<ActionPortalKey, PortalVisual> = {
-  like: {
-    background: 'rgba(244, 63, 94, 0.22)',
-    accent: '#f43f5e',
-  },
-  dislike: {
-    background: 'rgba(100, 116, 139, 0.22)',
-    accent: '#64748b',
-  },
-  skipUp: {
-    background: 'rgba(37, 99, 235, 0.2)',
-    accent: '#2563eb',
-  },
-  skipDown: {
-    background: 'rgba(37, 99, 235, 0.2)',
-    accent: '#2563eb',
-  },
-};
+const ORB_SIZE = 110;
 
 const ACTION_RESULT_META = {
   like: { label: '좋아요', accent: '#f43f5e' },
@@ -66,6 +40,8 @@ const formatKoreanDateTime = (value: number) => {
   const pad = (input: number) => input.toString().padStart(2, '0');
   return `${date.getFullYear()}년 ${pad(date.getMonth() + 1)}월 ${pad(date.getDate())}일 ${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}`;
 };
+
+const AnimatedLinearGradient = Animated.createAnimatedComponent(LinearGradient);
 
 const getIntensityLevel = (progress: number) => {
   if (progress >= 0.85) return 3;
@@ -194,10 +170,10 @@ export const ShuffleScreen = () => {
     inputRange: [-200, 0, 200],
     outputRange: ['-8deg', '0deg', '8deg'],
   });
-  const likePortalScale = likeProgress.interpolate({ inputRange: [0, 1], outputRange: [0.6, 1] });
-  const dislikePortalScale = dislikeProgress.interpolate({ inputRange: [0, 1], outputRange: [0.6, 1] });
-  const skipUpPortalScale = skipUpProgress.interpolate({ inputRange: [0, 1], outputRange: [0.6, 1] });
-  const skipDownPortalScale = skipDownProgress.interpolate({ inputRange: [0, 1], outputRange: [0.6, 1] });
+  const likeCircleTransform = [{ scale: likeProgress.interpolate({ inputRange: [0, 1], outputRange: [0.6, 1.25] }) }];
+  const dislikeCircleTransform = [{ scale: dislikeProgress.interpolate({ inputRange: [0, 1], outputRange: [0.6, 1.25] }) }];
+  const skipUpCircleTransform = [{ scale: skipUpProgress.interpolate({ inputRange: [0, 1], outputRange: [0.6, 1.2] }) }];
+  const skipDownCircleTransform = [{ scale: skipDownProgress.interpolate({ inputRange: [0, 1], outputRange: [0.6, 1.2] }) }];
 
   const cardLikeTintOpacity = likeProgress.interpolate({
     inputRange: [0, 1],
@@ -548,83 +524,59 @@ export const ShuffleScreen = () => {
 
       {currentNote ? (
         <View style={styles.cardWrapper}>
-          <View pointerEvents="none" style={styles.portalLayer}>
-            <Animated.View
+          <View pointerEvents="none" style={styles.orbLayer}>
+            <AnimatedLinearGradient
+              colors={['rgba(244, 63, 94, 0.65)', 'rgba(244, 63, 94, 0)']}
+              start={{ x: 1, y: 0.5 }}
+              end={{ x: 0, y: 0.5 }}
               style={[
-                styles.portalHalf,
-                styles.portalHalfRight,
+                styles.gradOrbBase,
+                styles.gradOrbLike,
                 {
-                  borderColor: PORTAL_VISUALS.like.accent,
-                  opacity: likeProgress,
-                  transform: [{ scaleY: likePortalScale }],
+                  opacity: Animated.multiply(likeProgress, 0.95),
+                  transform: likeCircleTransform,
                 },
               ]}
-            >
-              <View
-                style={[
-                  styles.portalCircle,
-                  styles.portalCircleRight,
-                  { backgroundColor: PORTAL_VISUALS.like.background },
-                ]}
-              />
-            </Animated.View>
-            <Animated.View
+            />
+            <AnimatedLinearGradient
+              colors={['rgba(100, 116, 139, 0.65)', 'rgba(100, 116, 139, 0)']}
+              start={{ x: 0, y: 0.5 }}
+              end={{ x: 1, y: 0.5 }}
               style={[
-                styles.portalHalf,
-                styles.portalHalfLeft,
+                styles.gradOrbBase,
+                styles.gradOrbDislike,
                 {
-                  borderColor: PORTAL_VISUALS.dislike.accent,
-                  opacity: dislikeProgress,
-                  transform: [{ scaleY: dislikePortalScale }],
+                  opacity: Animated.multiply(dislikeProgress, 0.95),
+                  transform: dislikeCircleTransform,
                 },
               ]}
-            >
-              <View
-                style={[
-                  styles.portalCircle,
-                  styles.portalCircleLeft,
-                  { backgroundColor: PORTAL_VISUALS.dislike.background },
-                ]}
-              />
-            </Animated.View>
-            <Animated.View
+            />
+            <AnimatedLinearGradient
+              colors={['rgba(37, 99, 235, 0.6)', 'rgba(37, 99, 235, 0)']}
+              start={{ x: 0.5, y: 0 }}
+              end={{ x: 0.5, y: 1 }}
               style={[
-                styles.portalHalf,
-                styles.portalHalfTop,
+                styles.gradOrbBase,
+                styles.gradOrbSkipTop,
                 {
-                  borderColor: PORTAL_VISUALS.skipUp.accent,
-                  opacity: skipUpProgress,
-                  transform: [{ scaleX: skipUpPortalScale }],
+                  opacity: Animated.multiply(skipUpProgress, 0.95),
+                  transform: skipUpCircleTransform,
                 },
               ]}
-            >
-              <View
-                style={[
-                  styles.portalCircle,
-                  styles.portalCircleTop,
-                  { backgroundColor: PORTAL_VISUALS.skipUp.background },
-                ]}
-              />
-            </Animated.View>
-            <Animated.View
+            />
+            <AnimatedLinearGradient
+              colors={['rgba(37, 99, 235, 0.6)', 'rgba(37, 99, 235, 0)']}
+              start={{ x: 0.5, y: 1 }}
+              end={{ x: 0.5, y: 0 }}
               style={[
-                styles.portalHalf,
-                styles.portalHalfBottom,
+                styles.gradOrbBase,
+                styles.gradOrbSkipBottom,
                 {
-                  borderColor: PORTAL_VISUALS.skipDown.accent,
-                  opacity: skipDownProgress,
-                  transform: [{ scaleX: skipDownPortalScale }],
+                  opacity: Animated.multiply(skipDownProgress, 0.95),
+                  transform: skipDownCircleTransform,
                 },
               ]}
-            >
-              <View
-                style={[
-                  styles.portalCircle,
-                  styles.portalCircleBottom,
-                  { backgroundColor: PORTAL_VISUALS.skipDown.background },
-                ]}
-              />
-            </Animated.View>
+            />
           </View>
           <Animated.View
             style={[
@@ -751,72 +703,49 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     position: 'relative',
   },
-  portalLayer: {
-    ...StyleSheet.absoluteFillObject,
-  },
-  portalHalf: {
+  orbLayer: {
     position: 'absolute',
-    borderWidth: 1,
-    borderColor: 'transparent',
-    overflow: 'hidden',
-  },
-  portalHalfRight: {
-    width: PORTAL_RADIUS,
-    height: PORTAL_SIZE,
+    top: 0,
     right: 0,
-    top: '50%',
-    marginTop: -PORTAL_RADIUS,
-    borderTopRightRadius: PORTAL_RADIUS,
-    borderBottomRightRadius: PORTAL_RADIUS,
-  },
-  portalHalfLeft: {
-    width: PORTAL_RADIUS,
-    height: PORTAL_SIZE,
-    left: 0,
-    top: '50%',
-    marginTop: -PORTAL_RADIUS,
-    borderTopLeftRadius: PORTAL_RADIUS,
-    borderBottomLeftRadius: PORTAL_RADIUS,
-  },
-  portalHalfTop: {
-    width: PORTAL_SIZE,
-    height: PORTAL_RADIUS,
-    top: 0,
-    left: '50%',
-    marginLeft: -PORTAL_RADIUS,
-    borderTopLeftRadius: PORTAL_RADIUS,
-    borderTopRightRadius: PORTAL_RADIUS,
-  },
-  portalHalfBottom: {
-    width: PORTAL_SIZE,
-    height: PORTAL_RADIUS,
     bottom: 0,
-    left: '50%',
-    marginLeft: -PORTAL_RADIUS,
-    borderBottomLeftRadius: PORTAL_RADIUS,
-    borderBottomRightRadius: PORTAL_RADIUS,
+    left: 0,
+    overflow: 'visible',
   },
-  portalCircle: {
+  gradOrbBase: {
     position: 'absolute',
-    width: PORTAL_SIZE,
-    height: PORTAL_SIZE,
-    borderRadius: PORTAL_RADIUS,
+    width: ORB_SIZE,
+    height: ORB_SIZE,
+    borderRadius: ORB_SIZE / 2,
+    opacity: 0,
+    overflow: 'hidden',
+    shadowOpacity: 0.28,
+    shadowRadius: 26,
+    shadowOffset: { width: 0, height: 0 },
+    elevation: 10,
   },
-  portalCircleRight: {
-    left: 0,
-    top: 0,
+  gradOrbLike: {
+    right: -ORB_SIZE / 2,
+    top: '50%',
+    marginTop: -(ORB_SIZE / 2),
+    shadowColor: '#f43f5e',
   },
-  portalCircleLeft: {
-    left: -PORTAL_RADIUS,
-    top: 0,
+  gradOrbDislike: {
+    left: -ORB_SIZE / 2,
+    top: '50%',
+    marginTop: -(ORB_SIZE / 2),
+    shadowColor: '#64748b',
   },
-  portalCircleTop: {
-    top: -PORTAL_RADIUS,
-    left: 0,
+  gradOrbSkipTop: {
+    top: -ORB_SIZE / 2,
+    left: '50%',
+    marginLeft: -(ORB_SIZE / 2),
+    shadowColor: '#2563eb',
   },
-  portalCircleBottom: {
-    top: 0,
-    left: 0,
+  gradOrbSkipBottom: {
+    bottom: -ORB_SIZE / 2,
+    left: '50%',
+    marginLeft: -(ORB_SIZE / 2),
+    shadowColor: '#2563eb',
   },
   actionResultOverlay: {
     position: 'absolute',
