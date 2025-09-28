@@ -27,7 +27,7 @@ type HapticKey = 'like' | 'dislike' | 'skipUp' | 'skipDown';
 
 const HORIZONTAL_THRESHOLD = 90;
 const VERTICAL_THRESHOLD = 120;
-const ORB_SIZE = 110;
+const ORB_SIZE = 220;
 
 const ACTION_RESULT_META = {
   like: { label: '좋아요', accent: '#f43f5e' },
@@ -170,10 +170,26 @@ export const ShuffleScreen = () => {
     inputRange: [-200, 0, 200],
     outputRange: ['-8deg', '0deg', '8deg'],
   });
-  const likeCircleTransform = [{ scale: likeProgress.interpolate({ inputRange: [0, 1], outputRange: [0.6, 1.25] }) }];
-  const dislikeCircleTransform = [{ scale: dislikeProgress.interpolate({ inputRange: [0, 1], outputRange: [0.6, 1.25] }) }];
-  const skipUpCircleTransform = [{ scale: skipUpProgress.interpolate({ inputRange: [0, 1], outputRange: [0.6, 1.2] }) }];
-  const skipDownCircleTransform = [{ scale: skipDownProgress.interpolate({ inputRange: [0, 1], outputRange: [0.6, 1.2] }) }];
+  const likeCircleTransform = [
+    { translateX: likeProgress.interpolate({ inputRange: [0, 1], outputRange: [130, 0] }) },
+    { translateY: likeProgress.interpolate({ inputRange: [0, 1], outputRange: [90, 0] }) },
+    { scale: likeProgress.interpolate({ inputRange: [0, 1], outputRange: [0.6, 1.55] }) },
+  ];
+  const dislikeCircleTransform = [
+    { translateX: dislikeProgress.interpolate({ inputRange: [0, 1], outputRange: [-130, 0] }) },
+    { translateY: dislikeProgress.interpolate({ inputRange: [0, 1], outputRange: [90, 0] }) },
+    { scale: dislikeProgress.interpolate({ inputRange: [0, 1], outputRange: [0.6, 1.55] }) },
+  ];
+  const skipUpCircleTransform = [
+    { translateY: skipUpProgress.interpolate({ inputRange: [0, 1], outputRange: [-140, 0] }) },
+    { translateX: skipUpProgress.interpolate({ inputRange: [0, 1], outputRange: [40, 0] }) },
+    { scale: skipUpProgress.interpolate({ inputRange: [0, 1], outputRange: [0.6, 1.35] }) },
+  ];
+  const skipDownCircleTransform = [
+    { translateY: skipDownProgress.interpolate({ inputRange: [0, 1], outputRange: [140, 0] }) },
+    { translateX: skipDownProgress.interpolate({ inputRange: [0, 1], outputRange: [40, 0] }) },
+    { scale: skipDownProgress.interpolate({ inputRange: [0, 1], outputRange: [0.6, 1.35] }) },
+  ];
 
   const cardLikeTintOpacity = likeProgress.interpolate({
     inputRange: [0, 1],
@@ -526,9 +542,9 @@ export const ShuffleScreen = () => {
         <View style={styles.cardWrapper}>
           <View pointerEvents="none" style={styles.orbLayer}>
             <AnimatedLinearGradient
-              colors={['rgba(244, 63, 94, 0.65)', 'rgba(244, 63, 94, 0)']}
-              start={{ x: 1, y: 0.5 }}
-              end={{ x: 0, y: 0.5 }}
+              colors={['rgba(244, 63, 94, 0.6)', 'rgba(244, 63, 94, 0)']}
+              start={{ x: 1, y: 0 }}
+              end={{ x: 0.15, y: 0.85 }}
               style={[
                 styles.gradOrbBase,
                 styles.gradOrbLike,
@@ -539,9 +555,9 @@ export const ShuffleScreen = () => {
               ]}
             />
             <AnimatedLinearGradient
-              colors={['rgba(100, 116, 139, 0.65)', 'rgba(100, 116, 139, 0)']}
-              start={{ x: 0, y: 0.5 }}
-              end={{ x: 1, y: 0.5 }}
+              colors={['rgba(100, 116, 139, 0.6)', 'rgba(100, 116, 139, 0)']}
+              start={{ x: 0, y: 0 }}
+              end={{ x: 0.85, y: 0.85 }}
               style={[
                 styles.gradOrbBase,
                 styles.gradOrbDislike,
@@ -552,9 +568,9 @@ export const ShuffleScreen = () => {
               ]}
             />
             <AnimatedLinearGradient
-              colors={['rgba(37, 99, 235, 0.6)', 'rgba(37, 99, 235, 0)']}
+              colors={['rgba(37, 99, 235, 0.55)', 'rgba(37, 99, 235, 0)']}
               start={{ x: 0.5, y: 0 }}
-              end={{ x: 0.5, y: 1 }}
+              end={{ x: 0.4, y: 0.95 }}
               style={[
                 styles.gradOrbBase,
                 styles.gradOrbSkipTop,
@@ -565,9 +581,9 @@ export const ShuffleScreen = () => {
               ]}
             />
             <AnimatedLinearGradient
-              colors={['rgba(37, 99, 235, 0.6)', 'rgba(37, 99, 235, 0)']}
+              colors={['rgba(37, 99, 235, 0.55)', 'rgba(37, 99, 235, 0)']}
               start={{ x: 0.5, y: 1 }}
-              end={{ x: 0.5, y: 0 }}
+              end={{ x: 0.4, y: 0.05 }}
               style={[
                 styles.gradOrbBase,
                 styles.gradOrbSkipBottom,
@@ -724,25 +740,23 @@ const styles = StyleSheet.create({
     elevation: 10,
   },
   gradOrbLike: {
-    right: -ORB_SIZE / 2,
-    top: '50%',
-    marginTop: -(ORB_SIZE / 2),
+    right: -ORB_SIZE * 0.72,
+    top: -ORB_SIZE * 0.72,
     shadowColor: '#f43f5e',
   },
   gradOrbDislike: {
-    left: -ORB_SIZE / 2,
-    top: '50%',
-    marginTop: -(ORB_SIZE / 2),
+    left: -ORB_SIZE * 0.72,
+    top: -ORB_SIZE * 0.72,
     shadowColor: '#64748b',
   },
   gradOrbSkipTop: {
-    top: -ORB_SIZE / 2,
+    top: -ORB_SIZE * 0.82,
     left: '50%',
     marginLeft: -(ORB_SIZE / 2),
     shadowColor: '#2563eb',
   },
   gradOrbSkipBottom: {
-    bottom: -ORB_SIZE / 2,
+    bottom: -ORB_SIZE * 0.82,
     left: '50%',
     marginLeft: -(ORB_SIZE / 2),
     shadowColor: '#2563eb',
