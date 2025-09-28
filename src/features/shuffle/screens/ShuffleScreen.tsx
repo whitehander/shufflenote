@@ -9,6 +9,7 @@ import {
   View,
 } from 'react-native';
 import * as Haptics from 'expo-haptics';
+import { LinearGradient } from 'expo-linear-gradient';
 import { useNotesStore } from '@/store/useNotesStore';
 import { distanceInMeters, getCurrentPosition, reverseGeocodeShort } from '@/services/location';
 import { useTheme } from '@/theme';
@@ -26,15 +27,15 @@ type HapticKey = 'like' | 'dislike' | 'skipUp' | 'skipDown';
 
 const HORIZONTAL_THRESHOLD = 90;
 const VERTICAL_THRESHOLD = 120;
-const ORB_SIZE = 220;
-const ORB_SIZE_SOFT = ORB_SIZE * 1.55;
-const ORB_SIZE_FAINT = ORB_SIZE * 2.2;
+const ORB_SIZE = 110;
 
 const formatKoreanDateTime = (value: number) => {
   const date = new Date(value);
   const pad = (input: number) => input.toString().padStart(2, '0');
   return `${date.getFullYear()}년 ${pad(date.getMonth() + 1)}월 ${pad(date.getDate())}일 ${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}`;
 };
+
+const AnimatedLinearGradient = Animated.createAnimatedComponent(LinearGradient);
 
 const getIntensityLevel = (progress: number) => {
   if (progress >= 0.85) return 3;
@@ -466,113 +467,54 @@ export const ShuffleScreen = () => {
       {currentNote ? (
         <View style={styles.cardWrapper}>
           <View pointerEvents="none" style={styles.orbLayer}>
-            <Animated.View
-              style={[styles.swipeOrbBase, styles.swipeOrbLike, { opacity: Animated.multiply(likeProgress, 0.95), transform: likeCircleTransform }]}
-            />
-            <Animated.View
+            <AnimatedLinearGradient
+              colors={['rgba(244, 63, 94, 0.65)', 'rgba(244, 63, 94, 0)']}
+              start={{ x: 1, y: 0.5 }}
+              end={{ x: 0, y: 0.5 }}
               style={[
-                styles.swipeOrbSoft,
-                styles.swipeOrbLike,
+                styles.gradOrbBase,
+                styles.gradOrbLike,
                 {
-                  right: -(ORB_SIZE_SOFT / 2),
-                  marginTop: -(ORB_SIZE_SOFT / 2),
-                  opacity: Animated.multiply(likeProgress, 0.55),
+                  opacity: Animated.multiply(likeProgress, 0.92),
                   transform: likeCircleTransform,
                 },
               ]}
             />
-            <Animated.View
+            <AnimatedLinearGradient
+              colors={['rgba(100, 116, 139, 0.65)', 'rgba(100, 116, 139, 0)']}
+              start={{ x: 0, y: 0.5 }}
+              end={{ x: 1, y: 0.5 }}
               style={[
-                styles.swipeOrbFaint,
-                styles.swipeOrbLike,
+                styles.gradOrbBase,
+                styles.gradOrbDislike,
                 {
-                  right: -(ORB_SIZE_FAINT / 2),
-                  marginTop: -(ORB_SIZE_FAINT / 2),
-                  opacity: Animated.multiply(likeProgress, 0.3),
-                  transform: likeCircleTransform,
-                },
-              ]}
-            />
-
-            <Animated.View
-              style={[styles.swipeOrbBase, styles.swipeOrbDislike, { opacity: Animated.multiply(dislikeProgress, 0.95), transform: dislikeCircleTransform }]}
-            />
-            <Animated.View
-              style={[
-                styles.swipeOrbSoft,
-                styles.swipeOrbDislike,
-                {
-                  left: -(ORB_SIZE_SOFT / 2),
-                  marginTop: -(ORB_SIZE_SOFT / 2),
-                  opacity: Animated.multiply(dislikeProgress, 0.55),
+                  opacity: Animated.multiply(dislikeProgress, 0.92),
                   transform: dislikeCircleTransform,
                 },
               ]}
             />
-            <Animated.View
+            <AnimatedLinearGradient
+              colors={['rgba(37, 99, 235, 0.6)', 'rgba(37, 99, 235, 0)']}
+              start={{ x: 0.5, y: 0 }}
+              end={{ x: 0.5, y: 1 }}
               style={[
-                styles.swipeOrbFaint,
-                styles.swipeOrbDislike,
+                styles.gradOrbBase,
+                styles.gradOrbSkipTop,
                 {
-                  left: -(ORB_SIZE_FAINT / 2),
-                  marginTop: -(ORB_SIZE_FAINT / 2),
-                  opacity: Animated.multiply(dislikeProgress, 0.3),
-                  transform: dislikeCircleTransform,
-                },
-              ]}
-            />
-
-            <Animated.View
-              style={[styles.swipeOrbBase, styles.swipeOrbSkipTop, { opacity: Animated.multiply(skipUpProgress, 0.9), transform: skipUpCircleTransform }]}
-            />
-            <Animated.View
-              style={[
-                styles.swipeOrbSoft,
-                styles.swipeOrbSkipTop,
-                {
-                  top: -(ORB_SIZE_SOFT / 2),
-                  marginLeft: -(ORB_SIZE_SOFT / 2),
-                  opacity: Animated.multiply(skipUpProgress, 0.5),
+                  opacity: Animated.multiply(skipUpProgress, 0.92),
                   transform: skipUpCircleTransform,
                 },
               ]}
             />
-            <Animated.View
+            <AnimatedLinearGradient
+              colors={['rgba(37, 99, 235, 0.6)', 'rgba(37, 99, 235, 0)']}
+              start={{ x: 0.5, y: 1 }}
+              end={{ x: 0.5, y: 0 }}
               style={[
-                styles.swipeOrbFaint,
-                styles.swipeOrbSkipTop,
+                styles.gradOrbBase,
+                styles.gradOrbSkipBottom,
                 {
-                  top: -(ORB_SIZE_FAINT / 2),
-                  marginLeft: -(ORB_SIZE_FAINT / 2),
-                  opacity: Animated.multiply(skipUpProgress, 0.25),
-                  transform: skipUpCircleTransform,
-                },
-              ]}
-            />
-
-            <Animated.View
-              style={[styles.swipeOrbBase, styles.swipeOrbSkipBottom, { opacity: Animated.multiply(skipDownProgress, 0.9), transform: skipDownCircleTransform }]}
-            />
-            <Animated.View
-              style={[
-                styles.swipeOrbSoft,
-                styles.swipeOrbSkipBottom,
-                {
-                  bottom: -(ORB_SIZE_SOFT / 2),
-                  marginLeft: -(ORB_SIZE_SOFT / 2),
-                  opacity: Animated.multiply(skipDownProgress, 0.5),
-                  transform: skipDownCircleTransform,
-                },
-              ]}
-            />
-            <Animated.View
-              style={[
-                styles.swipeOrbFaint,
-                styles.swipeOrbSkipBottom,
-                {
-                  bottom: -(ORB_SIZE_FAINT / 2),
-                  marginLeft: -(ORB_SIZE_FAINT / 2),
-                  opacity: Animated.multiply(skipDownProgress, 0.25),
+                  opacity: Animated.multiply(skipDownProgress, 0.92),
                   transform: skipDownCircleTransform,
                 },
               ]}
@@ -709,57 +651,40 @@ const styles = StyleSheet.create({
     ...StyleSheet.absoluteFillObject,
     overflow: 'visible',
   },
-  swipeOrbBase: {
+  gradOrbBase: {
     position: 'absolute',
     width: ORB_SIZE,
     height: ORB_SIZE,
     borderRadius: ORB_SIZE / 2,
     opacity: 0,
-    shadowOpacity: 0.4,
-    shadowRadius: 40,
+    overflow: 'hidden',
+    shadowOpacity: 0.32,
+    shadowRadius: 28,
     shadowOffset: { width: 0, height: 0 },
-    elevation: 14,
+    elevation: 12,
   },
-  swipeOrbSoft: {
-    position: 'absolute',
-    width: ORB_SIZE_SOFT,
-    height: ORB_SIZE_SOFT,
-    borderRadius: ORB_SIZE_SOFT / 2,
-    opacity: 0,
-  },
-  swipeOrbFaint: {
-    position: 'absolute',
-    width: ORB_SIZE_FAINT,
-    height: ORB_SIZE_FAINT,
-    borderRadius: ORB_SIZE_FAINT / 2,
-    opacity: 0,
-  },
-  swipeOrbLike: {
+  gradOrbLike: {
     right: -ORB_SIZE / 2,
     top: '50%',
     marginTop: -(ORB_SIZE / 2),
-    backgroundColor: 'rgba(244, 63, 94, 0.45)',
     shadowColor: '#f43f5e',
   },
-  swipeOrbDislike: {
+  gradOrbDislike: {
     left: -ORB_SIZE / 2,
     top: '50%',
     marginTop: -(ORB_SIZE / 2),
-    backgroundColor: 'rgba(100, 116, 139, 0.45)',
     shadowColor: '#64748b',
   },
-  swipeOrbSkipTop: {
+  gradOrbSkipTop: {
     top: -ORB_SIZE / 2,
     left: '50%',
     marginLeft: -(ORB_SIZE / 2),
-    backgroundColor: 'rgba(37, 99, 235, 0.38)',
     shadowColor: '#2563eb',
   },
-  swipeOrbSkipBottom: {
+  gradOrbSkipBottom: {
     bottom: -ORB_SIZE / 2,
     left: '50%',
     marginLeft: -(ORB_SIZE / 2),
-    backgroundColor: 'rgba(37, 99, 235, 0.38)',
     shadowColor: '#2563eb',
   },
   card: {
