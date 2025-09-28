@@ -117,6 +117,7 @@ export const WritingScreen = ({ registerNewNoteHandler }: WritingScreenProps) =>
           value={content}
           onChangeText={handleChangeText}
           textAlignVertical="top"
+          {...panResponder.panHandlers}
         />
         <View style={[styles.counterBadge, isBackgroundDark && styles.counterBadgeDark]}>
           <Text style={[styles.counterText, isBackgroundDark && styles.counterTextDark]}>📍 {locationLabel}</Text>
