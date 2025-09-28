@@ -37,8 +37,8 @@ export const WRITING_BACKGROUND_COLORS_DARK = [
 export const THEME_PREFERENCES = ['system', 'light', 'dark'] as const;
 export const DATE_FORMAT_VALUES = ['MDY', 'DMY', 'YMD'] as const;
 export const DATE_FORMAT_LABELS = {
-  MDY: 'MM/DD/YYYY',
-  DMY: 'DD/MM/YYYY',
+  MDY: 'MM/DD',
+  DMY: 'DD/MM',
   YMD: 'YYYY/MM/DD',
 } as const;
 
