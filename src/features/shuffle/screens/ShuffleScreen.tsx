@@ -169,16 +169,6 @@ export const ShuffleScreen = () => {
     inputRange: [0, 1],
     outputRange: [0, 0.45],
   });
-  const screenLikeTintOpacity = likeProgress.interpolate({
-    inputRange: [0, 1],
-    outputRange: [0, 0.65],
-  });
-  const screenDislikeTintOpacity = dislikeProgress.interpolate({
-    inputRange: [0, 1],
-    outputRange: [0, 0.65],
-  });
-  const screenSkipTintOpacity = Animated.multiply(skipProgressCombined, 0.6);
-
   const likeCircleTransform = [{ translateX: likeProgress.interpolate({ inputRange: [0, 1], outputRange: [80, 0] }) }, { scale: likeProgress.interpolate({ inputRange: [0, 1], outputRange: [0.7, 1.4] }) }];
   const dislikeCircleTransform = [{ translateX: dislikeProgress.interpolate({ inputRange: [0, 1], outputRange: [-80, 0] }) }, { scale: dislikeProgress.interpolate({ inputRange: [0, 1], outputRange: [0.7, 1.4] }) }];
   const skipUpCircleTransform = [{ translateY: skipUpProgress.interpolate({ inputRange: [0, 1], outputRange: [-80, 0] }) }, { scale: skipUpProgress.interpolate({ inputRange: [0, 1], outputRange: [0.7, 1.3] }) }];
@@ -425,12 +415,6 @@ export const ShuffleScreen = () => {
 
   return (
     <View style={[styles.container, { backgroundColor: colors.background }]}>
-      <Animated.View pointerEvents="none" style={styles.screenTintLayer}>
-        <Animated.View style={[styles.screenTint, styles.screenTintLike, { opacity: screenLikeTintOpacity }]} />
-        <Animated.View style={[styles.screenTint, styles.screenTintDislike, { opacity: screenDislikeTintOpacity }]} />
-        <Animated.View style={[styles.screenTint, styles.screenTintSkip, { opacity: screenSkipTintOpacity }]} />
-      </Animated.View>
-
       <View style={styles.headerRow}>
         <TouchableOpacity
           style={[
@@ -591,21 +575,6 @@ const styles = StyleSheet.create({
     paddingBottom: 24,
     gap: 16,
   },
-  screenTintLayer: {
-    ...StyleSheet.absoluteFillObject,
-    pointerEvents: 'none',
-  },
-  screenTint: {
-    ...StyleSheet.absoluteFillObject,
-  },
-  screenTintLike: {
-    backgroundColor: 'rgba(244, 63, 94, 0.35)',
-  },
-  screenTintDislike: {
-    backgroundColor: 'rgba(100, 116, 139, 0.35)',
-  },
-  screenTintSkip: {
-    backgroundColor: 'rgba(37, 99, 235, 0.35)',
   },
   headerRow: {
     flexDirection: 'row',
