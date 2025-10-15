@@ -114,6 +114,24 @@ const translations: Record<LanguageOption, TranslationTree> = {
       dataManagement: {
         title: '데이터 관리',
         description: '노트 데이터를 내보내거나 동기화하세요.',
+        sync: {
+          title: 'iCloud 백업',
+          subtitle: '노트를 iCloud에 백업하기',
+          description: '모든 노트를 iCloud에 백업하시겠습니까?',
+          upload: '백업',
+          success: '{{filename}} 파일이 iCloud에 백업되었습니다.',
+          error: 'iCloud 백업 중 오류가 발생했습니다.',
+          noNotes: '백업할 노트가 없습니다.',
+        },
+        restore: {
+          title: 'iCloud 복원',
+          subtitle: 'iCloud에서 노트 복원하기',
+          description: 'iCloud에서 백업된 노트를 복원하시겠습니까?',
+          download: '복원',
+          success: '{{filename}}에서 {{count}}개의 노트를 복원했습니다.',
+          error: 'iCloud 복원 중 오류가 발생했습니다.',
+          noBackups: 'iCloud에 백업 파일이 없습니다.',
+        },
         export: {
           title: '노트 내보내기',
           subtitle: '모든 노트를 하나의 Markdown 파일로 내보내기',
@@ -238,6 +256,24 @@ const translations: Record<LanguageOption, TranslationTree> = {
       dataManagement: {
         title: 'Data Management',
         description: 'Export or sync your note data.',
+        sync: {
+          title: 'iCloud Backup',
+          subtitle: 'Backup notes to iCloud',
+          description: 'Would you like to backup all notes to iCloud?',
+          upload: 'Backup',
+          success: '{{filename}} has been backed up to iCloud.',
+          error: 'An error occurred during iCloud backup.',
+          noNotes: 'No notes to backup.',
+        },
+        restore: {
+          title: 'iCloud Restore',
+          subtitle: 'Restore notes from iCloud',
+          description: 'Would you like to restore notes from iCloud backup?',
+          download: 'Restore',
+          success: 'Restored {{count}} notes from {{filename}}.',
+          error: 'An error occurred during iCloud restore.',
+          noBackups: 'No backup files found in iCloud.',
+        },
         export: {
           title: 'Export Notes',
           subtitle: 'Export all notes as a single Markdown file',
