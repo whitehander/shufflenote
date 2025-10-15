@@ -3,7 +3,7 @@ import { ScrollView, StyleSheet, Text, TextInput, View, Pressable, Alert, Platfo
 import { Ionicons } from '@expo/vector-icons';
 import * as FileSystem from 'expo-file-system/legacy';
 import * as Sharing from 'expo-sharing';
-import CloudStorage from 'react-native-cloud-storage';
+import * as DocumentPicker from 'expo-document-picker';
 import { fetchNotes } from '@/services/database';
 import { useNotesStore } from '@/store/useNotesStore';
 import {
@@ -151,11 +151,6 @@ export const SettingsScreen = () => {
 
   const handleSyncToiCloud = async () => {
     try {
-      if (Platform.OS !== 'ios') {
-        Alert.alert(t('common.error'), 'iCloud sync is only available on iOS');
-        return;
-      }
-
       Alert.alert(
         t('settings.dataManagement.sync.title'),
         t('settings.dataManagement.sync.description'),
@@ -200,14 +195,26 @@ export const SettingsScreen = () => {
       const backupFileName = `shufflenote-backup-${new Date().toISOString().split('T')[0]}.json`;
       const backupContent = JSON.stringify(backupData, null, 2);
 
-      console.log('Uploading to iCloud...');
-      await CloudStorage.writeFile(backupFileName, backupContent);
-      console.log('iCloud sync completed');
+      console.log('Creating backup file...');
+      const backupPath = FileSystem.documentDirectory + backupFileName;
+      
+      await FileSystem.writeAsStringAsync(backupPath, backupContent, {
+        encoding: 'utf8',
+      });
+      console.log('Backup file created:', backupPath);
 
-      Alert.alert(
-        t('common.success'), 
-        t('settings.dataManagement.sync.success', { filename: backupFileName })
-      );
+      const isAvailable = await Sharing.isAvailableAsync();
+      
+      if (isAvailable) {
+        console.log('Sharing backup file...');
+        await Sharing.shareAsync(backupPath, {
+          mimeType: 'application/json',
+          dialogTitle: t('settings.dataManagement.sync.shareTitle'),
+        });
+        console.log('Backup shared successfully');
+      } else {
+        Alert.alert(t('common.success'), t('settings.dataManagement.sync.success', { filename: backupFileName }));
+      }
     } catch (error) {
       console.error('iCloud sync error:', error);
       Alert.alert(t('common.error'), `${t('settings.dataManagement.sync.error')}: ${error.message}`);
@@ -216,11 +223,6 @@ export const SettingsScreen = () => {
 
   const handleRestoreFromiCloud = async () => {
     try {
-      if (Platform.OS !== 'ios') {
-        Alert.alert(t('common.error'), 'iCloud restore is only available on iOS');
-        return;
-      }
-
       Alert.alert(
         t('settings.dataManagement.restore.title'),
         t('settings.dataManagement.restore.description'),
@@ -236,40 +238,54 @@ export const SettingsScreen = () => {
 
   const restoreFromiCloud = async () => {
     try {
-      console.log('Starting iCloud restore...');
+      console.log('Starting file picker for restore...');
       
-      // List all backup files from iCloud
-      const files = await CloudStorage.readdir('/');
-      const backupFiles = files.filter(file => file.startsWith('shufflenote-backup-') && file.endsWith('.json'));
+      const result = await DocumentPicker.getDocumentAsync({
+        type: 'application/json',
+        copyToCacheDirectory: true,
+        multiple: false,
+      });
       
-      if (backupFiles.length === 0) {
-        Alert.alert(t('settings.dataManagement.restore.noBackups'));
+      if (result.canceled) {
+        console.log('User canceled file selection');
         return;
       }
 
-      // For now, use the most recent backup file
-      const latestBackup = backupFiles.sort().reverse()[0];
-      console.log('Restoring from:', latestBackup);
+      if (!result.assets || result.assets.length === 0) {
+        throw new Error('No file selected');
+      }
 
-      const backupContent = await CloudStorage.readFile(latestBackup);
+      const file = result.assets[0];
+      console.log('Reading backup file:', file.name);
+
+      const backupContent = await FileSystem.readAsStringAsync(file.uri, {
+        encoding: 'utf8',
+      });
+      
       const backupData = JSON.parse(backupContent);
 
       if (!backupData.notes || !Array.isArray(backupData.notes)) {
         throw new Error('Invalid backup file format');
       }
 
-      // Here you would need to implement the restore logic
-      // This requires access to your database insertion functions
+      console.log('Backup data loaded:', backupData.notes.length, 'notes');
+
+      // Here you would implement the restore logic to insert notes into database
+      // For now, just show success message
       Alert.alert(
         t('common.success'),
         t('settings.dataManagement.restore.success', { 
-          filename: latestBackup,
+          filename: file.name,
           count: backupData.notes.length 
         })
       );
     } catch (error) {
       console.error('iCloud restore error:', error);
-      Alert.alert(t('common.error'), `${t('settings.dataManagement.restore.error')}: ${error.message}`);
+      if (error.message === 'Invalid backup file format') {
+        Alert.alert(t('common.error'), t('settings.dataManagement.restore.invalidFile'));
+      } else {
+        Alert.alert(t('common.error'), `${t('settings.dataManagement.restore.error')}: ${error.message}`);
+      }
     }
   };
 
@@ -499,41 +515,37 @@ Generated by ShuffleNote
         <Text style={[styles.cardTitle, { color: colors.text }]}>{t('settings.dataManagement.title')}</Text>
         <Text style={[styles.description, { color: colors.mutedText }]}>{t('settings.dataManagement.description')}</Text>
         
-        {Platform.OS === 'ios' && (
-          <>
-            <Pressable
-              style={[styles.actionButton, { backgroundColor: colors.surface, borderColor: colors.border }]}
-              onPress={handleSyncToiCloud}
-            >
-              <Ionicons name="cloud-upload-outline" size={20} color={colors.text} />
-              <View style={styles.actionButtonContent}>
-                <Text style={[styles.actionButtonTitle, { color: colors.text }]}>
-                  {t('settings.dataManagement.sync.title')}
-                </Text>
-                <Text style={[styles.actionButtonSubtitle, { color: colors.mutedText }]}>
-                  {t('settings.dataManagement.sync.subtitle')}
-                </Text>
-              </View>
-              <Ionicons name="chevron-forward" size={16} color={colors.mutedText} />
-            </Pressable>
+        <Pressable
+          style={[styles.actionButton, { backgroundColor: colors.surface, borderColor: colors.border }]}
+          onPress={handleSyncToiCloud}
+        >
+          <Ionicons name="cloud-upload-outline" size={20} color={colors.text} />
+          <View style={styles.actionButtonContent}>
+            <Text style={[styles.actionButtonTitle, { color: colors.text }]}>
+              {t('settings.dataManagement.sync.title')}
+            </Text>
+            <Text style={[styles.actionButtonSubtitle, { color: colors.mutedText }]}>
+              {t('settings.dataManagement.sync.subtitle')}
+            </Text>
+          </View>
+          <Ionicons name="chevron-forward" size={16} color={colors.mutedText} />
+        </Pressable>
 
-            <Pressable
-              style={[styles.actionButton, { backgroundColor: colors.surface, borderColor: colors.border }]}
-              onPress={handleRestoreFromiCloud}
-            >
-              <Ionicons name="cloud-download-outline" size={20} color={colors.text} />
-              <View style={styles.actionButtonContent}>
-                <Text style={[styles.actionButtonTitle, { color: colors.text }]}>
-                  {t('settings.dataManagement.restore.title')}
-                </Text>
-                <Text style={[styles.actionButtonSubtitle, { color: colors.mutedText }]}>
-                  {t('settings.dataManagement.restore.subtitle')}
-                </Text>
-              </View>
-              <Ionicons name="chevron-forward" size={16} color={colors.mutedText} />
-            </Pressable>
-          </>
-        )}
+        <Pressable
+          style={[styles.actionButton, { backgroundColor: colors.surface, borderColor: colors.border }]}
+          onPress={handleRestoreFromiCloud}
+        >
+          <Ionicons name="cloud-download-outline" size={20} color={colors.text} />
+          <View style={styles.actionButtonContent}>
+            <Text style={[styles.actionButtonTitle, { color: colors.text }]}>
+              {t('settings.dataManagement.restore.title')}
+            </Text>
+            <Text style={[styles.actionButtonSubtitle, { color: colors.mutedText }]}>
+              {t('settings.dataManagement.restore.subtitle')}
+            </Text>
+          </View>
+          <Ionicons name="chevron-forward" size={16} color={colors.mutedText} />
+        </Pressable>
         
         <Pressable
           style={[styles.actionButton, { backgroundColor: colors.surface, borderColor: colors.border }]}

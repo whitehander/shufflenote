@@ -15,8 +15,7 @@
     "ios": {
       "supportsTablet": true,
       "entitlements": {
-        "com.apple.developer.icloud-container-identifiers": ["iCloud.$(CFBundleIdentifier)"],
-        "com.apple.developer.ubiquity-kvstore-identifier": "$(TeamIdentifierPrefix)$(CFBundleIdentifier)"
+        "com.apple.developer.icloud-container-identifiers": ["iCloud.$(CFBundleIdentifier)"]
       }
     },
     "android": {
@@ -31,8 +30,7 @@
       "favicon": "./assets/favicon.png"
     },
     "plugins": [
-      "expo-sqlite",
-      "react-native-cloud-storage"
+      "expo-sqlite"
     ],
     "extra": {
       "eas": {
