@@ -1,5 +1,9 @@
 import { useEffect, useMemo, useState } from 'react';
-import { ScrollView, StyleSheet, Text, TextInput, View, Pressable } from 'react-native';
+import { ScrollView, StyleSheet, Text, TextInput, View, Pressable, Alert } from 'react-native';
+import { Ionicons } from '@expo/vector-icons';
+import * as FileSystem from 'expo-file-system/legacy';
+import * as Sharing from 'expo-sharing';
+import { fetchNotes } from '@/services/database';
 import { useNotesStore } from '@/store/useNotesStore';
 import {
   WRITING_BACKGROUND_COLORS_LIGHT,
@@ -129,8 +133,144 @@ export const SettingsScreen = () => {
     updatePreferences({ language: value });
   };
 
+  const handleExportNotes = async () => {
+    try {
+      Alert.alert(
+        t('settings.dataManagement.export.title'),
+        t('settings.dataManagement.export.description'),
+        [
+          { text: t('common.cancel'), style: 'cancel' },
+          { text: t('common.export'), onPress: () => exportNotesToMarkdown() }
+        ]
+      );
+    } catch (error) {
+      Alert.alert(t('common.error'), t('settings.dataManagement.export.error'));
+    }
+  };
+
+  const exportNotesToMarkdown = async () => {
+    try {
+      console.log('Starting export...');
+      const notes = fetchNotes();
+      console.log('Notes fetched:', notes.length);
+      
+      if (notes.length === 0) {
+        Alert.alert(t('settings.dataManagement.export.noNotes'));
+        return;
+      }
+
+      // Dynamic import JSZip
+      const JSZip = require('jszip');
+      const zip = new JSZip();
+
+      // Create individual markdown files in memory
+      notes.forEach((note, index) => {
+        const dateStr = new Date(note.createdAt).toISOString();
+        const location = note.latitude && note.longitude ? `${note.latitude},${note.longitude}` : '';
+        const noteTitle = note.content.split('\n')[0].slice(0, 50).replace(/[^a-zA-Z0-9\s\-]/g, '').trim() || `note-${index + 1}`;
+        const safeFilename = `${String(index + 1).padStart(3, '0')}-${noteTitle}.md`;
+        
+        const markdownContent = `---
+id: ${note.id}
+created: ${dateStr}
+likeScore: ${note.likeScore}
+${location ? `location: ${location}` : ''}
+characters: ${note.characterCount}
+words: ${note.wordCount}
+---
+
+${note.content}
+`;
+
+        zip.file(safeFilename, markdownContent);
+        console.log('Added file to ZIP:', safeFilename);
+      });
+
+      // Create README file
+      const readmeContent = `# ShuffleNote Export
+
+Exported on: ${new Date().toISOString()}
+Total notes: ${notes.length}
+
+## Files
+
+${notes.map((note, index) => {
+  const noteTitle = note.content.split('\n')[0].slice(0, 50).replace(/[^a-zA-Z0-9\s\-]/g, '').trim() || `note-${index + 1}`;
+  const safeFilename = `${String(index + 1).padStart(3, '0')}-${noteTitle}.md`;
+  const dateStr = new Date(note.createdAt).toLocaleDateString();
+  return `- **${safeFilename}** - ${dateStr} (${note.likeScore} likes)`;
+}).join('\n')}
+
+## Usage
+
+Each markdown file contains:
+- YAML frontmatter with metadata
+- Note content in markdown format
+- Unique ID for data management
+- Creation timestamp and like score
+- Location data (if available)
+`;
+
+      zip.file('README.md', readmeContent);
+
+      console.log('Generating ZIP file...');
+      const zipContent = await zip.generateAsync({ 
+        type: 'base64',
+        compression: 'DEFLATE',
+        compressionOptions: { level: 6 }
+      });
+      
+      const zipFilename = `shufflenote-export-${new Date().toISOString().split('T')[0]}.zip`;
+      const zipPath = FileSystem.documentDirectory + zipFilename;
+      
+      console.log('Writing ZIP file to:', zipPath);
+      await FileSystem.writeAsStringAsync(zipPath, zipContent, {
+        encoding: 'base64',
+      });
+      console.log('ZIP file created successfully');
+
+      const isAvailable = await Sharing.isAvailableAsync();
+      console.log('Sharing available:', isAvailable);
+      
+      if (isAvailable) {
+        console.log('Starting share...');
+        await Sharing.shareAsync(zipPath, {
+          mimeType: 'application/zip',
+          dialogTitle: t('settings.dataManagement.export.shareTitle'),
+        });
+        console.log('Share completed');
+      } else {
+        Alert.alert(t('common.success'), t('settings.dataManagement.export.success', { filename: zipFilename }));
+      }
+    } catch (error) {
+      console.error('Export error:', error);
+      Alert.alert(t('common.error'), `${t('settings.dataManagement.export.error')}: ${error.message}`);
+    }
+  };
+
   return (
     <ScrollView contentContainerStyle={[styles.container, { backgroundColor: colors.background }]}>
+      <View style={[styles.card, { backgroundColor: colors.card, shadowColor: colors.iconShadow }]}>
+        <Text style={[styles.cardTitle, { color: colors.text }]}>{t('settings.dataManagement.title')}</Text>
+        <Text style={[styles.description, { color: colors.mutedText }]}>{t('settings.dataManagement.description')}</Text>
+        
+        <Pressable
+          style={[styles.actionButton, { backgroundColor: colors.surface, borderColor: colors.border }]}
+          onPress={handleExportNotes}
+        >
+          <Ionicons name="download-outline" size={20} color={colors.text} />
+          <View style={styles.actionButtonContent}>
+            <Text style={[styles.actionButtonTitle, { color: colors.text }]}>
+              {t('settings.dataManagement.export.title')}
+            </Text>
+            <Text style={[styles.actionButtonSubtitle, { color: colors.mutedText }]}>
+              {t('settings.dataManagement.export.subtitle')}
+            </Text>
+          </View>
+          <Ionicons name="chevron-forward" size={16} color={colors.mutedText} />
+        </Pressable>
+      </View>
+
       <View style={[styles.card, { backgroundColor: colors.card, shadowColor: colors.iconShadow }]}>
         <Text style={[styles.cardTitle, { color: colors.text }]}>{t('settings.language.title')}</Text>
         <Text style={[styles.description, { color: colors.mutedText }]}>{t('settings.language.description')}</Text>
@@ -350,6 +490,25 @@ const styles = StyleSheet.create({
   },
   colorSwatchCheck: {
     fontWeight: '700',
+  },
+  actionButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    padding: 16,
+    borderRadius: 12,
+    borderWidth: 1,
+    gap: 12,
+  },
+  actionButtonContent: {
+    flex: 1,
+  },
+  actionButtonTitle: {
+    fontSize: 16,
+    fontWeight: '600',
+  },
+  actionButtonSubtitle: {
+    fontSize: 13,
+    marginTop: 2,
   },
 });
 

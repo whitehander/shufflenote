@@ -111,9 +111,26 @@ const translations: Record<LanguageOption, TranslationTree> = {
         title: '언어',
         description: '앱에서 사용할 언어를 선택하세요.',
       },
+      dataManagement: {
+        title: '데이터 관리',
+        description: '노트 데이터를 내보내거나 동기화하세요.',
+        export: {
+          title: '노트 내보내기',
+          subtitle: 'ZIP 파일로 개별 Markdown 파일 다운로드',
+          description: '모든 노트를 Markdown 파일로 내보내시겠습니까?',
+          shareTitle: 'ShuffleNote 내보내기',
+          success: '{{filename}} 파일이 생성되었습니다.',
+          error: '내보내기 중 오류가 발생했습니다.',
+          noNotes: '내보낼 노트가 없습니다.',
+        },
+      },
     },
     common: {
       likes: '좋아요 {{count}}',
+      cancel: '취소',
+      export: '내보내기',
+      success: '성공',
+      error: '오류',
     },
   },
   en: {
@@ -218,9 +235,26 @@ const translations: Record<LanguageOption, TranslationTree> = {
         title: 'Language',
         description: 'Select the language used in the app.',
       },
+      dataManagement: {
+        title: 'Data Management',
+        description: 'Export or sync your note data.',
+        export: {
+          title: 'Export Notes',
+          subtitle: 'Download individual Markdown files as ZIP',
+          description: 'Would you like to export all notes as a Markdown file?',
+          shareTitle: 'ShuffleNote Export',
+          success: '{{filename}} file has been created.',
+          error: 'An error occurred during export.',
+          noNotes: 'No notes to export.',
+        },
+      },
     },
     common: {
       likes: '{{count}} likes',
+      cancel: 'Cancel',
+      export: 'Export',
+      success: 'Success',
+      error: 'Error',
     },
   },
 };
