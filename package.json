@@ -23,7 +23,6 @@
     "expo-sqlite": "~16.0.8",
     "expo-status-bar": "~3.0.8",
     "expo-task-manager": "~14.0.7",
-    "jszip": "^3.10.1",
     "nanoid": "^5.1.6",
     "react": "19.1.0",
     "react-native": "0.81.4",

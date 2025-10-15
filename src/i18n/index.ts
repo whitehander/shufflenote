@@ -116,7 +116,7 @@ const translations: Record<LanguageOption, TranslationTree> = {
         description: '노트 데이터를 내보내거나 동기화하세요.',
         export: {
           title: '노트 내보내기',
-          subtitle: 'ZIP 파일로 개별 Markdown 파일 다운로드',
+          subtitle: '모든 노트를 하나의 Markdown 파일로 내보내기',
           description: '모든 노트를 Markdown 파일로 내보내시겠습니까?',
           shareTitle: 'ShuffleNote 내보내기',
           success: '{{filename}} 파일이 생성되었습니다.',
@@ -240,7 +240,7 @@ const translations: Record<LanguageOption, TranslationTree> = {
         description: 'Export or sync your note data.',
         export: {
           title: 'Export Notes',
-          subtitle: 'Download individual Markdown files as ZIP',
+          subtitle: 'Export all notes as a single Markdown file',
           description: 'Would you like to export all notes as a Markdown file?',
           shareTitle: 'ShuffleNote Export',
           success: '{{filename}} file has been created.',
