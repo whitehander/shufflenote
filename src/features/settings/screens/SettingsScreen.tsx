@@ -4,6 +4,7 @@ import { Ionicons } from '@expo/vector-icons';
 import * as FileSystem from 'expo-file-system/legacy';
 import * as Sharing from 'expo-sharing';
 import * as DocumentPicker from 'expo-document-picker';
+import CloudKitService from '@/services/cloudKit';
 import { fetchNotes } from '@/services/database';
 import { useNotesStore } from '@/store/useNotesStore';
 import {
@@ -151,6 +152,18 @@ export const SettingsScreen = () => {
 
   const handleSyncToiCloud = async () => {
     try {
+      // Check if CloudKit is available first
+      const isAvailable = await CloudKitService.isCloudKitAvailable();
+      if (!isAvailable) {
+        Alert.alert(
+          t('common.error'), 
+          Platform.OS === 'ios' 
+            ? 'iCloud is not available. Please check your iCloud account settings.'
+            : 'iCloud sync is only available on iOS'
+        );
+        return;
+      }
+
       Alert.alert(
         t('settings.dataManagement.sync.title'),
         t('settings.dataManagement.sync.description'),
@@ -166,7 +179,7 @@ export const SettingsScreen = () => {
 
   const syncToiCloud = async () => {
     try {
-      console.log('Starting iCloud sync...');
+      console.log('Starting CloudKit sync...');
       const notes = fetchNotes();
       console.log('Notes to sync:', notes.length);
       
@@ -175,54 +188,34 @@ export const SettingsScreen = () => {
         return;
       }
 
-      // Create backup data structure
-      const backupData = {
-        version: '1.0.0',
-        exportDate: new Date().toISOString(),
-        totalNotes: notes.length,
-        notes: notes.map(note => ({
-          id: note.id,
-          content: note.content,
-          createdAt: note.createdAt,
-          likeScore: note.likeScore,
-          latitude: note.latitude,
-          longitude: note.longitude,
-          characterCount: note.characterCount,
-          wordCount: note.wordCount
-        }))
-      };
+      console.log('Syncing to CloudKit...');
+      const result = await CloudKitService.syncNotesToCloud(notes);
+      console.log('CloudKit sync completed:', result);
 
-      const backupFileName = `shufflenote-backup-${new Date().toISOString().split('T')[0]}.json`;
-      const backupContent = JSON.stringify(backupData, null, 2);
-
-      console.log('Creating backup file...');
-      const backupPath = FileSystem.documentDirectory + backupFileName;
-      
-      await FileSystem.writeAsStringAsync(backupPath, backupContent, {
-        encoding: 'utf8',
-      });
-      console.log('Backup file created:', backupPath);
-
-      const isAvailable = await Sharing.isAvailableAsync();
-      
-      if (isAvailable) {
-        console.log('Sharing backup file...');
-        await Sharing.shareAsync(backupPath, {
-          mimeType: 'application/json',
-          dialogTitle: t('settings.dataManagement.sync.shareTitle'),
-        });
-        console.log('Backup shared successfully');
-      } else {
-        Alert.alert(t('common.success'), t('settings.dataManagement.sync.success', { filename: backupFileName }));
-      }
+      Alert.alert(
+        t('common.success'), 
+        `${result.savedCount} notes synced to iCloud successfully.`
+      );
     } catch (error) {
-      console.error('iCloud sync error:', error);
+      console.error('CloudKit sync error:', error);
       Alert.alert(t('common.error'), `${t('settings.dataManagement.sync.error')}: ${error.message}`);
     }
   };
 
   const handleRestoreFromiCloud = async () => {
     try {
+      // Check if CloudKit is available first
+      const isAvailable = await CloudKitService.isCloudKitAvailable();
+      if (!isAvailable) {
+        Alert.alert(
+          t('common.error'), 
+          Platform.OS === 'ios' 
+            ? 'iCloud is not available. Please check your iCloud account settings.'
+            : 'iCloud sync is only available on iOS'
+        );
+        return;
+      }
+
       Alert.alert(
         t('settings.dataManagement.restore.title'),
         t('settings.dataManagement.restore.description'),
@@ -238,54 +231,28 @@ export const SettingsScreen = () => {
 
   const restoreFromiCloud = async () => {
     try {
-      console.log('Starting file picker for restore...');
+      console.log('Starting CloudKit restore...');
       
-      const result = await DocumentPicker.getDocumentAsync({
-        type: 'application/json',
-        copyToCacheDirectory: true,
-        multiple: false,
-      });
-      
-      if (result.canceled) {
-        console.log('User canceled file selection');
+      const cloudNotes = await CloudKitService.fetchNotesFromCloud();
+      console.log('Fetched from CloudKit:', cloudNotes.length, 'notes');
+
+      if (cloudNotes.length === 0) {
+        Alert.alert(t('settings.dataManagement.restore.noBackups'));
         return;
       }
 
-      if (!result.assets || result.assets.length === 0) {
-        throw new Error('No file selected');
-      }
-
-      const file = result.assets[0];
-      console.log('Reading backup file:', file.name);
-
-      const backupContent = await FileSystem.readAsStringAsync(file.uri, {
-        encoding: 'utf8',
-      });
-      
-      const backupData = JSON.parse(backupContent);
-
-      if (!backupData.notes || !Array.isArray(backupData.notes)) {
-        throw new Error('Invalid backup file format');
-      }
-
-      console.log('Backup data loaded:', backupData.notes.length, 'notes');
-
-      // Here you would implement the restore logic to insert notes into database
+      // Here you would implement the restore logic to insert notes into local database
       // For now, just show success message
       Alert.alert(
         t('common.success'),
         t('settings.dataManagement.restore.success', { 
-          filename: file.name,
-          count: backupData.notes.length 
+          filename: 'CloudKit',
+          count: cloudNotes.length 
         })
       );
     } catch (error) {
-      console.error('iCloud restore error:', error);
-      if (error.message === 'Invalid backup file format') {
-        Alert.alert(t('common.error'), t('settings.dataManagement.restore.invalidFile'));
-      } else {
-        Alert.alert(t('common.error'), `${t('settings.dataManagement.restore.error')}: ${error.message}`);
-      }
+      console.error('CloudKit restore error:', error);
+      Alert.alert(t('common.error'), `${t('settings.dataManagement.restore.error')}: ${error.message}`);
     }
   };
 

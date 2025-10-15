@@ -15,8 +15,12 @@
     "ios": {
       "supportsTablet": true,
       "entitlements": {
-        "com.apple.developer.icloud-container-identifiers": ["iCloud.$(CFBundleIdentifier)"]
-      }
+        "com.apple.developer.icloud-container-identifiers": [
+          "iCloud.$(CFBundleIdentifier)",
+          "iCloud.$(CFBundleIdentifier)"
+        ]
+      },
+      "bundleIdentifier": "com.whitehander.shufflenotemobile"
     },
     "android": {
       "adaptiveIcon": {
@@ -24,7 +28,8 @@
         "backgroundColor": "#ffffff"
       },
       "edgeToEdgeEnabled": true,
-      "predictiveBackGestureEnabled": false
+      "predictiveBackGestureEnabled": false,
+      "package": "com.whitehander.shufflenotemobile"
     },
     "web": {
       "favicon": "./assets/favicon.png"
