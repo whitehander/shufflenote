@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Animated, AppState, Keyboard, PanResponder, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
+import { LinearGradient } from 'expo-linear-gradient';
 import { WritingScreen } from '@/features/writing/screens/WritingScreen';
 import { ShuffleScreen } from '@/features/shuffle/screens/ShuffleScreen';
 import { RankingScreen } from '@/features/ranking/screens/RankingScreen';
@@ -23,7 +24,7 @@ type RouteKey = MainRouteKey | 'settings';
 
 type NewNoteHandler = (() => void) | null;
 
-const SIDEBAR_WIDTH = 260;
+const SIDEBAR_WIDTH = 180;
 const TOP_BAR_HEIGHT = 60;
 
 export const AppNavigator = () => {
@@ -185,38 +186,53 @@ export const AppNavigator = () => {
         <View style={styles.sidebarHeader}>
           <Text style={[styles.sidebarAppName, { color: colors.sidebarTextActive }]}>ShuffleNote</Text>
         </View>
-        {MAIN_ROUTES.map((route) => {
+        {MAIN_ROUTES.map((route, index) => {
           const focused = route.key === activeRoute;
           return (
-            <TouchableOpacity
-              key={route.key}
-              style={[
-                styles.sidebarItem,
-                { backgroundColor: colors.sidebarItemBackground },
-                focused && { backgroundColor: colors.sidebarItemActiveBackground },
-              ]}
-              onPress={() => handleRouteChange(route.key)}
-              activeOpacity={0.8}
-            >
-              <Ionicons
-                name={route.icon}
-                size={18}
-                color={focused ? colors.sidebarTextActive : colors.sidebarText}
-              />
-              <Animated.Text
-                style={[styles.sidebarLabel, { color: focused ? colors.sidebarTextActive : colors.sidebarText }]}
+            <View key={route.key}>
+              <TouchableOpacity
+                style={[
+                  styles.sidebarItem,
+                  { backgroundColor: colors.sidebarBackground },
+                  focused && { backgroundColor: colors.sidebarItemActiveBackground },
+                ]}
+                onPress={() => handleRouteChange(route.key)}
+                activeOpacity={0.8}
               >
-                {t(`nav.tabs.${route.key}`)}
-              </Animated.Text>
-            </TouchableOpacity>
+                <Ionicons
+                  name={route.icon}
+                  size={18}
+                  color={focused ? colors.sidebarTextActive : colors.sidebarText}
+                />
+                <Animated.Text
+                  style={[styles.sidebarLabel, { color: focused ? colors.sidebarTextActive : colors.sidebarText }]}
+                >
+                  {t(`nav.tabs.${route.key}`)}
+                </Animated.Text>
+              </TouchableOpacity>
+              {index < MAIN_ROUTES.length - 1 && (
+                <LinearGradient
+                  colors={[colors.sidebarBackground, colors.sidebarText + '40']}
+                  start={{ x: 0, y: 0 }}
+                  end={{ x: 1, y: 0 }}
+                  style={styles.sidebarSeparator}
+                />
+              )}
+            </View>
           );
         })}
 
         <View style={styles.sidebarFooterSpacer} />
+        <LinearGradient
+          colors={[colors.sidebarBackground, colors.sidebarText + '40']}
+          start={{ x: 0, y: 0 }}
+          end={{ x: 1, y: 0 }}
+          style={styles.sidebarSeparator}
+        />
         <TouchableOpacity
           style={[
             styles.sidebarItem,
-            { backgroundColor: colors.sidebarItemBackground },
+            { backgroundColor: colors.sidebarBackground },
             activeRoute === 'settings' && { backgroundColor: colors.sidebarItemActiveBackground },
           ]}
           onPress={() => handleRouteChange('settings')}
@@ -235,7 +251,7 @@ export const AppNavigator = () => {
 
       {sidebarOpen && (
         <TouchableOpacity
-          style={[styles.backdrop, { backgroundColor: colors.overlay }]}
+          style={[styles.backdrop, { backgroundColor: 'transparent' }]}
           activeOpacity={1}
           onPress={closeSidebar}
         />
@@ -268,11 +284,7 @@ export const AppNavigator = () => {
           >
             <Ionicons name="menu" size={24} color={colors.text} />
           </TouchableOpacity>
-          <View style={styles.topBarTitleWrapper}>
-            <Text style={[styles.topBarTitle, { color: colors.text }]} numberOfLines={1}>
-              {activeTitle}
-            </Text>
-          </View>
+          <View style={styles.topBarTitleWrapper} />
           {showNewNote ? (
             <TouchableOpacity
               onPress={triggerNewNote}
@@ -320,12 +332,13 @@ const styles = StyleSheet.create({
     left: 0,
     width: SIDEBAR_WIDTH,
     bottom: 0,
-    paddingHorizontal: 20,
+    paddingHorizontal: 0,
     paddingBottom: 24,
     zIndex: 30,
   },
   sidebarHeader: {
     marginBottom: 24,
+    paddingHorizontal: 16,
   },
   sidebarAppName: {
     fontSize: 20,
@@ -337,13 +350,17 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     paddingVertical: 14,
     paddingHorizontal: 16,
-    borderRadius: 12,
+    borderRadius: 0,
     gap: 12,
-    marginBottom: 12,
+    marginBottom: 0,
   },
   sidebarLabel: {
     fontSize: 15,
     fontWeight: '600',
+  },
+  sidebarSeparator: {
+    height: 1,
+    width: '100%',
   },
   sidebarFooterSpacer: {
     flex: 1,
