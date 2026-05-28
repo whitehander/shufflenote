@@ -27,9 +27,9 @@ export const RankingScreen = () => {
         <View style={[styles.card, { backgroundColor: colors.card, shadowColor: colors.iconShadow }]}>
           <View style={styles.header}>
             <Text style={[styles.rank, { color: colors.text }]}>#{index + 1}</Text>
-          <Text style={[styles.likes, { color: colors.sidebarItemActiveBackground }]}>
-            {formatLikeScore(item.likeScore)}
-          </Text>
+            <Text style={[styles.likes, { color: colors.sidebarItemActiveBackground }]}>
+              {formatLikeScore(item.likeScore)}
+            </Text>
           </View>
           <Text style={[styles.content, { color: colors.text }]} numberOfLines={4}>
             {item.content}
@@ -82,5 +82,9 @@ const styles = StyleSheet.create({
   empty: {
     marginTop: 120,
     alignItems: 'center',
+  },
+  emptyText: {
+    fontSize: 14,
+    fontWeight: '500',
   },
 });

@@ -17,6 +17,7 @@ import {
   DEFAULT_THEME_PREFERENCE,
   DEFAULT_DATE_FORMAT,
   DEFAULT_LANGUAGE,
+  DEFAULT_APP_STORE_SCREENSHOT_ROUTE,
 } from '@/constants';
 import type { Note, UserPreferences } from '@/types/note';
 
@@ -44,6 +45,7 @@ export const useNotesStore = create<NotesState>((set, get) => ({
     themePreference: DEFAULT_THEME_PREFERENCE,
     dateFormat: DEFAULT_DATE_FORMAT,
     language: DEFAULT_LANGUAGE,
+    appStoreScreenshotRoute: DEFAULT_APP_STORE_SCREENSHOT_ROUTE,
   },
   hydrate: () => {
     set({ loading: true });

@@ -8,6 +8,7 @@ export const DEFAULT_WRITING_BACKGROUND_COLOR_DARK = '#0f172a';
 export const DEFAULT_THEME_PREFERENCE = 'system';
 export const DEFAULT_DATE_FORMAT = 'YMD';
 export const DEFAULT_LANGUAGE = 'ko';
+export const DEFAULT_APP_STORE_SCREENSHOT_ROUTE = null;
 
 export const WRITING_BACKGROUND_COLORS_LIGHT = [
   '#ffffff',

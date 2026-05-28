@@ -1,0 +1,7 @@
+app_identifier("com.whitehander.shufflenotemobile")
+platform("ios")
+
+force(true)
+automatic_release(false)
+run_precheck_before_submit(true)
+precheck_default_rule_level(:warn)

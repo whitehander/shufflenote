@@ -10,7 +10,7 @@ interface AutoSaveOptions {
 
 export const useAutoSave = ({ interval = DEFAULT_AUTO_SAVE_INTERVAL, enabled = true, onSave }: AutoSaveOptions) => {
   const [remaining, setRemaining] = useState(interval);
-  const timerRef = useRef<ReturnType<typeof setInterval>>();
+  const timerRef = useRef<ReturnType<typeof setInterval> | undefined>(undefined);
   const appState = useRef(AppState.currentState);
 
   const clearTimer = () => {

@@ -65,7 +65,7 @@ export const reverseGeocodeShort = async (coords: Coordinates) => {
     }
 
     const major = first.city || first.region || first.district || first.subregion || first.country || '';
-    const minor = first.subLocality || first.subregion || first.district || first.street || '';
+    const minor = first.subregion || first.district || first.street || '';
     const parts = [major, minor].filter(Boolean).map((part) => part.trim());
     const formatted = parts.join(' ') || major;
     return formatted && formatted.trim().length > 0 ? formatted : UNKNOWN_LOCATION_TOKEN;

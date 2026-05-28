@@ -20,8 +20,10 @@ export interface UserPreferences {
   themePreference: ThemePreference;
   dateFormat: DateFormatOption;
   language: LanguageOption;
+  appStoreScreenshotRoute?: AppStoreScreenshotRoute | null;
 }
 
 export type ThemePreference = 'system' | 'light' | 'dark';
 export type DateFormatOption = 'MDY' | 'DMY' | 'YMD';
 export type LanguageOption = 'ko' | 'en';
+export type AppStoreScreenshotRoute = 'writing' | 'shuffle' | 'ranking' | 'all' | 'settings';

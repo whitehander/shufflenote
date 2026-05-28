@@ -1,0 +1,412 @@
+require "fileutils"
+require "json"
+require "net/http"
+require "uri"
+
+ENV["FASTLANE_SKIP_UPDATE_CHECK"] = "1"
+opt_out_usage
+
+default_platform(:ios)
+
+PROJECT_ROOT = File.expand_path("..", __dir__)
+STORE_CONFIG_PATH = File.join(PROJECT_ROOT, "store.config.json")
+APP_CONFIG_PATH = File.join(PROJECT_ROOT, "app.json")
+FASTLANE_SCREENSHOTS_PATH = File.expand_path("screenshots", __dir__)
+APP_IDENTIFIER = "com.whitehander.shufflenotemobile"
+APP_LOCALE = ENV.fetch("SN_FASTLANE_LOCALE", "ko")
+APP_PRICE_BASE_TERRITORY = ENV.fetch("SN_PRICE_BASE_TERRITORY", "USA")
+APP_STORE_CONNECT_API_BASE = "https://api.appstoreconnect.apple.com"
+
+def present?(value)
+  !value.nil? && value.to_s.strip.length.positive?
+end
+
+def first_env(*names)
+  names.map { |name| ENV[name] }.find { |value| present?(value) }
+end
+
+def project_path(path)
+  return File.expand_path(path.to_s) if path.to_s.start_with?("~")
+  return path if path.to_s.start_with?("/")
+
+  File.join(PROJECT_ROOT, path.to_s)
+end
+
+def store_config
+  JSON.parse(File.read(STORE_CONFIG_PATH))
+end
+
+def app_config
+  JSON.parse(File.read(APP_CONFIG_PATH))
+end
+
+def configured_store_info
+  config, infos = configured_store_infos
+  info = infos[APP_LOCALE]
+  UI.user_error!("Missing apple.info.#{APP_LOCALE} in store.config.json") unless info
+
+  [config, info]
+end
+
+def configured_store_infos
+  config = store_config
+  infos = config.dig("apple", "info")
+  UI.user_error!("Missing apple.info in store.config.json") unless infos.is_a?(Hash) && infos.any?
+
+  [config, infos]
+end
+
+def localized_values(field)
+  _config, infos = configured_store_infos
+
+  infos.each_with_object({}) do |(locale, info), values|
+    value = info[field]
+    values[locale] = value if present?(value)
+  end
+end
+
+def localized_keywords
+  _config, infos = configured_store_infos
+
+  infos.each_with_object({}) do |(locale, info), values|
+    keywords = info["keywords"]
+    next unless keywords
+
+    values[locale] = Array(keywords).join(",")
+  end
+end
+
+def app_version(config)
+  config.dig("apple", "version") || app_config.dig("expo", "version")
+end
+
+def auth_options
+  api_key_path = first_env("APP_STORE_CONNECT_API_KEY_PATH", "FASTLANE_APP_STORE_CONNECT_API_KEY_PATH")
+
+  options = {}
+  options[:api_key_path] = api_key_path if present?(api_key_path)
+
+  username = first_env("FASTLANE_APPLE_ID", "FASTLANE_USER")
+  options[:username] = username if present?(username) && !present?(api_key_path)
+
+  team_id = first_env("FASTLANE_TEAM_ID")
+  options[:team_id] = team_id if present?(team_id)
+
+  itc_provider = first_env("FASTLANE_ITC_PROVIDER")
+  options[:itc_provider] = itc_provider if present?(itc_provider)
+
+  options
+end
+
+def ensure_app_store_auth!
+  return if auth_options.key?(:api_key_path) || auth_options.key?(:username)
+
+  UI.user_error!(
+    "Set APP_STORE_CONNECT_API_KEY_PATH for API key auth, or FASTLANE_USER/FASTLANE_APPLE_ID for Apple ID auth"
+  )
+end
+
+def app_store_connect_api_key_path
+  api_key_path = first_env("APP_STORE_CONNECT_API_KEY_PATH", "FASTLANE_APP_STORE_CONNECT_API_KEY_PATH")
+  UI.user_error!("Set APP_STORE_CONNECT_API_KEY_PATH to use App Store Connect API automation") unless present?(api_key_path)
+
+  api_key_path
+end
+
+def app_store_connect_token
+  Spaceship::ConnectAPI::Token.from_json_file(app_store_connect_api_key_path).text
+end
+
+def app_store_connect_request(method, path, params: {}, body: nil, token: app_store_connect_token)
+  uri = URI(APP_STORE_CONNECT_API_BASE + path)
+  uri.query = URI.encode_www_form(params) unless params.empty?
+
+  request_class = {
+    get: Net::HTTP::Get,
+    post: Net::HTTP::Post,
+  }.fetch(method)
+
+  request = request_class.new(uri)
+  request["Authorization"] = "Bearer #{token}"
+  request["Content-Type"] = "application/json"
+  request.body = JSON.generate(body) if body
+
+  response = Net::HTTP.start(uri.host, uri.port, use_ssl: true) do |http|
+    http.request(request)
+  end
+  parsed_body = response.body.to_s.empty? ? {} : JSON.parse(response.body)
+
+  [response.code.to_i, parsed_body]
+end
+
+def app_store_connect_app_id(token)
+  explicit_app_id = ENV["SN_ASC_APP_ID"]
+  return explicit_app_id if present?(explicit_app_id)
+
+  status, body = app_store_connect_request(
+    :get,
+    "/v1/apps",
+    token: token,
+    params: {
+      "filter[bundleId]" => APP_IDENTIFIER,
+      "fields[apps]" => "name,bundleId,sku,primaryLocale",
+    }
+  )
+  UI.user_error!("Unable to find App Store Connect app for #{APP_IDENTIFIER}: #{JSON.generate(body["errors"] || body)}") unless status == 200
+
+  app_id = body.dig("data", 0, "id")
+  UI.user_error!("App Store Connect app not found for #{APP_IDENTIFIER}") unless present?(app_id)
+
+  app_id
+end
+
+def free_price_point_id(token, app_id, territory)
+  status, body = app_store_connect_request(
+    :get,
+    "/v1/apps/#{app_id}/appPricePoints",
+    token: token,
+    params: {
+      "filter[territory]" => territory,
+      "include" => "territory",
+      "fields[appPricePoints]" => "customerPrice,proceeds,territory",
+      "fields[territories]" => "currency",
+      "limit" => "200",
+    }
+  )
+  UI.user_error!("Unable to load App Store price points for #{territory}: #{JSON.generate(body["errors"] || body)}") unless status == 200
+
+  free_point = Array(body["data"]).find do |point|
+    point.dig("attributes", "customerPrice").to_f.zero?
+  end
+  UI.user_error!("No free App Store price point found for #{territory}") unless free_point
+
+  free_point["id"]
+end
+
+def current_price_schedule_id(token, app_id)
+  status, body = app_store_connect_request(:get, "/v1/apps/#{app_id}/appPriceSchedule", token: token)
+  return nil if status == 404
+  UI.user_error!("Unable to load App Store price schedule: #{JSON.generate(body["errors"] || body)}") unless status == 200
+
+  body.dig("data", "id")
+end
+
+def free_pricing_set?(token, price_schedule_id)
+  return false unless present?(price_schedule_id)
+
+  status, body = app_store_connect_request(
+    :get,
+    "/v1/appPriceSchedules/#{price_schedule_id}/manualPrices",
+    token: token,
+    params: {
+      "limit" => "50",
+      "include" => "appPricePoint,territory",
+      "fields[appPricePoints]" => "customerPrice,territory",
+      "fields[territories]" => "currency",
+    }
+  )
+  return false if status == 404
+  UI.user_error!("Unable to load manual App Store prices: #{JSON.generate(body["errors"] || body)}") unless status == 200
+
+  Array(body["included"]).any? do |item|
+    item["type"] == "appPricePoints" && item.dig("attributes", "customerPrice").to_f.zero?
+  end
+end
+
+def ensure_free_pricing!
+  token = app_store_connect_token
+  app_id = app_store_connect_app_id(token)
+  price_schedule_id = current_price_schedule_id(token, app_id)
+
+  if free_pricing_set?(token, price_schedule_id)
+    UI.message("App Store pricing is already free")
+    return
+  end
+
+  free_point_id = free_price_point_id(token, app_id, APP_PRICE_BASE_TERRITORY)
+  local_price_id = "${newprice-0}"
+  payload = {
+    data: {
+      type: "appPriceSchedules",
+      attributes: {},
+      relationships: {
+        app: { data: { type: "apps", id: app_id } },
+        baseTerritory: { data: { type: "territories", id: APP_PRICE_BASE_TERRITORY } },
+        manualPrices: { data: [{ type: "appPrices", id: local_price_id }] },
+      },
+    },
+    included: [{
+      type: "appPrices",
+      id: local_price_id,
+      attributes: { startDate: nil, endDate: nil },
+      relationships: {
+        appPricePoint: { data: { type: "appPricePoints", id: free_point_id } },
+      },
+    }],
+  }
+
+  status, body = app_store_connect_request(:post, "/v1/appPriceSchedules", token: token, body: payload)
+  UI.user_error!("Unable to set free App Store pricing: #{JSON.generate(body["errors"] || body)}") unless status == 201
+
+  UI.success("App Store pricing set to free")
+end
+
+def review_information(config)
+  review = config.dig("apple", "review") || {}
+
+  {
+    first_name: review["firstName"],
+    last_name: review["lastName"],
+    phone_number: review["phone"],
+    email_address: review["email"],
+    notes: review["notes"],
+  }.delete_if { |_key, value| !present?(value) }
+end
+
+def deliver_base_options
+  config, _info = configured_store_info
+  categories = Array(config.dig("apple", "categories"))
+
+  {
+    app_identifier: APP_IDENTIFIER,
+    app_version: app_version(config),
+    platform: "ios",
+    name: localized_values("title"),
+    subtitle: localized_values("subtitle"),
+    promotional_text: localized_values("promoText"),
+    description: localized_values("description"),
+    keywords: localized_keywords,
+    release_notes: localized_values("releaseNotes"),
+    marketing_url: localized_values("marketingUrl"),
+    support_url: localized_values("supportUrl"),
+    privacy_url: localized_values("privacyPolicyUrl"),
+    copyright: config.dig("apple", "copyright"),
+    primary_category: categories[0],
+    secondary_category: categories[1],
+    app_review_information: review_information(config),
+    submission_information: {
+      export_compliance_uses_encryption: false,
+    },
+    automatic_release: config.dig("apple", "release", "automaticRelease") == true,
+    force: true,
+    run_precheck_before_submit: true,
+    precheck_include_in_app_purchases: false,
+    precheck_default_rule_level: :warn,
+  }.merge(auth_options).delete_if { |_key, value| value.nil? }
+end
+
+def prepare_screenshots!(required: false)
+  _config, info = configured_store_info
+  screenshot_paths = Array(info.dig("screenshots", "APP_IPHONE_67"))
+
+  if screenshot_paths.empty?
+    message = "No APP_IPHONE_67 screenshots configured in store.config.json"
+    required ? UI.user_error!(message) : UI.important("#{message}; skipping screenshot upload")
+    return nil
+  end
+
+  missing_paths = screenshot_paths.map { |path| project_path(path) }.reject { |path| File.exist?(path) }
+  if missing_paths.any?
+    message = "Missing App Store screenshots: #{missing_paths.join(", ")}"
+    required ? UI.user_error!(message) : UI.important("#{message}; skipping screenshot upload")
+    return nil
+  end
+
+  locale_dir = File.join(FASTLANE_SCREENSHOTS_PATH, APP_LOCALE)
+  FileUtils.rm_rf(locale_dir)
+  FileUtils.mkdir_p(locale_dir)
+
+  screenshot_paths.each_with_index do |path, index|
+    source = project_path(path)
+    target = File.join(locale_dir, format("%02d-%s", index + 1, File.basename(path)))
+    FileUtils.cp(source, target)
+  end
+
+  FASTLANE_SCREENSHOTS_PATH
+end
+
+def with_screenshots(options, required: false)
+  screenshots_path = prepare_screenshots!(required: required)
+
+  if screenshots_path
+    options.merge(
+      screenshots_path: screenshots_path,
+      skip_screenshots: false,
+      overwrite_screenshots: true,
+    )
+  else
+    options.merge(skip_screenshots: true)
+  end
+end
+
+def resolve_ipa(lane_options, required: false)
+  ipa = lane_options[:ipa] || ENV["SN_IPA_PATH"]
+
+  if !present?(ipa)
+    UI.user_error!("Pass ipa:/absolute/path/to/app.ipa or set SN_IPA_PATH") if required
+    return nil
+  end
+
+  ipa_path = project_path(ipa)
+  UI.user_error!("IPA does not exist: #{ipa_path}") unless File.exist?(ipa_path)
+
+  ipa_path
+end
+
+platform :ios do
+  desc "Capture simulator screenshots and generate App Store promotional images"
+  lane :screenshots do
+    sh("bash #{File.join(PROJECT_ROOT, "scripts/capture-app-store-screenshots.sh")}")
+    prepare_screenshots!(required: true)
+  end
+
+  desc "Check fastlane release configuration without contacting App Store Connect"
+  lane :doctor do
+    config, info = configured_store_info
+    screenshots_path = prepare_screenshots!(required: false)
+
+    UI.message("App identifier: #{APP_IDENTIFIER}")
+    UI.message("App version: #{app_version(config)}")
+    UI.message("Metadata locale: #{APP_LOCALE}")
+    UI.message("Metadata title: #{info["title"]}")
+    UI.message("Screenshots: #{screenshots_path || "skipped"}")
+  end
+
+  desc "Upload App Store metadata and screenshots only"
+  lane :metadata do
+    ensure_app_store_auth!
+    options = with_screenshots(deliver_base_options, required: false)
+    deliver(options.merge(skip_binary_upload: true, submit_for_review: false))
+  end
+
+  desc "Ensure the App Store app has free pricing configured"
+  lane :pricing do
+    ensure_free_pricing!
+  end
+
+  desc "Upload an EAS-built IPA to App Store Connect without submitting for review"
+  lane :upload do |lane_options|
+    ensure_app_store_auth!
+    ipa = resolve_ipa(lane_options, required: true)
+    options = with_screenshots(deliver_base_options, required: false)
+    deliver(options.merge(ipa: ipa, submit_for_review: false))
+  end
+
+  desc "Submit an uploaded build, or upload an IPA and submit it, for App Review"
+  lane :submit_review do |lane_options|
+    ensure_app_store_auth!
+    ensure_free_pricing!
+
+    ipa = resolve_ipa(lane_options, required: false)
+    options = with_screenshots(deliver_base_options, required: false)
+
+    if ipa
+      deliver(options.merge(ipa: ipa, submit_for_review: true))
+    else
+      build_number = lane_options[:build_number] || ENV["SN_BUILD_NUMBER"]
+      review_options = options.merge(skip_binary_upload: true, submit_for_review: true)
+      review_options[:build_number] = build_number if present?(build_number)
+      deliver(review_options)
+    end
+  end
+end

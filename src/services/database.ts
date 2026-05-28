@@ -11,9 +11,15 @@ import {
   DEFAULT_THEME_PREFERENCE,
   DEFAULT_DATE_FORMAT,
   DEFAULT_LANGUAGE,
+  DEFAULT_APP_STORE_SCREENSHOT_ROUTE,
   TABLES,
 } from '@/constants';
 import type { Note, UserPreferences } from '@/types/note';
+
+type StoredPreferencesRow = Omit<UserPreferences, 'isLocationEnabled' | 'autoNewNoteEnabled'> & {
+  isLocationEnabled: number;
+  autoNewNoteEnabled: number;
+};
 
 let db: SQLite.SQLiteDatabase | null = null;
 
@@ -49,7 +55,8 @@ export const bootstrapDatabase = () => {
       writingBackgroundColorDark TEXT DEFAULT '${DEFAULT_WRITING_BACKGROUND_COLOR_DARK}',
       themePreference TEXT DEFAULT '${DEFAULT_THEME_PREFERENCE}',
       dateFormat TEXT DEFAULT '${DEFAULT_DATE_FORMAT}',
-      language TEXT DEFAULT '${DEFAULT_LANGUAGE}'
+      language TEXT DEFAULT '${DEFAULT_LANGUAGE}',
+      appStoreScreenshotRoute TEXT DEFAULT NULL
     );
     INSERT INTO ${TABLES.preferences} (id)
     SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM ${TABLES.preferences} WHERE id = 1);
@@ -63,6 +70,7 @@ export const bootstrapDatabase = () => {
     `ALTER TABLE ${TABLES.preferences} ADD COLUMN themePreference TEXT DEFAULT '${DEFAULT_THEME_PREFERENCE}'`,
     `ALTER TABLE ${TABLES.preferences} ADD COLUMN dateFormat TEXT DEFAULT '${DEFAULT_DATE_FORMAT}'`,
     `ALTER TABLE ${TABLES.preferences} ADD COLUMN language TEXT DEFAULT '${DEFAULT_LANGUAGE}'`,
+    `ALTER TABLE ${TABLES.preferences} ADD COLUMN appStoreScreenshotRoute TEXT DEFAULT NULL`,
   ];
 
   for (const statement of alterStatements) {
@@ -81,7 +89,8 @@ export const bootstrapDatabase = () => {
          writingBackgroundColorDark = COALESCE(writingBackgroundColorDark, ?),
          themePreference = COALESCE(themePreference, ?),
          dateFormat = COALESCE(dateFormat, ?),
-         language = COALESCE(language, ?)
+         language = COALESCE(language, ?),
+         appStoreScreenshotRoute = COALESCE(appStoreScreenshotRoute, ?)
      WHERE id = 1`,
     DEFAULT_AUTO_NEW_NOTE_ENABLED ? 1 : 0,
     DEFAULT_AUTO_NEW_NOTE_DELAY_SECONDS,
@@ -90,6 +99,7 @@ export const bootstrapDatabase = () => {
     DEFAULT_THEME_PREFERENCE,
     DEFAULT_DATE_FORMAT,
     DEFAULT_LANGUAGE,
+    DEFAULT_APP_STORE_SCREENSHOT_ROUTE,
   );
 };
 
@@ -134,12 +144,7 @@ export const updateLikeScore = (id: string, delta: number) => {
 export const fetchPreferences = (): UserPreferences => {
   bootstrapDatabase();
   const database = getDatabase();
-  const row = database.getFirstSync<
-    UserPreferences & {
-      isLocationEnabled: number;
-      autoNewNoteEnabled: number;
-    }
-  >(
+  const row = database.getFirstSync<StoredPreferencesRow>(
     `SELECT autoSaveInterval,
             isLocationEnabled,
             locationFilterRadius,
@@ -149,7 +154,8 @@ export const fetchPreferences = (): UserPreferences => {
             writingBackgroundColorDark,
             themePreference,
             dateFormat,
-            language
+            language,
+            appStoreScreenshotRoute
      FROM ${TABLES.preferences}
      WHERE id = 1`
   );
@@ -165,6 +171,7 @@ export const fetchPreferences = (): UserPreferences => {
     themePreference: (row?.themePreference as typeof DEFAULT_THEME_PREFERENCE | undefined) ?? DEFAULT_THEME_PREFERENCE,
     dateFormat: (row?.dateFormat as typeof DEFAULT_DATE_FORMAT | undefined) ?? DEFAULT_DATE_FORMAT,
     language: (row?.language as typeof DEFAULT_LANGUAGE | undefined) ?? DEFAULT_LANGUAGE,
+    appStoreScreenshotRoute: row?.appStoreScreenshotRoute ?? DEFAULT_APP_STORE_SCREENSHOT_ROUTE,
   };
 };
 
@@ -188,7 +195,8 @@ export const updatePreferences = (preferences: Partial<UserPreferences>) => {
          writingBackgroundColorDark = ?,
          themePreference = ?,
          dateFormat = ?,
-         language = ?
+         language = ?,
+         appStoreScreenshotRoute = ?
      WHERE id = 1`,
     next.autoSaveInterval,
     next.isLocationEnabled ? 1 : 0,
@@ -200,5 +208,6 @@ export const updatePreferences = (preferences: Partial<UserPreferences>) => {
     next.themePreference,
     next.dateFormat,
     next.language,
+    next.appStoreScreenshotRoute ?? DEFAULT_APP_STORE_SCREENSHOT_ROUTE,
   );
 };

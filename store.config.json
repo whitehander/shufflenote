@@ -1,0 +1,106 @@
+{
+  "configVersion": 0,
+  "apple": {
+    "version": "1.0.0",
+    "copyright": "2026 SANGMIN JUNG",
+    "release": {
+      "automaticRelease": false
+    },
+    "info": {
+      "en-US": {
+        "title": "ShuffleNote",
+        "subtitle": "Rediscover your notes",
+        "promoText": "Write quick notes, shuffle forgotten thoughts back into view, and keep the ideas worth revisiting.",
+        "description": "ShuffleNote is a lightweight note app for capturing ideas quickly and rediscovering them later.\n\nInstead of treating notes as a static archive, ShuffleNote turns saved thoughts into cards you can shuffle, like, skip, and rank. It is built for people who want old notes to resurface at the right moment without turning note-taking into a heavy project system.\n\nKey features\n- Fast writing screen for immediate capture\n- Auto-save based on a configurable interval\n- Shuffle mode for reviewing notes in a random order\n- Like, skip, and back actions for quick review\n- Ranking view for notes you keep returning to\n- Search and sort across all saved notes\n- Optional location capture for location-aware notes\n- Markdown export for keeping a portable backup\n- Korean and English interface options\n\nShuffleNote stores notes on device. Location access is optional and is used only to attach a place to notes and filter nearby notes when the user enables those flows.",
+        "keywords": [
+          "notes",
+          "memo",
+          "ideas",
+          "writing",
+          "shuffle",
+          "productivity",
+          "journal",
+          "markdown",
+          "location",
+          "review"
+        ],
+        "releaseNotes": "Initial 1.0.0 release with quick note capture, shuffle review, ranking, search, settings, and Markdown export.",
+        "marketingUrl": "https://whitehander.kr/apps/shufflenote/",
+        "supportUrl": "https://whitehander.kr/apps/shufflenote/support/",
+        "privacyPolicyUrl": "https://whitehander.kr/apps/shufflenote/privacy/"
+      },
+      "ko": {
+        "title": "ShuffleNote",
+        "subtitle": "노트를 섞어 다시 보기",
+        "promoText": "생각은 빠르게 저장하고, 잊힌 노트는 셔플로 다시 만나며, 계속 볼 아이디어만 자연스럽게 남겨보세요.",
+        "description": "ShuffleNote는 떠오른 생각을 빠르게 남기고 나중에 다시 발견하기 위한 가벼운 노트 앱입니다.\n\n일반적인 노트 앱처럼 저장된 글을 목록에만 쌓아두지 않습니다. 저장한 노트를 카드처럼 섞어 보고, 좋아요와 스킵으로 빠르게 반응하며, 계속 볼 만한 생각을 랭킹에서 다시 확인할 수 있습니다.\n\n주요 기능\n- 바로 적기 좋은 작성 화면\n- 설정한 간격에 따른 자동 저장\n- 저장한 노트를 무작위 순서로 보는 셔플 모드\n- 좋아요, 스킵, 이전 동작을 통한 빠른 회고\n- 계속 보고 싶은 노트를 모아보는 랭킹\n- 전체 노트 검색과 최신순, 오래된순, 좋아요순, 길이순 정렬\n- 선택적 위치 저장과 가까운 노트 필터링\n- Markdown 파일 내보내기\n- 한국어와 영어 인터페이스\n\nShuffleNote는 노트를 기기 안에 저장합니다. 위치 접근은 선택 사항이며, 사용자가 관련 흐름을 사용할 때 노트에 장소를 붙이거나 가까운 노트를 필터링하기 위해서만 사용됩니다.",
+        "keywords": [
+          "노트",
+          "메모",
+          "아이디어",
+          "글쓰기",
+          "셔플",
+          "생산성",
+          "기록",
+          "마크다운",
+          "위치",
+          "회고"
+        ],
+        "releaseNotes": "1.0.0 첫 출시입니다. 빠른 노트 작성, 셔플 회고, 랭킹, 검색, 설정, Markdown 내보내기를 제공합니다.",
+        "marketingUrl": "https://whitehander.kr/apps/shufflenote/",
+        "supportUrl": "https://whitehander.kr/apps/shufflenote/support/",
+        "privacyPolicyUrl": "https://whitehander.kr/apps/shufflenote/privacy/",
+        "screenshots": {
+          "APP_IPHONE_67": [
+            "docs/app-store/assets/screenshots/iphone-6.7/01-writing.png",
+            "docs/app-store/assets/screenshots/iphone-6.7/02-shuffle.png",
+            "docs/app-store/assets/screenshots/iphone-6.7/03-ranking.png",
+            "docs/app-store/assets/screenshots/iphone-6.7/04-all-notes.png",
+            "docs/app-store/assets/screenshots/iphone-6.7/05-settings.png"
+          ]
+        }
+      }
+    },
+    "categories": [
+      "PRODUCTIVITY",
+      "LIFESTYLE"
+    ],
+    "advisory": {
+      "ageRatingOverride": "NONE",
+      "alcoholTobaccoOrDrugUseOrReferences": "NONE",
+      "contests": "NONE",
+      "gambling": false,
+      "gamblingSimulated": "NONE",
+      "horrorOrFearThemes": "NONE",
+      "kidsAgeBand": null,
+      "koreaAgeRatingOverride": "NONE",
+      "lootBox": false,
+      "matureOrSuggestiveThemes": "NONE",
+      "medicalOrTreatmentInformation": "NONE",
+      "profanityOrCrudeHumor": "NONE",
+      "sexualContentGraphicAndNudity": "NONE",
+      "sexualContentOrNudity": "NONE",
+      "unrestrictedWebAccess": false,
+      "violenceCartoonOrFantasy": "NONE",
+      "violenceRealistic": "NONE",
+      "violenceRealisticProlongedGraphicOrSadistic": "NONE",
+      "advertising": false,
+      "ageAssurance": false,
+      "ageRatingOverrideV2": "NONE",
+      "developerAgeRatingInfoUrl": null,
+      "gunsOrOtherWeapons": "NONE",
+      "healthOrWellnessTopics": false,
+      "messagingAndChat": false,
+      "parentalControls": false,
+      "userGeneratedContent": false
+    },
+    "review": {
+      "firstName": "SANGMIN",
+      "lastName": "JUNG",
+      "email": "admin@whitehander.kr",
+      "phone": "+821030517282",
+      "demoRequired": false,
+      "notes": "계정 생성 또는 로그인이 필요 없습니다.\n\n테스트 경로\n1. 앱을 처음 실행합니다.\n2. 작성 화면에서 짧은 노트를 입력합니다.\n3. 우측 상단 + 버튼을 눌러 현재 노트를 저장하고 새 노트를 엽니다.\n4. 메뉴에서 셔플 화면으로 이동해 저장된 노트를 카드로 확인합니다.\n5. 좋아요, 스킵, 이전 버튼과 스와이프 동작을 확인합니다.\n6. 랭킹 화면에서 좋아요 점수 기준 정렬을 확인합니다.\n7. 전체보기 화면에서 검색과 정렬 칩을 확인합니다.\n8. 설정 화면에서 언어, 날짜 형식, 자동 새 노트 전환, 테마, 작성 배경, Markdown 내보내기를 확인합니다.\n\n권한 사용 사유\n- 위치: 사용자가 위치 기반 흐름을 사용할 때 노트에 작성 위치를 붙이고, 가까운 노트를 필터링하기 위해 사용합니다.\n\nShuffleNote 1.0.0은 서버 계정, 광고, 외부 분석 SDK를 사용하지 않습니다. 노트 데이터는 기기 안에서 처리되며, Markdown 내보내기는 사용자가 직접 실행할 때만 공유 시트를 엽니다.\n\n개인정보 처리방침: https://whitehander.kr/apps/shufflenote/privacy/\n지원: https://whitehander.kr/apps/shufflenote/support/"
+    }
+  }
+}
