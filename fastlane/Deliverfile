@@ -1,4 +1,4 @@
-app_identifier("com.whitehander.shufflenotemobile")
+app_identifier("com.whitehander.shufflenote")
 platform("ios")
 
 force(true)

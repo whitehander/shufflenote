@@ -12,10 +12,19 @@ PROJECT_ROOT = File.expand_path("..", __dir__)
 STORE_CONFIG_PATH = File.join(PROJECT_ROOT, "store.config.json")
 APP_CONFIG_PATH = File.join(PROJECT_ROOT, "app.json")
 FASTLANE_SCREENSHOTS_PATH = File.expand_path("screenshots", __dir__)
-APP_IDENTIFIER = "com.whitehander.shufflenotemobile"
+APP_IDENTIFIER = "com.whitehander.shufflenote"
 APP_LOCALE = ENV.fetch("SN_FASTLANE_LOCALE", "ko")
 APP_PRICE_BASE_TERRITORY = ENV.fetch("SN_PRICE_BASE_TERRITORY", "USA")
 APP_STORE_CONNECT_API_BASE = "https://api.appstoreconnect.apple.com"
+DEFAULT_ASC_KEY_ID = "6QY6Z3HDZM"
+DEFAULT_ASC_ISSUER_ID = "d79b9707-1f0a-403f-9652-11bb8b3e6a6f"
+DEFAULT_ASC_API_KEY_JSON_PATHS = [
+  File.expand_path("~/.appstoreconnect/shufflenote-#{DEFAULT_ASC_KEY_ID}.json"),
+].freeze
+DEFAULT_ASC_KEY_FILEPATHS = [
+  File.expand_path("~/Downloads/AuthKey_#{DEFAULT_ASC_KEY_ID}.p8"),
+  File.expand_path("~/Download/AuthKey_#{DEFAULT_ASC_KEY_ID}.p8"),
+].freeze
 
 def present?(value)
   !value.nil? && value.to_s.strip.length.positive?
@@ -23,6 +32,17 @@ end
 
 def first_env(*names)
   names.map { |name| ENV[name] }.find { |value| present?(value) }
+end
+
+def first_existing_path(paths)
+  paths.find { |path| present?(path) && File.exist?(File.expand_path(path.to_s)) }
+end
+
+def env_path(*names)
+  value = first_env(*names)
+  return nil unless present?(value)
+
+  File.expand_path(value.to_s)
 end
 
 def project_path(path)
@@ -80,14 +100,67 @@ def app_version(config)
   config.dig("apple", "version") || app_config.dig("expo", "version")
 end
 
+def configured_api_key_json_path(required: false)
+  api_key_path = env_path(
+    "SN_APP_STORE_CONNECT_API_KEY_PATH",
+    "APP_STORE_CONNECT_API_KEY_PATH",
+    "FASTLANE_APP_STORE_CONNECT_API_KEY_PATH"
+  )
+
+  if present?(api_key_path)
+    UI.user_error!("App Store Connect API key JSON does not exist: #{api_key_path}") unless File.exist?(api_key_path)
+    return api_key_path
+  end
+
+  api_key_path = first_existing_path(DEFAULT_ASC_API_KEY_JSON_PATHS)
+  return api_key_path if present?(api_key_path)
+
+  UI.user_error!("Set SN_APP_STORE_CONNECT_API_KEY_PATH or APP_STORE_CONNECT_API_KEY_PATH") if required
+  nil
+end
+
+def configured_api_key_filepath(required: false)
+  key_filepath = env_path(
+    "SN_APP_STORE_CONNECT_KEY_FILEPATH",
+    "APP_STORE_CONNECT_API_KEY_KEY_FILEPATH",
+    "APP_STORE_CONNECT_KEY_FILEPATH"
+  )
+
+  if present?(key_filepath)
+    UI.user_error!("App Store Connect .p8 key does not exist: #{key_filepath}") unless File.exist?(key_filepath)
+    return key_filepath
+  end
+
+  key_filepath = first_existing_path(DEFAULT_ASC_KEY_FILEPATHS)
+  return key_filepath if present?(key_filepath)
+
+  UI.user_error!("Set SN_APP_STORE_CONNECT_KEY_FILEPATH or APP_STORE_CONNECT_API_KEY_KEY_FILEPATH") if required
+  nil
+end
+
+def configured_api_key_hash(required: false)
+  key_filepath = configured_api_key_filepath(required: required)
+  return nil unless present?(key_filepath)
+
+  {
+    key_id: first_env("SN_APP_STORE_CONNECT_KEY_ID", "APP_STORE_CONNECT_API_KEY_KEY_ID", "APP_STORE_CONNECT_API_KEY_ID", "APP_STORE_CONNECT_KEY_ID") || DEFAULT_ASC_KEY_ID,
+    issuer_id: first_env("SN_APP_STORE_CONNECT_ISSUER_ID", "APP_STORE_CONNECT_API_KEY_ISSUER_ID", "APP_STORE_CONNECT_ISSUER_ID") || DEFAULT_ASC_ISSUER_ID,
+    key: File.binread(key_filepath),
+    duration: 1200,
+    in_house: false,
+  }
+end
+
 def auth_options
-  api_key_path = first_env("APP_STORE_CONNECT_API_KEY_PATH", "FASTLANE_APP_STORE_CONNECT_API_KEY_PATH")
+  api_key_path = configured_api_key_json_path(required: false)
+  api_key = configured_api_key_hash(required: false) unless present?(api_key_path)
 
   options = {}
   options[:api_key_path] = api_key_path if present?(api_key_path)
+  options[:api_key] = api_key if api_key
 
   username = first_env("FASTLANE_APPLE_ID", "FASTLANE_USER")
-  options[:username] = username if present?(username) && !present?(api_key_path)
+  options[:username] = username if present?(username) && !present?(api_key_path) && !api_key
 
   team_id = first_env("FASTLANE_TEAM_ID")
   options[:team_id] = team_id if present?(team_id)
@@ -99,22 +172,30 @@ def auth_options
 end
 
 def ensure_app_store_auth!
-  return if auth_options.key?(:api_key_path) || auth_options.key?(:username)
+  return if auth_options.key?(:api_key_path) || auth_options.key?(:api_key) || auth_options.key?(:username)
 
   UI.user_error!(
-    "Set APP_STORE_CONNECT_API_KEY_PATH for API key auth, or FASTLANE_USER/FASTLANE_APPLE_ID for Apple ID auth"
+    "Set SN_APP_STORE_CONNECT_API_KEY_PATH, SN_APP_STORE_CONNECT_KEY_FILEPATH, or FASTLANE_USER/FASTLANE_APPLE_ID"
   )
 end
 
-def app_store_connect_api_key_path
-  api_key_path = first_env("APP_STORE_CONNECT_API_KEY_PATH", "FASTLANE_APP_STORE_CONNECT_API_KEY_PATH")
-  UI.user_error!("Set APP_STORE_CONNECT_API_KEY_PATH to use App Store Connect API automation") unless present?(api_key_path)
+def app_store_connect_token
+  api_key_path = configured_api_key_json_path(required: false)
+  return Spaceship::ConnectAPI::Token.from_json_file(api_key_path).text if present?(api_key_path)
 
-  api_key_path
+  Spaceship::ConnectAPI::Token.create(**configured_api_key_hash(required: true)).text
 end
 
-def app_store_connect_token
-  Spaceship::ConnectAPI::Token.from_json_file(app_store_connect_api_key_path).text
+def connect_api_token!
+  api_key_path = configured_api_key_json_path(required: false)
+  token = if present?(api_key_path)
+            Spaceship::ConnectAPI::Token.from_json_file(api_key_path)
+          else
+            Spaceship::ConnectAPI::Token.create(**configured_api_key_hash(required: true))
+          end
+
+  Spaceship::ConnectAPI.token = token
+  token
 end
 
 def app_store_connect_request(method, path, params: {}, body: nil, token: app_store_connect_token)
@@ -158,6 +239,35 @@ def app_store_connect_app_id(token)
   UI.user_error!("App Store Connect app not found for #{APP_IDENTIFIER}") unless present?(app_id)
 
   app_id
+end
+
+def ensure_bundle_id!
+  connect_api_token!
+  bundle_id = Spaceship::ConnectAPI::BundleId.find(APP_IDENTIFIER)
+  return bundle_id if bundle_id
+
+  UI.message("Creating App Store Connect bundle ID #{APP_IDENTIFIER}")
+  Spaceship::ConnectAPI::BundleId.create(
+    name: "ShuffleNote",
+    platform: "IOS",
+    identifier: APP_IDENTIFIER
+  )
+end
+
+def ensure_app_record!
+  connect_api_token!
+  app = Spaceship::ConnectAPI::App.find(APP_IDENTIFIER)
+  return app if app
+
+  config, info = configured_store_info
+  ensure_bundle_id!
+
+  UI.user_error!(
+    "Bundle ID #{APP_IDENTIFIER} is ready, but App Store Connect app records cannot be created with this API key. " \
+    "Create the app record in App Store Connect with name #{info["title"] || "ShuffleNote"}, " \
+    "SKU #{config.dig("apple", "sku") || "shufflenote"}, primary locale #{APP_LOCALE}, " \
+    "and bundle ID #{APP_IDENTIFIER}; then rerun this lane."
+  )
 end
 
 def free_price_point_id(token, app_id, territory)
@@ -375,18 +485,28 @@ platform :ios do
   desc "Upload App Store metadata and screenshots only"
   lane :metadata do
     ensure_app_store_auth!
+    ensure_app_record!
     options = with_screenshots(deliver_base_options, required: false)
     deliver(options.merge(skip_binary_upload: true, submit_for_review: false))
   end
 
+  desc "Create or verify the App Store Connect app record"
+  lane :app_record do
+    ensure_app_store_auth!
+    app = ensure_app_record!
+    UI.success("App Store Connect app record ready: #{app.id} #{APP_IDENTIFIER}")
+  end
+
   desc "Ensure the App Store app has free pricing configured"
   lane :pricing do
+    ensure_app_record!
     ensure_free_pricing!
   end
 
-  desc "Upload an EAS-built IPA to App Store Connect without submitting for review"
+  desc "Upload a locally archived IPA to App Store Connect without submitting for review"
   lane :upload do |lane_options|
     ensure_app_store_auth!
+    ensure_app_record!
     ipa = resolve_ipa(lane_options, required: true)
     options = with_screenshots(deliver_base_options, required: false)
     deliver(options.merge(ipa: ipa, submit_for_review: false))
@@ -395,6 +515,7 @@ platform :ios do
   desc "Submit an uploaded build, or upload an IPA and submit it, for App Review"
   lane :submit_review do |lane_options|
     ensure_app_store_auth!
+    ensure_app_record!
     ensure_free_pricing!
 
     ipa = resolve_ipa(lane_options, required: false)

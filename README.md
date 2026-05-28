@@ -8,7 +8,7 @@
 
 ## 2. 아키텍처 / 데이터 흐름 (Architecture & Data Flow)
 - 자동 스캔 기반 관찰:
-- 서비스 식별자: shufflenote-mobile
+- 서비스 식별자: shufflenote
 
 - 권장 데이터 흐름 표준:
 - Client/API → Application Service → Domain/Business Logic → Persistence(DB/Queue) → External Integrations

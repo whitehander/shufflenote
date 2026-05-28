@@ -14,9 +14,9 @@
 
 ## App Store Connect에서 수동 확인
 
-- [ ] Bundle ID `com.whitehander.shufflenotemobile`로 앱 레코드 생성
-- [ ] SKU 지정
-- [ ] App Store Connect API 키 발급 또는 fastlane Apple ID 인증 준비
+- [x] Apple Developer Bundle ID `com.whitehander.shufflenote` 생성
+- [ ] App Store Connect 앱 레코드 생성: 이름 `ShuffleNote`, SKU `shufflenote`, 기본 언어 `ko`, Bundle ID `com.whitehander.shufflenote`
+- [x] App Store Connect API 키 로컬 연결: `~/.appstoreconnect/shufflenote-6QY6Z3HDZM.json`
 - [ ] 가격: 무료
 - [ ] 한국어/영어 메타데이터 확인
 - [ ] 개인정보 처리방침 URL 등록
@@ -31,7 +31,7 @@
 - [ ] `npx expo-doctor`
 - [ ] `npm run screenshots:app-store`
 - [ ] `npm run fastlane:doctor`
-- [ ] EAS production iOS 빌드 생성
+- [ ] 로컬 iOS archive/export로 IPA 생성
 - [ ] TestFlight 설치 후 실제 기기 smoke test
-- [ ] `APP_STORE_CONNECT_API_KEY_PATH=/absolute/path/to/AuthKey.json SN_IPA_PATH=/absolute/path/to/ShuffleNote.ipa npm run fastlane:upload`
+- [ ] `SN_APP_STORE_CONNECT_API_KEY_PATH=~/.appstoreconnect/shufflenote-6QY6Z3HDZM.json SN_IPA_PATH=/absolute/path/to/ShuffleNote.ipa npm run fastlane:upload`
 - [ ] App Store Connect에서 빌드 선택 후 심사 제출 버튼 직전 상태 확인

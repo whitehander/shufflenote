@@ -39,6 +39,14 @@ Check fastlane release configuration without contacting App Store Connect
 
 Upload App Store metadata and screenshots only
 
+### ios app_record
+
+```sh
+[bundle exec] fastlane ios app_record
+```
+
+Create or verify the App Store Connect app record
+
 ### ios pricing
 
 ```sh
@@ -53,7 +61,7 @@ Ensure the App Store app has free pricing configured
 [bundle exec] fastlane ios upload
 ```
 
-Upload an EAS-built IPA to App Store Connect without submitting for review
+Upload a locally archived IPA to App Store Connect without submitting for review
 
 ### ios submit_review
 

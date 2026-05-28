@@ -32,7 +32,7 @@ Apple 기준으로 iPhone 앱은 1-10장의 PNG/JPG 스크린샷을 업로드한
 - `expo.name`: `ShuffleNote`
 - `expo.version`: `1.0.0`
 - `ios.buildNumber`: `1`
-- `ios.bundleIdentifier`: `com.whitehander.shufflenotemobile`
+- `ios.bundleIdentifier`: `com.whitehander.shufflenote`
 - `ios.supportsTablet`: `false`
 - `ITSAppUsesNonExemptEncryption`: `false`
 - 지원 URL: `https://whitehander.kr/apps/shufflenote/support/`
@@ -54,19 +54,19 @@ bundle install --path vendor/bundle
 npm run fastlane:doctor
 
 # App Store Connect 인증 후 메타데이터와 스크린샷 업로드
-APP_STORE_CONNECT_API_KEY_PATH=/absolute/path/to/AuthKey.json npm run fastlane:metadata
+SN_APP_STORE_CONNECT_API_KEY_PATH=~/.appstoreconnect/shufflenote-6QY6Z3HDZM.json npm run fastlane:metadata
 
-# EAS production 빌드에서 받은 .ipa를 업로드만 할 때
-APP_STORE_CONNECT_API_KEY_PATH=/absolute/path/to/AuthKey.json \
+# 로컬 archive/export로 만든 .ipa를 업로드만 할 때
+SN_APP_STORE_CONNECT_API_KEY_PATH=~/.appstoreconnect/shufflenote-6QY6Z3HDZM.json \
 SN_IPA_PATH=/absolute/path/to/ShuffleNote.ipa \
 npm run fastlane:upload
 
 # 이미 App Store Connect에 올라간 빌드를 심사 제출할 때
-APP_STORE_CONNECT_API_KEY_PATH=/absolute/path/to/AuthKey.json \
+SN_APP_STORE_CONNECT_API_KEY_PATH=~/.appstoreconnect/shufflenote-6QY6Z3HDZM.json \
 npm run fastlane:submit-review -- build_number:1
 ```
 
-`npm run fastlane:metadata`와 이후 업로드/제출 lane은 App Store Connect 앱 레코드와 인증이 있어야 실행된다. Apple ID 인증을 쓰는 경우 `FASTLANE_USER` 또는 `FASTLANE_APPLE_ID`를 사용할 수 있지만, 무료 가격 자동 설정은 App Store Connect API 키가 필요하다.
+`npm run fastlane:metadata`와 이후 업로드/제출 lane은 App Store Connect 앱 레코드와 인증이 있어야 실행된다. 기본 인증은 `~/.appstoreconnect/shufflenote-6QY6Z3HDZM.json` 또는 `~/Downloads/AuthKey_6QY6Z3HDZM.p8`를 사용한다. API 키로 Apple Developer Bundle ID는 만들 수 있지만, App Store Connect 앱 레코드 생성은 Apple이 API 키에 허용하지 않으므로 최초 1회는 App Store Connect에서 이름 `ShuffleNote`, SKU `shufflenote`, 기본 언어 `ko`, Bundle ID `com.whitehander.shufflenote`로 생성해야 한다.
 
 릴리즈 전 기본 검증:
 

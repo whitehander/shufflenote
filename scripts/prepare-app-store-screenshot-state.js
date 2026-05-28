@@ -4,7 +4,7 @@ const { execFileSync } = require('node:child_process');
 const { existsSync, mkdirSync } = require('node:fs');
 const { dirname, join } = require('node:path');
 
-const bundleId = 'com.whitehander.shufflenotemobile';
+const bundleId = 'com.whitehander.shufflenote';
 const databaseName = 'shufflenote.db';
 const args = process.argv.slice(2);
 const routeIndex = args.indexOf('--route');
