@@ -50,12 +50,18 @@ importers:
       expo-sharing:
         specifier: ^55.0.20
         version: 55.0.20(expo@55.0.26)(react-native@0.83.6(@babel/core@7.28.4)(@types/react@19.2.15)(react@19.2.0))(react@19.2.0)
+      expo-splash-screen:
+        specifier: ~55.0.21
+        version: 55.0.21(expo@55.0.26)(typescript@5.9.3)
       expo-sqlite:
         specifier: ~55.0.16
         version: 55.0.16(expo@55.0.26)(react-native@0.83.6(@babel/core@7.28.4)(@types/react@19.2.15)(react@19.2.0))(react@19.2.0)
       expo-status-bar:
         specifier: ~55.0.6
         version: 55.0.6(react-native@0.83.6(@babel/core@7.28.4)(@types/react@19.2.15)(react@19.2.0))(react@19.2.0)
+      expo-system-ui:
+        specifier: ~55.0.18
+        version: 55.0.18(expo@55.0.26)(react-native@0.83.6(@babel/core@7.28.4)(@types/react@19.2.15)(react@19.2.0))
       expo-task-manager:
         specifier: ~55.0.16
         version: 55.0.16(expo@55.0.26)(react-native@0.83.6(@babel/core@7.28.4)(@types/react@19.2.15)(react@19.2.0))
@@ -1517,6 +1523,11 @@ packages:
       react: '*'
       react-native: '*'
 
+  expo-splash-screen@55.0.21:
+    resolution: {integrity: sha512-hFGEap69ggCckbHIdDXMe5rqfBR9TwcnY5gBhyaACUxU64w827T6prOQcIvLmAdv00kp3Gqt7hgE+mNn37EF+A==}
+    peerDependencies:
+      expo: '*'
+
   expo-sqlite@55.0.16:
     resolution: {integrity: sha512-v6EIL4ygqWt/+ZfI76jIIv+IIaU8PnWPNjkmIN95vEQgh0FrWqzwssqe5ffQmm79kIfqIPTtAgTdl8MuZv88gg==}
     peerDependencies:
@@ -1529,6 +1540,16 @@ packages:
     peerDependencies:
       react: '*'
       react-native: '*'
+
+  expo-system-ui@55.0.18:
+    resolution: {integrity: sha512-Fbc0HJgqMpABeA/gI7NJFnSXwUeLrEMjjXq8Nl+4gTXyacIK2iOOrzCkvq41rKBBde0CR6kVnB1DXj0j9ZYnjg==}
+    peerDependencies:
+      expo: '*'
+      react-native: '*'
+      react-native-web: '*'
+    peerDependenciesMeta:
+      react-native-web:
+        optional: true
 
   expo-task-manager@55.0.16:
     resolution: {integrity: sha512-MR3eg/nyOlTErh38hL3cDXvBhhRtiXDoh1iYjHVeFs8xZ89zB3Y5CPDkK8HgxGrfOZdeI7ntrHJD9Niy6WnlVQ==}
@@ -4609,6 +4630,14 @@ snapshots:
     transitivePeerDependencies:
       - supports-color
 
+  expo-splash-screen@55.0.21(expo@55.0.26)(typescript@5.9.3):
+    dependencies:
+      '@expo/prebuild-config': 55.0.18(expo@55.0.26)(typescript@5.9.3)
+      expo: 55.0.26(@babel/core@7.28.4)(@expo/dom-webview@55.0.6)(react-native@0.83.6(@babel/core@7.28.4)(@types/react@19.2.15)(react@19.2.0))(react@19.2.0)(typescript@5.9.3)
+    transitivePeerDependencies:
+      - supports-color
+      - typescript
+
   expo-sqlite@55.0.16(expo@55.0.26)(react-native@0.83.6(@babel/core@7.28.4)(@types/react@19.2.15)(react@19.2.0))(react@19.2.0):
     dependencies:
       await-lock: 2.2.2
@@ -4621,6 +4650,15 @@ snapshots:
       react: 19.2.0
       react-native: 0.83.6(@babel/core@7.28.4)(@types/react@19.2.15)(react@19.2.0)
       react-native-is-edge-to-edge: 1.2.1(react-native@0.83.6(@babel/core@7.28.4)(@types/react@19.2.15)(react@19.2.0))(react@19.2.0)
+
+  expo-system-ui@55.0.18(expo@55.0.26)(react-native@0.83.6(@babel/core@7.28.4)(@types/react@19.2.15)(react@19.2.0)):
+    dependencies:
+      '@react-native/normalize-colors': 0.83.6
+      debug: 4.4.3
+      expo: 55.0.26(@babel/core@7.28.4)(@expo/dom-webview@55.0.6)(react-native@0.83.6(@babel/core@7.28.4)(@types/react@19.2.15)(react@19.2.0))(react@19.2.0)(typescript@5.9.3)
+      react-native: 0.83.6(@babel/core@7.28.4)(@types/react@19.2.15)(react@19.2.0)
+    transitivePeerDependencies:
+      - supports-color
 
   expo-task-manager@55.0.16(expo@55.0.26)(react-native@0.83.6(@babel/core@7.28.4)(@types/react@19.2.15)(react@19.2.0)):
     dependencies:
