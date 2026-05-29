@@ -40,15 +40,12 @@ export const AppNavigator = () => {
 
   const hydrate = useNotesStore((state) => state.hydrate);
   const syncWithCloud = useNotesStore((state) => state.syncWithCloud);
-  const writingBackgroundColorLight = useNotesStore((state) => state.preferences.writingBackgroundColor);
-  const writingBackgroundColorDark = useNotesStore((state) => state.preferences.writingBackgroundColorDark);
   const autoNewNoteEnabled = useNotesStore((state) => state.preferences.autoNewNoteEnabled);
   const autoNewNoteDelaySeconds = useNotesStore((state) => state.preferences.autoNewNoteDelaySeconds);
   const appStoreScreenshotRoute = useNotesStore((state) => state.preferences.appStoreScreenshotRoute);
   const iCloudSyncEnabled = useNotesStore((state) => state.preferences.iCloudSyncEnabled);
   const { colors, mode } = useTheme();
   const { t } = useTranslation();
-  const writingBackgroundColor = mode === 'dark' ? writingBackgroundColorDark : writingBackgroundColorLight;
   const showNewNote = activeRoute !== 'shuffle';
 
   const openSidebar = useCallback(() => {
@@ -153,7 +150,7 @@ export const AppNavigator = () => {
     setActiveRoute(appStoreScreenshotRoute);
   }, [appStoreScreenshotRoute]);
 
-  const screenBackgroundColor = activeRoute === 'writing' ? writingBackgroundColor : colors.background;
+  const screenBackgroundColor = colors.background;
 
   const renderActiveRoute = useCallback(() => {
     switch (activeRoute) {

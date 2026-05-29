@@ -100,8 +100,8 @@ const translations: Record<LanguageOption, TranslationTree> = {
         dark: '다크',
       },
       writingBackground: {
-        title: '작성 모드 배경색',
-        description: '글 작성 화면의 배경색을 선택하세요.',
+        title: '앱 배경색',
+        description: '모든 화면에 적용할 배경색을 선택하세요.',
       },
       dateFormat: {
         title: '날짜 형식',
@@ -248,8 +248,8 @@ const translations: Record<LanguageOption, TranslationTree> = {
         dark: 'Dark',
       },
       writingBackground: {
-        title: 'Writing background',
-        description: 'Pick a background color for the writing screen.',
+        title: 'App background',
+        description: 'Pick a background color for every screen.',
       },
       dateFormat: {
         title: 'Date format',

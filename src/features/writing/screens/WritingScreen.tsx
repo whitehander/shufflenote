@@ -27,8 +27,7 @@ export const WritingScreen = ({ registerNewNoteHandler }: WritingScreenProps) =>
   const { colors, mode } = useTheme();
   const { height: windowHeight } = useWindowDimensions();
   const { t, language } = useTranslation();
-  const writingBackgroundColor =
-    mode === 'dark' ? preferences.writingBackgroundColorDark : preferences.writingBackgroundColor;
+  const writingBackgroundColor = colors.background;
 
   const [content, setContent] = useState('');
   const [coords, setCoords] = useState<{ latitude: number; longitude: number } | undefined>();
