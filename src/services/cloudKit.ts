@@ -2,11 +2,12 @@ import { Platform } from 'react-native';
 import ShuffleNoteCloudKitModule from '../../modules/shufflenote-cloud-kit/src/ShuffleNoteCloudKitModule';
 import type {
   CloudKitAccountStatus,
+  CloudKitDeletedNoteRecord,
   CloudKitNoteRecord,
   CloudKitRemoteChangeEvent,
   CloudKitSyncResult,
 } from '../../modules/shufflenote-cloud-kit/src/ShuffleNoteCloudKitModule';
-import type { Note } from '@/types/note';
+import type { DeletedNote, Note } from '@/types/note';
 
 const unavailableStatus: CloudKitAccountStatus = 'unavailable';
 
@@ -22,6 +23,11 @@ const normalizeCloudNote = (note: CloudKitNoteRecord): Note => ({
   updatedAt: note.updatedAt ?? note.createdAt,
   latitude: note.latitude ?? null,
   longitude: note.longitude ?? null,
+});
+
+const normalizeDeletedNote = (note: DeletedNote): CloudKitDeletedNoteRecord => ({
+  id: note.id,
+  deletedAt: note.deletedAt,
 });
 
 export class CloudKitService {
@@ -52,7 +58,10 @@ export class CloudKitService {
     return result.success;
   }
 
-  static async syncNotes(notes: Note[]): Promise<CloudKitSyncResult & { notes: Note[] }> {
+  static async syncNotes(
+    notes: Note[],
+    deletedNotes: DeletedNote[] = [],
+  ): Promise<CloudKitSyncResult & { notes: Note[] }> {
     if (!this.isAvailable()) {
       return {
         notes,
@@ -60,6 +69,7 @@ export class CloudKitService {
         downloadedCount: 0,
         deletedNoteIDs: [],
         deletedCount: 0,
+        clearedDeletedNoteIDs: deletedNotes.map((note) => note.id),
         changed: false,
       };
     }
@@ -70,12 +80,16 @@ export class CloudKitService {
     }
 
     await ShuffleNoteCloudKitModule.registerForRemoteNotifications();
-    const result = await ShuffleNoteCloudKitModule.syncNotes(notes.map(normalizeNote));
+    const result = await ShuffleNoteCloudKitModule.syncNotes(
+      notes.map(normalizeNote),
+      deletedNotes.map(normalizeDeletedNote),
+    );
     return {
       ...result,
       notes: result.notes.map(normalizeCloudNote),
       deletedNoteIDs: result.deletedNoteIDs ?? [],
       deletedCount: result.deletedCount ?? 0,
+      clearedDeletedNoteIDs: result.clearedDeletedNoteIDs ?? [],
     };
   }
 

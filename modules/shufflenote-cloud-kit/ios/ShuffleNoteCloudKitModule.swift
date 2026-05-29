@@ -27,6 +27,11 @@ struct ShuffleNoteCloudNote: Record {
   }
 }
 
+struct ShuffleNoteCloudDeletedNote: Record {
+  @Field var id: String = ""
+  @Field var deletedAt: Double = 0
+}
+
 public class ShuffleNoteCloudKitModule: Module {
   private var observer: NSObjectProtocol?
 
@@ -77,10 +82,14 @@ public class ShuffleNoteCloudKitModule: Module {
       return ["success": true]
     }
 
-    AsyncFunction("syncNotes") { (notes: [ShuffleNoteCloudNote]) -> [String: Any] in
+    AsyncFunction("syncNotes") { (notes: [ShuffleNoteCloudNote], deletedNotes: [ShuffleNoteCloudDeletedNote]) -> [String: Any] in
       try await ensureCloudKitReady()
 
       let localNotes = notes.map(normalizeNote)
+      let localDeletedNoteIDs = deletedNotes
+        .filter { !$0.id.isEmpty }
+        .map(\.id)
+      let localDeletedNoteIDSet = Set(localDeletedNoteIDs)
       let remoteChanges = try await fetchChangedNoteRecords()
       let remoteRecords = try await fetchAllNoteRecords()
       let remoteNotes = remoteRecords.compactMap(noteDictionary)
@@ -94,13 +103,16 @@ public class ShuffleNoteCloudKitModule: Module {
       var downloadedCount = 0
 
       for local in localNotes {
-        if let id = local["id"] as? String, !deletedNoteIDSet.contains(id) {
+        if let id = local["id"] as? String, !deletedNoteIDSet.contains(id), !localDeletedNoteIDSet.contains(id) {
           mergedByID[id] = local
         }
       }
 
       for remote in remoteNotes {
         guard let id = remote["id"] as? String else {
+          continue
+        }
+        if localDeletedNoteIDSet.contains(id) {
           continue
         }
         remoteByID[id] = remote
@@ -118,6 +130,9 @@ public class ShuffleNoteCloudKitModule: Module {
       for deletedID in deletedNoteIDs {
         mergedByID.removeValue(forKey: deletedID)
       }
+      for deletedID in localDeletedNoteIDs {
+        mergedByID.removeValue(forKey: deletedID)
+      }
 
       let remoteRecordByID = Dictionary(uniqueKeysWithValues: remoteRecords.map { ($0.recordID.recordName, $0) })
       let notesToUpload = mergedByID.values.filter { note in
@@ -125,6 +140,9 @@ public class ShuffleNoteCloudKitModule: Module {
           return false
         }
         if deletedNoteIDSet.contains(id) {
+          return false
+        }
+        if localDeletedNoteIDSet.contains(id) {
           return false
         }
         guard let remote = remoteByID[id] else {
@@ -136,6 +154,11 @@ public class ShuffleNoteCloudKitModule: Module {
       if !notesToUpload.isEmpty {
         let records = notesToUpload.compactMap { noteRecord(from: $0, existingRecord: remoteRecordByID[$0["id"] as? String ?? ""]) }
         try await saveRecords(records)
+      }
+
+      let recordIDsToDelete = localDeletedNoteIDs.compactMap { remoteRecordByID[$0]?.recordID }
+      if !recordIDsToDelete.isEmpty {
+        try await deleteRecords(recordIDsToDelete)
       }
 
       let mergedNotes = mergedByID.values.sorted { lhs, rhs in
@@ -150,7 +173,8 @@ public class ShuffleNoteCloudKitModule: Module {
         "downloadedCount": downloadedCount,
         "deletedNoteIDs": deletedNoteIDs,
         "deletedCount": deletedNoteIDs.count,
-        "changed": !notesToUpload.isEmpty || downloadedCount > 0 || !deletedNoteIDs.isEmpty,
+        "clearedDeletedNoteIDs": localDeletedNoteIDs,
+        "changed": !notesToUpload.isEmpty || downloadedCount > 0 || !deletedNoteIDs.isEmpty || !localDeletedNoteIDs.isEmpty,
       ]
     }
 

@@ -1,6 +1,7 @@
 import { NativeModule, requireNativeModule } from 'expo';
 import type {
   CloudKitAccountStatus,
+  CloudKitDeletedNoteRecord,
   CloudKitNoteRecord,
   CloudKitRemoteChangeEvent,
   CloudKitSyncResult,
@@ -12,7 +13,7 @@ declare class ShuffleNoteCloudKitModule extends NativeModule<{
   checkAccountStatus(): Promise<CloudKitAccountStatus>;
   ensureSubscription(): Promise<{ success: boolean }>;
   registerForRemoteNotifications(): Promise<{ success: boolean }>;
-  syncNotes(notes: CloudKitNoteRecord[]): Promise<CloudKitSyncResult>;
+  syncNotes(notes: CloudKitNoteRecord[], deletedNotes: CloudKitDeletedNoteRecord[]): Promise<CloudKitSyncResult>;
   saveNotes(notes: CloudKitNoteRecord[]): Promise<{ success: boolean; savedCount: number }>;
   fetchNotes(): Promise<{ notes: CloudKitNoteRecord[] }>;
   deleteAllNotes(): Promise<{ success: boolean; deletedCount: number }>;
@@ -21,6 +22,7 @@ declare class ShuffleNoteCloudKitModule extends NativeModule<{
 export default requireNativeModule<ShuffleNoteCloudKitModule>('ShuffleNoteCloudKit');
 export type {
   CloudKitAccountStatus,
+  CloudKitDeletedNoteRecord,
   CloudKitNoteRecord,
   CloudKitRemoteChangeEvent,
   CloudKitSyncResult,

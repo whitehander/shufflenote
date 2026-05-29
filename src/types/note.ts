@@ -22,6 +22,12 @@ export interface UserPreferences {
   dateFormat: DateFormatOption;
   language: LanguageOption;
   appStoreScreenshotRoute?: AppStoreScreenshotRoute | null;
+  iCloudSyncEnabled: boolean;
+}
+
+export interface DeletedNote {
+  id: string;
+  deletedAt: number;
 }
 
 export type ThemePreference = 'system' | 'light' | 'dark';

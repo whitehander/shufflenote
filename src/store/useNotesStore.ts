@@ -2,6 +2,9 @@ import { create } from 'zustand';
 import { nanoid } from 'nanoid/non-secure';
 import {
   insertNote,
+  deleteNote as removeLocalNote,
+  fetchDeletedNotes,
+  clearSyncedDeletedNotes,
   fetchNotes,
   updateLikeScore,
   replaceSyncedNotes,
@@ -21,6 +24,7 @@ import {
   DEFAULT_DATE_FORMAT,
   DEFAULT_LANGUAGE,
   DEFAULT_APP_STORE_SCREENSHOT_ROUTE,
+  DEFAULT_ICLOUD_SYNC_ENABLED,
 } from '@/constants';
 import type { Note, UserPreferences } from '@/types/note';
 
@@ -34,6 +38,7 @@ interface CloudSyncResult {
   uploadedCount: number;
   downloadedCount: number;
   deletedCount: number;
+  clearedDeletedCount: number;
   changed: boolean;
 }
 
@@ -44,12 +49,15 @@ interface NotesState {
   preferences: UserPreferences;
   hydrate: () => void;
   addNote: (content: string, counts: { characters: number; words: number }, coords?: { latitude: number; longitude: number }) => void;
+  deleteNote: (id: string) => void;
   setLikeScore: (id: string, delta: number) => void;
   updatePreferences: (prefs: Partial<UserPreferences>) => void;
+  setICloudSyncEnabled: (enabled: boolean) => Promise<CloudSyncResult | null>;
   syncWithCloud: () => Promise<CloudSyncResult | null>;
 }
 
 let activeCloudSync: Promise<CloudSyncResult | null> | null = null;
+let pendingCloudSync = false;
 
 export const useNotesStore = create<NotesState>((set, get) => ({
   notes: [],
@@ -71,13 +79,16 @@ export const useNotesStore = create<NotesState>((set, get) => ({
     dateFormat: DEFAULT_DATE_FORMAT,
     language: DEFAULT_LANGUAGE,
     appStoreScreenshotRoute: DEFAULT_APP_STORE_SCREENSHOT_ROUTE,
+    iCloudSyncEnabled: DEFAULT_ICLOUD_SYNC_ENABLED,
   },
   hydrate: () => {
     set({ loading: true });
     const notes = fetchNotes();
     const preferences = fetchPreferences();
     set({ notes, preferences, loading: false });
-    void get().syncWithCloud();
+    if (preferences.iCloudSyncEnabled) {
+      void get().syncWithCloud();
+    }
   },
   addNote: (content, counts, coords) => {
     const now = Date.now();
@@ -95,7 +106,16 @@ export const useNotesStore = create<NotesState>((set, get) => ({
 
     insertNote(note);
     set({ notes: [note, ...get().notes] });
-    void get().syncWithCloud();
+    if (get().preferences.iCloudSyncEnabled) {
+      void get().syncWithCloud();
+    }
+  },
+  deleteNote: (id) => {
+    removeLocalNote(id);
+    set({ notes: get().notes.filter((note) => note.id !== id) });
+    if (get().preferences.iCloudSyncEnabled) {
+      void get().syncWithCloud();
+    }
   },
   setLikeScore: (id, delta) => {
     const updatedAt = Date.now();
@@ -105,60 +125,91 @@ export const useNotesStore = create<NotesState>((set, get) => ({
         note.id === id ? { ...note, likeScore: note.likeScore + delta, updatedAt } : note
       ),
     });
-    void get().syncWithCloud();
+    if (get().preferences.iCloudSyncEnabled) {
+      void get().syncWithCloud();
+    }
   },
   updatePreferences: (patch) => {
     const next = { ...get().preferences, ...patch };
     persistPreferences(next);
     set({ preferences: next });
   },
+  setICloudSyncEnabled: async (enabled) => {
+    const next = { ...get().preferences, iCloudSyncEnabled: enabled };
+    persistPreferences(next);
+    set({ preferences: next });
+
+    if (!enabled) {
+      pendingCloudSync = false;
+      return null;
+    }
+
+    return get().syncWithCloud();
+  },
   syncWithCloud: async () => {
+    if (!get().preferences.iCloudSyncEnabled) {
+      pendingCloudSync = false;
+      return null;
+    }
+
     if (activeCloudSync) {
+      pendingCloudSync = true;
       return activeCloudSync;
     }
 
-    set((state) => ({
-      cloudSync: {
-        ...state.cloudSync,
-        syncing: true,
-        lastError: null,
-      },
-    }));
-
     activeCloudSync = (async () => {
-      try {
-        const result = await CloudKitService.syncNotes(get().notes);
-        removeSyncedNotes(result.deletedNoteIDs ?? []);
-        replaceSyncedNotes(result.notes);
-        const notes = fetchNotes();
-        set({
-          notes,
-          cloudSync: {
-            syncing: false,
-            lastSyncedAt: Date.now(),
-            lastError: null,
-          },
-        });
-        return {
-          uploadedCount: result.uploadedCount,
-          downloadedCount: result.downloadedCount,
-          deletedCount: result.deletedCount,
-          changed: result.changed,
-        };
-      } catch (error) {
-        const message = error instanceof Error ? error.message : String(error);
-        console.error('CloudKit sync failed:', message);
+      let lastResult: CloudSyncResult | null = null;
+
+      do {
+        pendingCloudSync = false;
         set((state) => ({
           cloudSync: {
             ...state.cloudSync,
-            syncing: false,
-            lastError: message,
+            syncing: true,
+            lastError: null,
           },
         }));
-        return null;
-      }
+
+        try {
+          const deletedNotes = fetchDeletedNotes();
+          const result = await CloudKitService.syncNotes(get().notes, deletedNotes);
+          removeSyncedNotes(result.deletedNoteIDs ?? []);
+          replaceSyncedNotes(result.notes);
+          clearSyncedDeletedNotes(result.clearedDeletedNoteIDs ?? []);
+          const notes = fetchNotes();
+          set({
+            notes,
+            cloudSync: {
+              syncing: false,
+              lastSyncedAt: Date.now(),
+              lastError: null,
+            },
+          });
+          lastResult = {
+            uploadedCount: result.uploadedCount,
+            downloadedCount: result.downloadedCount,
+            deletedCount: result.deletedCount,
+            clearedDeletedCount: result.clearedDeletedNoteIDs?.length ?? 0,
+            changed: result.changed,
+          };
+        } catch (error) {
+          const message = error instanceof Error ? error.message : String(error);
+          console.error('CloudKit sync failed:', message);
+          set((state) => ({
+            cloudSync: {
+              ...state.cloudSync,
+              syncing: false,
+              lastError: message,
+            },
+          }));
+          return null;
+        }
+      } while (pendingCloudSync && get().preferences.iCloudSyncEnabled);
+
+      return lastResult;
     })().finally(() => {
       activeCloudSync = null;
+      pendingCloudSync = false;
     });
 
     return activeCloudSync;

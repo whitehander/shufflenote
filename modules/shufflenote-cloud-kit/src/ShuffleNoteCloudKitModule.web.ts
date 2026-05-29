@@ -1,5 +1,5 @@
 import { NativeModule, registerWebModule } from 'expo';
-import type { CloudKitNoteRecord } from './ShuffleNoteCloudKit.types';
+import type { CloudKitDeletedNoteRecord, CloudKitNoteRecord } from './ShuffleNoteCloudKit.types';
 
 class ShuffleNoteCloudKitModule extends NativeModule {
   async checkAccountStatus() {
@@ -14,8 +14,16 @@ class ShuffleNoteCloudKitModule extends NativeModule {
     return { success: false };
   }
 
-  async syncNotes(notes: CloudKitNoteRecord[]) {
-    return { notes, uploadedCount: 0, downloadedCount: 0, deletedNoteIDs: [], deletedCount: 0, changed: false };
+  async syncNotes(notes: CloudKitNoteRecord[], deletedNotes: CloudKitDeletedNoteRecord[]) {
+    return {
+      notes,
+      uploadedCount: 0,
+      downloadedCount: 0,
+      deletedNoteIDs: [],
+      deletedCount: 0,
+      clearedDeletedNoteIDs: deletedNotes.map((note) => note.id),
+      changed: false,
+    };
   }
 
   async saveNotes(notes: CloudKitNoteRecord[]) {

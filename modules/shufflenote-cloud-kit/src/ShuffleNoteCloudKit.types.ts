@@ -19,12 +19,18 @@ export interface CloudKitNoteRecord {
   wordCount: number;
 }
 
+export interface CloudKitDeletedNoteRecord {
+  id: string;
+  deletedAt: number;
+}
+
 export interface CloudKitSyncResult {
   notes: CloudKitNoteRecord[];
   uploadedCount: number;
   downloadedCount: number;
   deletedNoteIDs: string[];
   deletedCount: number;
+  clearedDeletedNoteIDs: string[];
   changed: boolean;
 }
 

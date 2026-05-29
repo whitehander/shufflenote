@@ -9,6 +9,7 @@ export const DEFAULT_THEME_PREFERENCE = 'system';
 export const DEFAULT_DATE_FORMAT = 'YMD';
 export const DEFAULT_LANGUAGE = 'ko';
 export const DEFAULT_APP_STORE_SCREENSHOT_ROUTE = null;
+export const DEFAULT_ICLOUD_SYNC_ENABLED = false;
 
 export const WRITING_BACKGROUND_COLORS_LIGHT = [
   '#ffffff',
@@ -52,5 +53,6 @@ export const LANGUAGE_LABELS = {
 
 export const TABLES = {
   notes: 'notes',
+  deletedNotes: 'deleted_notes',
   preferences: 'user_preferences',
 } as const;

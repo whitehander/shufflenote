@@ -20,13 +20,14 @@ class ShuffleNoteCloudKitModule : Module() {
       mapOf("success" to false)
     }
 
-    AsyncFunction("syncNotes") { notes: List<Map<String, Any?>> ->
+    AsyncFunction("syncNotes") { notes: List<Map<String, Any?>>, deletedNotes: List<Map<String, Any?>> ->
       mapOf(
         "notes" to notes,
         "uploadedCount" to 0,
         "downloadedCount" to 0,
         "deletedNoteIDs" to emptyList<String>(),
         "deletedCount" to 0,
+        "clearedDeletedNoteIDs" to deletedNotes.mapNotNull { it["id"] as? String },
         "changed" to false
       )
     }

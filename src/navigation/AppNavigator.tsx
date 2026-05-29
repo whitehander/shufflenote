@@ -45,6 +45,7 @@ export const AppNavigator = () => {
   const autoNewNoteEnabled = useNotesStore((state) => state.preferences.autoNewNoteEnabled);
   const autoNewNoteDelaySeconds = useNotesStore((state) => state.preferences.autoNewNoteDelaySeconds);
   const appStoreScreenshotRoute = useNotesStore((state) => state.preferences.appStoreScreenshotRoute);
+  const iCloudSyncEnabled = useNotesStore((state) => state.preferences.iCloudSyncEnabled);
   const { colors, mode } = useTheme();
   const { t } = useTranslation();
   const writingBackgroundColor = mode === 'dark' ? writingBackgroundColorDark : writingBackgroundColorLight;
@@ -131,9 +132,11 @@ export const AppNavigator = () => {
   }, [hydrate]);
 
   useEffect(() => {
-    void CloudKitService.ensureSubscription().catch((error) => {
-      console.error('CloudKit subscription setup failed:', error instanceof Error ? error.message : String(error));
-    });
+    if (iCloudSyncEnabled) {
+      void CloudKitService.ensureSubscription().catch((error) => {
+        console.error('CloudKit subscription setup failed:', error instanceof Error ? error.message : String(error));
+      });
+    }
     const subscription = CloudKitService.subscribeToRemoteChanges(() => {
       void syncWithCloud();
     });
@@ -141,7 +144,7 @@ export const AppNavigator = () => {
     return () => {
       subscription.remove();
     };
-  }, [syncWithCloud]);
+  }, [iCloudSyncEnabled, syncWithCloud]);
 
   useEffect(() => {
     if (!appStoreScreenshotRoute) {
@@ -177,7 +180,9 @@ export const AppNavigator = () => {
       }
 
       if (nextState === 'active') {
-        void syncWithCloud();
+        if (iCloudSyncEnabled) {
+          void syncWithCloud();
+        }
         const last = lastBackgroundTime.current;
         lastBackgroundTime.current = null;
         if (!autoNewNoteEnabled || last == null) {
@@ -193,7 +198,7 @@ export const AppNavigator = () => {
     return () => {
       subscription.remove();
     };
-  }, [autoNewNoteEnabled, autoNewNoteDelaySeconds, triggerNewNote]);
+  }, [autoNewNoteEnabled, autoNewNoteDelaySeconds, iCloudSyncEnabled, syncWithCloud, triggerNewNote]);
 
 
   return (
