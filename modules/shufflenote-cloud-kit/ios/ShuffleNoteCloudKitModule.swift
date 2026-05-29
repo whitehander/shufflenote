@@ -5,6 +5,7 @@ import UIKit
 private let cloudKitZoneName = "ShuffleNoteZone"
 private let cloudKitRecordType = "Note"
 private let cloudKitSubscriptionID = "ShuffleNoteZoneSubscription"
+private let cloudKitChangeTokenDefaultsKey = "ShuffleNoteCloudKitServerChangeToken"
 
 extension Notification.Name {
   static let shuffleNoteCloudKitRemoteChange = Notification.Name("ShuffleNoteCloudKitRemoteChange")
@@ -80,15 +81,20 @@ public class ShuffleNoteCloudKitModule: Module {
       try await ensureCloudKitReady()
 
       let localNotes = notes.map(normalizeNote)
+      let remoteChanges = try await fetchChangedNoteRecords()
       let remoteRecords = try await fetchAllNoteRecords()
       let remoteNotes = remoteRecords.compactMap(noteDictionary)
+      let deletedNoteIDs = remoteChanges.deletedRecordIDs
+        .filter { $0.zoneID == zoneID() }
+        .map(\.recordName)
+      let deletedNoteIDSet = Set(deletedNoteIDs)
 
       var mergedByID: [String: [String: Any]] = [:]
       var remoteByID: [String: [String: Any]] = [:]
       var downloadedCount = 0
 
       for local in localNotes {
-        if let id = local["id"] as? String {
+        if let id = local["id"] as? String, !deletedNoteIDSet.contains(id) {
           mergedByID[id] = local
         }
       }
@@ -109,9 +115,16 @@ public class ShuffleNoteCloudKitModule: Module {
         }
       }
 
+      for deletedID in deletedNoteIDs {
+        mergedByID.removeValue(forKey: deletedID)
+      }
+
       let remoteRecordByID = Dictionary(uniqueKeysWithValues: remoteRecords.map { ($0.recordID.recordName, $0) })
       let notesToUpload = mergedByID.values.filter { note in
         guard let id = note["id"] as? String else {
+          return false
+        }
+        if deletedNoteIDSet.contains(id) {
           return false
         }
         guard let remote = remoteByID[id] else {
@@ -135,7 +148,9 @@ public class ShuffleNoteCloudKitModule: Module {
         "notes": mergedNotes,
         "uploadedCount": notesToUpload.count,
         "downloadedCount": downloadedCount,
-        "changed": !notesToUpload.isEmpty || downloadedCount > 0,
+        "deletedNoteIDs": deletedNoteIDs,
+        "deletedCount": deletedNoteIDs.count,
+        "changed": !notesToUpload.isEmpty || downloadedCount > 0 || !deletedNoteIDs.isEmpty,
       ]
     }
 
@@ -252,6 +267,18 @@ private struct CloudKitUnavailableError: LocalizedError {
   var errorDescription: String? {
     "iCloud account not available: \(status)"
   }
+}
+
+private struct CloudKitZoneChanges {
+  let records: [CKRecord]
+  let deletedRecordIDs: [CKRecord.ID]
+}
+
+private struct CloudKitZoneChangesPage {
+  let records: [CKRecord]
+  let deletedRecordIDs: [CKRecord.ID]
+  let serverChangeToken: CKServerChangeToken?
+  let moreComing: Bool
 }
 
 private func ensureRecordZone() async throws {
@@ -417,6 +444,120 @@ private func deleteRecords(_ recordIDs: [CKRecord.ID]) async throws {
     }
     database().add(operation)
   }
+}
+
+private func fetchChangedNoteRecords() async throws -> CloudKitZoneChanges {
+  do {
+    return try await fetchChangedNoteRecords(from: storedServerChangeToken())
+  } catch let error as CKError where error.code == .changeTokenExpired {
+    clearStoredServerChangeToken()
+    return try await fetchChangedNoteRecords(from: nil)
+  }
+}
+
+private func fetchChangedNoteRecords(from initialToken: CKServerChangeToken?) async throws -> CloudKitZoneChanges {
+  var accumulatedRecords: [CKRecord] = []
+  var accumulatedDeletedIDs: [CKRecord.ID] = []
+  var token = initialToken
+  var moreComing = false
+
+  repeat {
+    let page = try await fetchChangedNoteRecordsPage(previousServerChangeToken: token)
+    accumulatedRecords.append(contentsOf: page.records)
+    accumulatedDeletedIDs.append(contentsOf: page.deletedRecordIDs)
+    if let serverChangeToken = page.serverChangeToken {
+      token = serverChangeToken
+      storeServerChangeToken(serverChangeToken)
+    }
+    moreComing = page.moreComing
+  } while moreComing
+
+  return CloudKitZoneChanges(records: accumulatedRecords, deletedRecordIDs: accumulatedDeletedIDs)
+}
+
+private func fetchChangedNoteRecordsPage(previousServerChangeToken: CKServerChangeToken?) async throws -> CloudKitZoneChangesPage {
+  try await withCheckedThrowingContinuation { continuation in
+    let configuration = CKFetchRecordZoneChangesOperation.ZoneConfiguration()
+    configuration.previousServerChangeToken = previousServerChangeToken
+    configuration.resultsLimit = 200
+
+    let currentZoneID = zoneID()
+    let operation = CKFetchRecordZoneChangesOperation(
+      recordZoneIDs: [currentZoneID],
+      configurationsByRecordZoneID: [currentZoneID: configuration]
+    )
+
+    let lock = NSLock()
+    var fetchedRecords: [CKRecord] = []
+    var deletedRecordIDs: [CKRecord.ID] = []
+    var serverChangeToken: CKServerChangeToken?
+    var moreComing = false
+    var zoneError: Error?
+
+    operation.recordChangedBlock = { record in
+      guard record.recordType == cloudKitRecordType else {
+        return
+      }
+      lock.lock()
+      fetchedRecords.append(record)
+      lock.unlock()
+    }
+
+    operation.recordWithIDWasDeletedBlock = { recordID, recordType in
+      guard recordType == cloudKitRecordType else {
+        return
+      }
+      lock.lock()
+      deletedRecordIDs.append(recordID)
+      lock.unlock()
+    }
+
+    operation.recordZoneFetchCompletionBlock = { _, token, _, hasMoreChanges, error in
+      lock.lock()
+      zoneError = error
+      serverChangeToken = token
+      moreComing = hasMoreChanges
+      lock.unlock()
+    }
+
+    operation.fetchRecordZoneChangesCompletionBlock = { error in
+      lock.lock()
+      let result = CloudKitZoneChangesPage(
+        records: fetchedRecords,
+        deletedRecordIDs: deletedRecordIDs,
+        serverChangeToken: serverChangeToken,
+        moreComing: moreComing
+      )
+      let finalError = error ?? zoneError
+      lock.unlock()
+
+      if let finalError {
+        continuation.resume(throwing: finalError)
+        return
+      }
+      continuation.resume(returning: result)
+    }
+
+    database().add(operation)
+  }
+}
+
+private func storedServerChangeToken() -> CKServerChangeToken? {
+  guard let data = UserDefaults.standard.data(forKey: cloudKitChangeTokenDefaultsKey) else {
+    return nil
+  }
+  return try? NSKeyedUnarchiver.unarchivedObject(ofClass: CKServerChangeToken.self, from: data)
+}
+
+private func storeServerChangeToken(_ token: CKServerChangeToken) {
+  guard let data = try? NSKeyedArchiver.archivedData(withRootObject: token, requiringSecureCoding: true) else {
+    return
+  }
+  UserDefaults.standard.set(data, forKey: cloudKitChangeTokenDefaultsKey)
+}
+
+private func clearStoredServerChangeToken() {
+  UserDefaults.standard.removeObject(forKey: cloudKitChangeTokenDefaultsKey)
 }
 
 private func normalizeNote(_ note: ShuffleNoteCloudNote) -> [String: Any] {

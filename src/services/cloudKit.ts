@@ -58,6 +58,8 @@ export class CloudKitService {
         notes,
         uploadedCount: 0,
         downloadedCount: 0,
+        deletedNoteIDs: [],
+        deletedCount: 0,
         changed: false,
       };
     }
@@ -72,6 +74,8 @@ export class CloudKitService {
     return {
       ...result,
       notes: result.notes.map(normalizeCloudNote),
+      deletedNoteIDs: result.deletedNoteIDs ?? [],
+      deletedCount: result.deletedCount ?? 0,
     };
   }
 

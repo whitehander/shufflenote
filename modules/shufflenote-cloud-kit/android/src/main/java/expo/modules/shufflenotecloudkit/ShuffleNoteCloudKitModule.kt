@@ -25,6 +25,8 @@ class ShuffleNoteCloudKitModule : Module() {
         "notes" to notes,
         "uploadedCount" to 0,
         "downloadedCount" to 0,
+        "deletedNoteIDs" to emptyList<String>(),
+        "deletedCount" to 0,
         "changed" to false
       )
     }

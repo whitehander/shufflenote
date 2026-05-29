@@ -189,6 +189,19 @@ export const replaceSyncedNotes = (notes: Note[]) => {
   }
 };
 
+export const removeSyncedNotes = (ids: string[]) => {
+  if (ids.length === 0) {
+    return;
+  }
+
+  bootstrapDatabase();
+  const database = getDatabase();
+
+  for (const id of ids) {
+    database.runSync(`DELETE FROM ${TABLES.notes} WHERE id = ?`, id);
+  }
+};
+
 export const fetchPreferences = (): UserPreferences => {
   bootstrapDatabase();
   const database = getDatabase();

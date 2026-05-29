@@ -231,7 +231,7 @@ export const SettingsScreen = () => {
               Alert.alert(
                 t('common.success'),
                 t('settings.dataManagement.sync.success', {
-                  count: result.uploadedCount + result.downloadedCount,
+                  count: result.uploadedCount + result.downloadedCount + result.deletedCount,
                 }),
               );
             });

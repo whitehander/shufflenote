@@ -15,7 +15,7 @@ class ShuffleNoteCloudKitModule extends NativeModule {
   }
 
   async syncNotes(notes: CloudKitNoteRecord[]) {
-    return { notes, uploadedCount: 0, downloadedCount: 0, changed: false };
+    return { notes, uploadedCount: 0, downloadedCount: 0, deletedNoteIDs: [], deletedCount: 0, changed: false };
   }
 
   async saveNotes(notes: CloudKitNoteRecord[]) {

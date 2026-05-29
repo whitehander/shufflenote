@@ -5,6 +5,7 @@ import {
   fetchNotes,
   updateLikeScore,
   replaceSyncedNotes,
+  removeSyncedNotes,
   fetchPreferences,
   updatePreferences as persistPreferences,
 } from '@/services/database';
@@ -38,7 +39,7 @@ interface NotesState {
   addNote: (content: string, counts: { characters: number; words: number }, coords?: { latitude: number; longitude: number }) => void;
   setLikeScore: (id: string, delta: number) => void;
   updatePreferences: (prefs: Partial<UserPreferences>) => void;
-  syncWithCloud: () => Promise<{ uploadedCount: number; downloadedCount: number; changed: boolean } | null>;
+  syncWithCloud: () => Promise<{ uploadedCount: number; downloadedCount: number; deletedCount: number; changed: boolean } | null>;
 }
 
 export const useNotesStore = create<NotesState>((set, get) => ({
@@ -117,6 +118,7 @@ export const useNotesStore = create<NotesState>((set, get) => ({
 
     try {
       const result = await CloudKitService.syncNotes(get().notes);
+      removeSyncedNotes(result.deletedNoteIDs ?? []);
       replaceSyncedNotes(result.notes);
       const notes = fetchNotes();
       set({
@@ -130,6 +132,7 @@ export const useNotesStore = create<NotesState>((set, get) => ({
       return {
         uploadedCount: result.uploadedCount,
         downloadedCount: result.downloadedCount,
+        deletedCount: result.deletedCount,
         changed: result.changed,
       };
     } catch (error) {

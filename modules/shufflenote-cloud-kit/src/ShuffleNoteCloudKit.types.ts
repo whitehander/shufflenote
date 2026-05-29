@@ -23,6 +23,8 @@ export interface CloudKitSyncResult {
   notes: CloudKitNoteRecord[];
   uploadedCount: number;
   downloadedCount: number;
+  deletedNoteIDs: string[];
+  deletedCount: number;
   changed: boolean;
 }
 
