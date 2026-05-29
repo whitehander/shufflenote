@@ -392,67 +392,9 @@ private func saveSubscription() async throws {
   }
 }
 
-private func fetchAllNoteRecords(cursor: CKQueryOperation.Cursor? = nil) async throws -> [CKRecord] {
-  try await withCheckedThrowingContinuation { continuation in
-    var fetchedRecords: [CKRecord] = []
-    let operation: CKQueryOperation
-
-    if let cursor {
-      operation = CKQueryOperation(cursor: cursor)
-    } else {
-      let query = CKQuery(recordType: cloudKitRecordType, predicate: NSPredicate(value: true))
-      query.sortDescriptors = [NSSortDescriptor(key: "createdAt", ascending: false)]
-      operation = CKQueryOperation(query: query)
-      operation.zoneID = zoneID()
-    }
-
-    operation.recordFetchedBlock = { record in
-      fetchedRecords.append(record)
-    }
-
-    operation.queryCompletionBlock = { nextCursor, error in
-      if let error {
-        if isMissingRecordTypeError(error) {
-          continuation.resume(returning: fetchedRecords)
-          return
-        }
-        continuation.resume(throwing: error)
-        return
-      }
-
-      guard let nextCursor else {
-        continuation.resume(returning: fetchedRecords)
-        return
-      }
-
-      Task {
-        do {
-          let nextRecords = try await fetchAllNoteRecords(cursor: nextCursor)
-          continuation.resume(returning: fetchedRecords + nextRecords)
-        } catch {
-          continuation.resume(throwing: error)
-        }
-      }
-    }
-
-    database().add(operation)
-  }
-}
-
-private func isMissingRecordTypeError(_ error: Error) -> Bool {
-  guard let cloudError = error as? CKError else {
-    return false
-  }
-
-  let descriptions = [
-    cloudError.localizedDescription,
-    cloudError.userInfo[NSLocalizedDescriptionKey] as? String,
-    cloudError.userInfo[NSDebugDescriptionErrorKey] as? String,
-  ].compactMap { $0 }
-
-  return descriptions.contains { description in
-    description.contains("Did not find record type") && description.contains(cloudKitRecordType)
-  }
+private func fetchAllNoteRecords() async throws -> [CKRecord] {
+  let changes = try await fetchChangedNoteRecords(from: nil, shouldStoreServerChangeToken: false)
+  return changes.records
 }
 
 private func saveRecords(_ records: [CKRecord]) async throws {
@@ -494,14 +436,17 @@ private func deleteRecords(_ recordIDs: [CKRecord.ID]) async throws {
 
 private func fetchChangedNoteRecords() async throws -> CloudKitZoneChanges {
   do {
-    return try await fetchChangedNoteRecords(from: storedServerChangeToken())
+    return try await fetchChangedNoteRecords(from: storedServerChangeToken(), shouldStoreServerChangeToken: true)
   } catch let error as CKError where error.code == .changeTokenExpired {
     clearStoredServerChangeToken()
-    return try await fetchChangedNoteRecords(from: nil)
+    return try await fetchChangedNoteRecords(from: nil, shouldStoreServerChangeToken: true)
   }
 }
 
-private func fetchChangedNoteRecords(from initialToken: CKServerChangeToken?) async throws -> CloudKitZoneChanges {
+private func fetchChangedNoteRecords(
+  from initialToken: CKServerChangeToken?,
+  shouldStoreServerChangeToken: Bool
+) async throws -> CloudKitZoneChanges {
   var accumulatedRecords: [CKRecord] = []
   var accumulatedDeletedIDs: [CKRecord.ID] = []
   var token = initialToken
@@ -513,7 +458,9 @@ private func fetchChangedNoteRecords(from initialToken: CKServerChangeToken?) as
     accumulatedDeletedIDs.append(contentsOf: page.deletedRecordIDs)
     if let serverChangeToken = page.serverChangeToken {
       token = serverChangeToken
-      storeServerChangeToken(serverChangeToken)
+      if shouldStoreServerChangeToken {
+        storeServerChangeToken(serverChangeToken)
+      }
     }
     moreComing = page.moreComing
   } while moreComing
