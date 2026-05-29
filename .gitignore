@@ -29,6 +29,8 @@ yarn-error.*
 # macOS
 .DS_Store
 *.pem
+macos/.build/
+macos/build/
 
 # local env files
 .env*.local

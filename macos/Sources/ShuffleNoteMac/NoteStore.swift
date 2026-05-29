@@ -1,0 +1,251 @@
+import Combine
+import Foundation
+import SQLite3
+
+@MainActor
+final class NoteStore: ObservableObject {
+  @Published private(set) var notes: [Note] = []
+
+  private var db: OpaquePointer?
+  private let databaseURL: URL
+
+  init(databaseURL: URL = NoteStore.defaultDatabaseURL()) {
+    self.databaseURL = databaseURL
+    openDatabase()
+    bootstrapDatabase()
+    reload()
+  }
+
+  func reload() {
+    notes = fetchNotes()
+  }
+
+  @discardableResult
+  func addNote(content: String) -> Note? {
+    let trimmed = content.trimmingCharacters(in: .whitespacesAndNewlines)
+    guard !trimmed.isEmpty else {
+      return nil
+    }
+
+    let now = currentTimestamp()
+    let counts = createCounts(for: content)
+    let note = Note(
+      id: UUID().uuidString,
+      content: content,
+      createdAt: now,
+      updatedAt: now,
+      likeScore: 0,
+      characterCount: counts.characters,
+      wordCount: counts.words
+    )
+
+    execute(
+      """
+      INSERT OR REPLACE INTO notes
+      (id, content, createdAt, updatedAt, likeScore, characterCount, wordCount)
+      VALUES (?, ?, ?, ?, ?, ?, ?)
+      """,
+      bindings: [
+        .text(note.id),
+        .text(note.content),
+        .int64(note.createdAt),
+        .int64(note.updatedAt),
+        .int(note.likeScore),
+        .int(note.characterCount),
+        .int(note.wordCount)
+      ]
+    )
+    reload()
+    return note
+  }
+
+  func updateNote(id: String, content: String) {
+    let counts = createCounts(for: content)
+    execute(
+      """
+      UPDATE notes
+      SET content = ?,
+          characterCount = ?,
+          wordCount = ?,
+          updatedAt = ?
+      WHERE id = ?
+      """,
+      bindings: [
+        .text(content),
+        .int(counts.characters),
+        .int(counts.words),
+        .int64(currentTimestamp()),
+        .text(id)
+      ]
+    )
+    reload()
+  }
+
+  func deleteNote(id: String) {
+    execute("DELETE FROM notes WHERE id = ?", bindings: [.text(id)])
+    reload()
+  }
+
+  func adjustLikeScore(id: String, delta: Int) {
+    execute(
+      """
+      UPDATE notes
+      SET likeScore = likeScore + ?,
+          updatedAt = ?
+      WHERE id = ?
+      """,
+      bindings: [
+        .int(delta),
+        .int64(currentTimestamp()),
+        .text(id)
+      ]
+    )
+    reload()
+  }
+
+  private func openDatabase() {
+    do {
+      try FileManager.default.createDirectory(
+        at: databaseURL.deletingLastPathComponent(),
+        withIntermediateDirectories: true
+      )
+    } catch {
+      fatalError("Failed to create database directory: \(error)")
+    }
+
+    if sqlite3_open(databaseURL.path, &db) != SQLITE_OK {
+      fatalError("Failed to open database at \(databaseURL.path)")
+    }
+  }
+
+  private func bootstrapDatabase() {
+    exec(
+      """
+      PRAGMA journal_mode = WAL;
+      CREATE TABLE IF NOT EXISTS notes (
+        id TEXT PRIMARY KEY NOT NULL,
+        content TEXT NOT NULL,
+        createdAt INTEGER NOT NULL,
+        updatedAt INTEGER NOT NULL DEFAULT 0,
+        likeScore INTEGER DEFAULT 0,
+        latitude REAL,
+        longitude REAL,
+        characterCount INTEGER DEFAULT 0,
+        wordCount INTEGER DEFAULT 0
+      );
+      CREATE TABLE IF NOT EXISTS deleted_notes (
+        id TEXT PRIMARY KEY NOT NULL,
+        deletedAt INTEGER NOT NULL
+      );
+      """
+    )
+  }
+
+  private func fetchNotes() -> [Note] {
+    var statement: OpaquePointer?
+    let sql = """
+    SELECT id, content, createdAt, updatedAt, likeScore, characterCount, wordCount
+    FROM notes
+    ORDER BY createdAt DESC
+    """
+
+    guard sqlite3_prepare_v2(db, sql, -1, &statement, nil) == SQLITE_OK else {
+      return []
+    }
+    defer { sqlite3_finalize(statement) }
+
+    var result: [Note] = []
+    while sqlite3_step(statement) == SQLITE_ROW {
+      let id = columnText(statement, 0)
+      let content = columnText(statement, 1)
+      let createdAt = sqlite3_column_int64(statement, 2)
+      let updatedAt = sqlite3_column_int64(statement, 3)
+      let likeScore = Int(sqlite3_column_int(statement, 4))
+      let characterCount = Int(sqlite3_column_int(statement, 5))
+      let wordCount = Int(sqlite3_column_int(statement, 6))
+
+      result.append(
+        Note(
+          id: id,
+          content: content,
+          createdAt: createdAt,
+          updatedAt: updatedAt,
+          likeScore: likeScore,
+          characterCount: characterCount,
+          wordCount: wordCount
+        )
+      )
+    }
+
+    return result
+  }
+
+  private func exec(_ sql: String) {
+    var errorMessage: UnsafeMutablePointer<CChar>?
+    if sqlite3_exec(db, sql, nil, nil, &errorMessage) != SQLITE_OK {
+      let message = errorMessage.map { String(cString: $0) } ?? "unknown SQLite error"
+      sqlite3_free(errorMessage)
+      assertionFailure(message)
+    }
+  }
+
+  private func execute(_ sql: String, bindings: [SQLiteBinding]) {
+    var statement: OpaquePointer?
+    guard sqlite3_prepare_v2(db, sql, -1, &statement, nil) == SQLITE_OK else {
+      return
+    }
+    defer { sqlite3_finalize(statement) }
+
+    for (index, binding) in bindings.enumerated() {
+      bind(binding, to: statement, at: Int32(index + 1))
+    }
+
+    if sqlite3_step(statement) != SQLITE_DONE {
+      assertionFailure(lastErrorMessage)
+    }
+  }
+
+  private func bind(_ binding: SQLiteBinding, to statement: OpaquePointer?, at index: Int32) {
+    switch binding {
+    case .text(let value):
+      sqlite3_bind_text(statement, index, value, -1, sqliteTransient)
+    case .int(let value):
+      sqlite3_bind_int(statement, index, Int32(value))
+    case .int64(let value):
+      sqlite3_bind_int64(statement, index, value)
+    }
+  }
+
+  private func columnText(_ statement: OpaquePointer?, _ index: Int32) -> String {
+    guard let value = sqlite3_column_text(statement, index) else {
+      return ""
+    }
+    return String(cString: value)
+  }
+
+  private var lastErrorMessage: String {
+    guard let message = sqlite3_errmsg(db) else {
+      return "unknown SQLite error"
+    }
+    return String(cString: message)
+  }
+
+  private func currentTimestamp() -> Int64 {
+    Int64(Date().timeIntervalSince1970 * 1000)
+  }
+
+  static func defaultDatabaseURL() -> URL {
+    let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+    return support
+      .appendingPathComponent("ShuffleNoteMac", isDirectory: true)
+      .appendingPathComponent("shufflenote.db")
+  }
+}
+
+private enum SQLiteBinding {
+  case text(String)
+  case int(Int)
+  case int64(Int64)
+}
+
+private let sqliteTransient = unsafeBitCast(-1, to: sqlite3_destructor_type.self)
