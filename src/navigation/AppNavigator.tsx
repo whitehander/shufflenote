@@ -3,6 +3,7 @@ import { Animated, AppState, Keyboard, PanResponder, StyleSheet, Text, Touchable
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
+import { GlassSurface } from '@/components/GlassSurface';
 import { WritingScreen } from '@/features/writing/screens/WritingScreen';
 import { ShuffleScreen } from '@/features/shuffle/screens/ShuffleScreen';
 import { RankingScreen } from '@/features/ranking/screens/RankingScreen';
@@ -184,76 +185,87 @@ export const AppNavigator = () => {
         style={[
           styles.sidebar,
           {
-            paddingTop: insets.top + 12,
             transform: [{ translateX }],
-            backgroundColor: colors.sidebarBackground,
           },
         ]}
       >
-        <View style={styles.sidebarHeader}>
-          <Text style={[styles.sidebarAppName, { color: colors.sidebarTextActive }]}>ShuffleNote</Text>
-        </View>
-        {MAIN_ROUTES.map((route, index) => {
-          const focused = route.key === activeRoute;
-          return (
-            <View key={route.key}>
-              <TouchableOpacity
-                style={[
-                  styles.sidebarItem,
-                  { backgroundColor: colors.sidebarBackground },
-                  focused && { backgroundColor: colors.sidebarItemActiveBackground },
-                ]}
-                onPress={() => handleRouteChange(route.key)}
-                activeOpacity={0.8}
-              >
-                <Ionicons
-                  name={route.icon}
-                  size={18}
-                  color={focused ? colors.sidebarTextActive : colors.sidebarText}
-                />
-                <Animated.Text
-                  style={[styles.sidebarLabel, { color: focused ? colors.sidebarTextActive : colors.sidebarText }]}
-                >
-                  {t(`nav.tabs.${route.key}`)}
-                </Animated.Text>
-              </TouchableOpacity>
-              {index < MAIN_ROUTES.length - 1 && (
-                <LinearGradient
-                  colors={[colors.sidebarBackground, colors.sidebarText + '40']}
-                  start={{ x: 0, y: 0 }}
-                  end={{ x: 1, y: 0 }}
-                  style={styles.sidebarSeparator}
-                />
-              )}
-            </View>
-          );
-        })}
-
-        <View style={styles.sidebarFooterSpacer} />
-        <LinearGradient
-          colors={[colors.sidebarBackground, colors.sidebarText + '40']}
-          start={{ x: 0, y: 0 }}
-          end={{ x: 1, y: 0 }}
-          style={styles.sidebarSeparator}
-        />
-        <TouchableOpacity
+        <GlassSurface
+          colorScheme="dark"
+          fallbackStyle={{ backgroundColor: colors.sidebarBackground }}
           style={[
-            styles.sidebarItem,
-            { backgroundColor: colors.sidebarBackground },
-            activeRoute === 'settings' && { backgroundColor: colors.sidebarItemActiveBackground },
+            styles.sidebarGlass,
+            {
+              borderColor: colors.glassBorder,
+              paddingTop: insets.top + 12,
+            },
           ]}
-          onPress={() => handleRouteChange('settings')}
-          activeOpacity={0.8}
+          tintColor={colors.sidebarBackground}
         >
-          <Ionicons
-            name="settings"
-            size={18}
-            color={activeRoute === 'settings' ? colors.sidebarTextActive : colors.sidebarText}
+          <View style={styles.sidebarHeader}>
+            <Text style={[styles.sidebarAppName, { color: colors.sidebarTextActive }]}>ShuffleNote</Text>
+          </View>
+          {MAIN_ROUTES.map((route, index) => {
+            const focused = route.key === activeRoute;
+            return (
+              <View key={route.key}>
+                <TouchableOpacity
+                  style={[
+                    styles.sidebarItem,
+                    { backgroundColor: 'transparent' },
+                    focused && { backgroundColor: colors.sidebarItemActiveBackground },
+                  ]}
+                  onPress={() => handleRouteChange(route.key)}
+                  activeOpacity={0.8}
+                >
+                  <Ionicons
+                    name={route.icon}
+                    size={18}
+                    color={focused ? colors.sidebarTextActive : colors.sidebarText}
+                  />
+                  <Animated.Text
+                    style={[styles.sidebarLabel, { color: focused ? colors.sidebarTextActive : colors.sidebarText }]}
+                  >
+                    {t(`nav.tabs.${route.key}`)}
+                  </Animated.Text>
+                </TouchableOpacity>
+                {index < MAIN_ROUTES.length - 1 && (
+                  <LinearGradient
+                    colors={[colors.glassBorder, 'transparent']}
+                    start={{ x: 0, y: 0 }}
+                    end={{ x: 1, y: 0 }}
+                    style={styles.sidebarSeparator}
+                  />
+                )}
+              </View>
+            );
+          })}
+
+          <View style={styles.sidebarFooterSpacer} />
+          <LinearGradient
+            colors={[colors.glassBorder, 'transparent']}
+            start={{ x: 0, y: 0 }}
+            end={{ x: 1, y: 0 }}
+            style={styles.sidebarSeparator}
           />
-          <Text style={[styles.sidebarLabel, { color: activeRoute === 'settings' ? colors.sidebarTextActive : colors.sidebarText }]}>
-            {t('nav.tabs.settings')}
-          </Text>
-        </TouchableOpacity>
+          <TouchableOpacity
+            style={[
+              styles.sidebarItem,
+              { backgroundColor: 'transparent' },
+              activeRoute === 'settings' && { backgroundColor: colors.sidebarItemActiveBackground },
+            ]}
+            onPress={() => handleRouteChange('settings')}
+            activeOpacity={0.8}
+          >
+            <Ionicons
+              name="settings"
+              size={18}
+              color={activeRoute === 'settings' ? colors.sidebarTextActive : colors.sidebarText}
+            />
+            <Text style={[styles.sidebarLabel, { color: activeRoute === 'settings' ? colors.sidebarTextActive : colors.sidebarText }]}>
+              {t('nav.tabs.settings')}
+            </Text>
+          </TouchableOpacity>
+        </GlassSurface>
       </Animated.View>
 
       {sidebarOpen && (
@@ -279,31 +291,42 @@ export const AppNavigator = () => {
         </View>
       </View>
 
-      <View
-        style={[styles.topBarContainer, { paddingTop: insets.top + 12, backgroundColor: screenBackgroundColor }]}
-        pointerEvents="box-none"
-      >
+      <View style={[styles.topBarContainer, { paddingTop: insets.top + 12 }]} pointerEvents="box-none">
         <View style={styles.topBar}>
-          <TouchableOpacity
-            onPress={toggleSidebar}
-            style={[styles.iconButton, { backgroundColor: colors.iconBackground, shadowColor: colors.iconShadow }]}
-            hitSlop={16}
+          <GlassSurface
+            colorScheme={mode}
+            fallbackStyle={{
+              backgroundColor: colors.glassControlFallback,
+              borderColor: colors.glassBorder,
+            }}
+            glassEffectStyle="regular"
+            isInteractive
+            style={[styles.iconGlass, { borderColor: colors.glassBorder }]}
+            tintColor={colors.glassTint}
           >
-            <Ionicons name="menu" size={24} color={colors.text} />
-          </TouchableOpacity>
+            <TouchableOpacity onPress={toggleSidebar} style={styles.iconButton} hitSlop={16}>
+              <Ionicons name="menu" size={24} color={colors.text} />
+            </TouchableOpacity>
+          </GlassSurface>
           <View style={styles.topBarTitleWrapper} />
           {showNewNote ? (
-            <TouchableOpacity
-              onPress={triggerNewNote}
-              style={[styles.iconButton, { backgroundColor: colors.iconBackground, shadowColor: colors.iconShadow }]}
-              hitSlop={16}
+            <GlassSurface
+              colorScheme={mode}
+              fallbackStyle={{
+                backgroundColor: colors.glassControlFallback,
+                borderColor: colors.glassBorder,
+              }}
+              glassEffectStyle="regular"
+              isInteractive
+              style={[styles.iconGlass, { borderColor: colors.glassBorder }]}
+              tintColor={colors.glassTint}
             >
-              <Ionicons name="add-circle" size={28} color={colors.text} />
-            </TouchableOpacity>
+              <TouchableOpacity onPress={triggerNewNote} style={styles.iconButton} hitSlop={16}>
+                <Ionicons name="add-circle" size={28} color={colors.text} />
+              </TouchableOpacity>
+            </GlassSurface>
           ) : (
-            <View style={[styles.iconButton, styles.iconButtonPlaceholder, { backgroundColor: colors.iconBackground }]}>
-              <Ionicons name="add-circle" size={28} color={colors.text} />
-            </View>
+            <View style={styles.iconButtonPlaceholder} />
           )}
         </View>
       </View>
@@ -339,9 +362,16 @@ const styles = StyleSheet.create({
     left: 0,
     width: SIDEBAR_WIDTH,
     bottom: 0,
+    zIndex: 30,
+  },
+  sidebarGlass: {
+    flex: 1,
     paddingHorizontal: 0,
     paddingBottom: 24,
-    zIndex: 30,
+    borderRightWidth: 1,
+    borderTopRightRadius: 28,
+    borderBottomRightRadius: 28,
+    overflow: 'hidden',
   },
   sidebarHeader: {
     marginBottom: 24,
@@ -385,8 +415,17 @@ const styles = StyleSheet.create({
     paddingHorizontal: 20,
   },
   iconButton: {
-    padding: 8,
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
     borderRadius: 999,
+  },
+  iconGlass: {
+    width: 44,
+    height: 44,
+    borderRadius: 22,
+    borderWidth: 1,
+    overflow: 'hidden',
   },
   topBarTitleWrapper: {
     flex: 1,
@@ -399,6 +438,7 @@ const styles = StyleSheet.create({
     fontWeight: '700',
   },
   iconButtonPlaceholder: {
-    opacity: 0,
+    width: 44,
+    height: 44,
   },
 });

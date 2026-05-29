@@ -17,10 +17,13 @@ export interface ThemeColors {
   sidebarItemActiveBackground: string;
   sidebarText: string;
   sidebarTextActive: string;
-  iconBackground: string;
   iconShadow: string;
   overlay: string;
   sheetBackground: string;
+  glassTint: string;
+  glassSurfaceFallback: string;
+  glassControlFallback: string;
+  glassBorder: string;
 }
 
 export interface Theme {
@@ -40,10 +43,13 @@ const lightColors: ThemeColors = {
   sidebarItemActiveBackground: '#2563eb',
   sidebarText: '#e5e7eb',
   sidebarTextActive: '#ffffff',
-  iconBackground: '#ffffff',
   iconShadow: 'rgba(15, 23, 42, 0.12)',
   overlay: 'rgba(15, 23, 42, 0.35)',
   sheetBackground: '#ffffff',
+  glassTint: 'rgba(255, 255, 255, 0.36)',
+  glassSurfaceFallback: 'rgba(255, 255, 255, 0.88)',
+  glassControlFallback: 'rgba(255, 255, 255, 0.72)',
+  glassBorder: 'rgba(15, 23, 42, 0.1)',
 };
 
 const darkColors: ThemeColors = {
@@ -58,10 +64,13 @@ const darkColors: ThemeColors = {
   sidebarItemActiveBackground: '#2563eb',
   sidebarText: '#cbd5f5',
   sidebarTextActive: '#ffffff',
-  iconBackground: '#1e293b',
   iconShadow: 'rgba(2, 6, 23, 0.55)',
   overlay: 'rgba(2, 6, 23, 0.55)',
   sheetBackground: '#111827',
+  glassTint: 'rgba(15, 23, 42, 0.5)',
+  glassSurfaceFallback: 'rgba(15, 23, 42, 0.88)',
+  glassControlFallback: 'rgba(30, 41, 59, 0.72)',
+  glassBorder: 'rgba(226, 232, 240, 0.14)',
 };
 
 const ThemeContext = createContext<Theme | null>(null);

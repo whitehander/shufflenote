@@ -9,6 +9,7 @@ import {
   View,
 } from 'react-native';
 import * as Haptics from 'expo-haptics';
+import { GlassSurface } from '@/components/GlassSurface';
 import { useNotesStore } from '@/store/useNotesStore';
 import { distanceInMeters, getCurrentPosition, reverseGeocodeShort, UNKNOWN_LOCATION_TOKEN, LOCATION_FAILED_TOKEN } from '@/services/location';
 import { useTheme } from '@/theme';
@@ -51,7 +52,7 @@ export const ShuffleScreen = () => {
   const notes = useNotesStore((state) => state.notes);
   const setLikeScore = useNotesStore((state) => state.setLikeScore);
   const preferences = useNotesStore((state) => state.preferences);
-  const { colors } = useTheme();
+  const { colors, mode } = useTheme();
   const { t } = useTranslation();
 
   const [useProximity, setUseProximity] = useState(false);
@@ -500,31 +501,33 @@ export const ShuffleScreen = () => {
   return (
     <View style={[styles.container, { backgroundColor: colors.background }]}>
       <View style={styles.headerRow}>
-        <TouchableOpacity
+        <GlassSurface
+          colorScheme={mode}
+          fallbackStyle={{ backgroundColor: colors.glassControlFallback, borderColor: colors.glassBorder }}
+          glassEffectStyle="regular"
+          isInteractive
           style={[
-            styles.proximityButton,
-            { borderColor: colors.border, backgroundColor: colors.surface },
-            proximityActive && {
-              borderColor: colors.sidebarItemActiveBackground,
-              backgroundColor: colors.surface,
-            },
+            styles.proximityGlass,
+            { borderColor: proximityActive ? colors.sidebarItemActiveBackground : colors.glassBorder },
           ]}
-          onPress={toggleProximity}
+          tintColor={proximityActive ? colors.sidebarItemActiveBackground : colors.glassTint}
         >
-          <Text style={styles.proximityEmoji}>📍</Text>
-          <View
-            style={[
-              styles.statusBadge,
-              {
-                backgroundColor: proximityActive ? colors.sidebarItemActiveBackground : 'rgba(148, 163, 184, 0.3)',
-              },
-            ]}
-          >
-            <Text style={styles.statusLabel}>
-              {proximityActive ? t('shuffle.proximity.on') : t('shuffle.proximity.off')}
-            </Text>
-          </View>
-        </TouchableOpacity>
+          <TouchableOpacity style={styles.proximityButton} onPress={toggleProximity} activeOpacity={0.85}>
+            <Text style={styles.proximityEmoji}>📍</Text>
+            <View
+              style={[
+                styles.statusBadge,
+                {
+                  backgroundColor: proximityActive ? colors.sidebarItemActiveBackground : 'rgba(148, 163, 184, 0.3)',
+                },
+              ]}
+            >
+              <Text style={styles.statusLabel}>
+                {proximityActive ? t('shuffle.proximity.on') : t('shuffle.proximity.off')}
+              </Text>
+            </View>
+          </TouchableOpacity>
+        </GlassSurface>
       </View>
 
       {loadingLocation && (
@@ -591,30 +594,54 @@ export const ShuffleScreen = () => {
         <View style={[styles.emptyState, { borderColor: colors.border }]}>
           <Text style={[styles.emptyTitle, { color: colors.text }]}>{t('shuffle.emptyTitle')}</Text>
           <Text style={[styles.emptyDescription, { color: colors.mutedText }]}>{t('shuffle.emptyDescription')}</Text>
-          <TouchableOpacity
-            style={[styles.shuffleButton, { backgroundColor: colors.sidebarItemActiveBackground }]}
-            onPress={handleReshuffle}
+          <GlassSurface
+            colorScheme={mode}
+            fallbackStyle={{ backgroundColor: colors.sidebarItemActiveBackground }}
+            glassEffectStyle="regular"
+            isInteractive
+            style={styles.shuffleButtonGlass}
+            tintColor={colors.sidebarItemActiveBackground}
           >
-            <Text style={styles.shuffleLabel}>{t('shuffle.reshuffle')}</Text>
-          </TouchableOpacity>
+            <TouchableOpacity style={styles.shuffleButton} onPress={handleReshuffle} activeOpacity={0.85}>
+              <Text style={styles.shuffleLabel}>{t('shuffle.reshuffle')}</Text>
+            </TouchableOpacity>
+          </GlassSurface>
         </View>
       )}
 
       <View style={styles.actionsRow}>
-        {ACTION_BUTTONS.map((action) => (
-          <TouchableOpacity
-            key={action.key}
-            style={[styles.actionButton, { backgroundColor: action.color }]}
-            onPress={() => handleManualAction(action.key)}
-            disabled={
-              (action.key === 'back' && history.length === 0) ||
-              (!currentNote && action.key !== 'back') ||
-              isAnimating
-            }
-          >
-            <Text style={styles.actionLabel}>{t(`shuffle.actions.${action.key}`)}</Text>
-          </TouchableOpacity>
-        ))}
+        {ACTION_BUTTONS.map((action) => {
+          const disabled =
+            (action.key === 'back' && history.length === 0) ||
+            (!currentNote && action.key !== 'back') ||
+            isAnimating;
+
+          return (
+            <GlassSurface
+              key={action.key}
+              colorScheme={mode}
+              fallbackStyle={{
+                backgroundColor: disabled ? colors.glassControlFallback : action.color,
+                borderColor: disabled ? colors.glassBorder : action.color,
+              }}
+              glassEffectStyle="regular"
+              isInteractive
+              style={[styles.actionButtonGlass, { borderColor: disabled ? colors.glassBorder : action.color }]}
+              tintColor={disabled ? colors.glassTint : action.color}
+            >
+              <TouchableOpacity
+                style={styles.actionButton}
+                onPress={() => handleManualAction(action.key)}
+                disabled={disabled}
+                activeOpacity={0.85}
+              >
+                <Text style={[styles.actionLabel, disabled && { color: colors.mutedText }]}>
+                  {t(`shuffle.actions.${action.key}`)}
+                </Text>
+              </TouchableOpacity>
+            </GlassSurface>
+          );
+        })}
       </View>
     </View>
   );
@@ -632,14 +659,17 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     justifyContent: 'flex-end',
   },
+  proximityGlass: {
+    borderRadius: 999,
+    borderWidth: 1,
+    overflow: 'hidden',
+  },
   proximityButton: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
     paddingHorizontal: 16,
     paddingVertical: 10,
-    borderRadius: 999,
-    borderWidth: 1,
   },
   proximityEmoji: {
     fontSize: 18,
@@ -751,10 +781,14 @@ const styles = StyleSheet.create({
     textAlign: 'center',
   },
   shuffleButton: {
-    marginTop: 8,
     paddingHorizontal: 24,
     paddingVertical: 12,
     borderRadius: 999,
+  },
+  shuffleButtonGlass: {
+    marginTop: 8,
+    borderRadius: 999,
+    overflow: 'hidden',
   },
   shuffleLabel: {
     color: '#fff',
@@ -765,10 +799,14 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     gap: 12,
   },
-  actionButton: {
+  actionButtonGlass: {
     flex: 1,
+    borderRadius: 18,
+    borderWidth: 1,
+    overflow: 'hidden',
+  },
+  actionButton: {
     paddingVertical: 14,
-    borderRadius: 14,
     alignItems: 'center',
   },
   actionLabel: {

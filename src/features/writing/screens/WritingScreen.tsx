@@ -3,6 +3,7 @@ import { KeyboardAvoidingView, Keyboard, PanResponder, Platform, StyleSheet, Tex
 import { useNotesStore } from '@/store/useNotesStore';
 import { getCurrentPosition, reverseGeocodeShort, UNKNOWN_LOCATION_TOKEN, LOCATION_FAILED_TOKEN } from '@/services/location';
 import { useAutoSave } from '@/hooks/useAutoSave';
+import { GlassSurface } from '@/components/GlassSurface';
 import { useTheme } from '@/theme';
 import { useTranslation } from '@/i18n';
 
@@ -13,7 +14,7 @@ interface WritingScreenProps {
 export const WritingScreen = ({ registerNewNoteHandler }: WritingScreenProps) => {
   const addNote = useNotesStore((state) => state.addNote);
   const preferences = useNotesStore((state) => state.preferences);
-  const { mode } = useTheme();
+  const { colors, mode } = useTheme();
   const { t, language } = useTranslation();
   const writingBackgroundColor =
     mode === 'dark' ? preferences.writingBackgroundColorDark : preferences.writingBackgroundColor;
@@ -104,6 +105,8 @@ export const WritingScreen = ({ registerNewNoteHandler }: WritingScreenProps) =>
   const isBackgroundDark = shouldUseLightText(writingBackgroundColor);
   const inputBackgroundColor = writingBackgroundColor;
   const placeholderColor = isBackgroundDark ? 'rgba(241, 245, 249, 0.7)' : 'rgba(15, 23, 42, 0.4)';
+  const badgeTintColor = isBackgroundDark ? 'rgba(15, 23, 42, 0.5)' : 'rgba(255, 255, 255, 0.34)';
+  const badgeFallbackColor = isBackgroundDark ? 'rgba(15, 23, 42, 0.52)' : 'rgba(255, 255, 255, 0.74)';
 
   return (
     <KeyboardAvoidingView
@@ -127,14 +130,24 @@ export const WritingScreen = ({ registerNewNoteHandler }: WritingScreenProps) =>
           textAlignVertical="top"
           {...panResponder.panHandlers}
         />
-        <View style={[styles.counterBadge, isBackgroundDark && styles.counterBadgeDark]}>
+        <GlassSurface
+          colorScheme={mode}
+          fallbackStyle={{ backgroundColor: badgeFallbackColor, borderColor: colors.glassBorder }}
+          style={[styles.counterBadge, { borderColor: colors.glassBorder }]}
+          tintColor={badgeTintColor}
+        >
           <Text style={[styles.counterText, isBackgroundDark && styles.counterTextDark]}>📍 {locationLabel}</Text>
-        </View>
-        <View style={[styles.counterTrailing, isBackgroundDark && styles.counterTrailingDark]}>
+        </GlassSurface>
+        <GlassSurface
+          colorScheme={mode}
+          fallbackStyle={{ backgroundColor: badgeFallbackColor, borderColor: colors.glassBorder }}
+          style={[styles.counterTrailing, { borderColor: colors.glassBorder }]}
+          tintColor={badgeTintColor}
+        >
           <Text style={[styles.counterTrailingText, isBackgroundDark && styles.counterTrailingTextDark]}>
             {t('writing.counter', { characters: counts.characters, words: counts.words })}
           </Text>
-        </View>
+        </GlassSurface>
       </View>
     </KeyboardAvoidingView>
   );
@@ -166,10 +179,8 @@ const styles = StyleSheet.create({
     paddingHorizontal: 14,
     paddingVertical: 8,
     borderRadius: 999,
-    backgroundColor: 'rgba(37, 99, 235, 0.18)',
-  },
-  counterBadgeDark: {
-    backgroundColor: 'rgba(148, 163, 184, 0.42)',
+    borderWidth: 1,
+    overflow: 'hidden',
   },
   counterText: {
     color: '#0f172a',
@@ -186,10 +197,8 @@ const styles = StyleSheet.create({
     paddingHorizontal: 12,
     paddingVertical: 8,
     borderRadius: 999,
-    backgroundColor: 'rgba(15, 23, 42, 0.55)',
-  },
-  counterTrailingDark: {
-    backgroundColor: 'rgba(15, 23, 42, 0.4)',
+    borderWidth: 1,
+    overflow: 'hidden',
   },
   counterTrailingText: {
     color: '#e2e8f0',

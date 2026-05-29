@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react';
-import { FlatList, StyleSheet, Text, TextInput, View } from 'react-native';
+import { FlatList, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { GlassSurface } from '@/components/GlassSurface';
 import { formatDateTime } from '@/utils/datetime';
 import { formatLikeScore } from '@/utils/likes';
 import { useNotesStore } from '@/store/useNotesStore';
@@ -15,7 +16,7 @@ export const AllNotesScreen = () => {
   const dateFormat = useNotesStore((state) => state.preferences.dateFormat);
   const [query, setQuery] = useState('');
   const [sortKey, setSortKey] = useState<SortKey>('recent');
-  const { colors } = useTheme();
+  const { colors, mode } = useTheme();
   const { t } = useTranslation();
 
   const filtered = useMemo(() => {
@@ -51,19 +52,32 @@ export const AllNotesScreen = () => {
           onChangeText={setQuery}
         />
         <View style={styles.sortRow}>
-          {SORT_OPTIONS.map((option) => (
-            <Text
-              key={option}
-              style={[
-                styles.sortChip,
-                { backgroundColor: colors.surface, color: colors.text },
-                sortKey === option && { backgroundColor: colors.sidebarItemActiveBackground, color: colors.sidebarTextActive },
-              ]}
-              onPress={() => setSortKey(option)}
-            >
-              {t(`allNotes.sort.${option}`)}
-            </Text>
-          ))}
+          {SORT_OPTIONS.map((option) => {
+            const active = sortKey === option;
+            return (
+              <GlassSurface
+                key={option}
+                colorScheme={mode}
+                fallbackStyle={{
+                  backgroundColor: active ? colors.sidebarItemActiveBackground : colors.glassControlFallback,
+                  borderColor: active ? colors.sidebarItemActiveBackground : colors.glassBorder,
+                }}
+                glassEffectStyle="regular"
+                isInteractive
+                style={[
+                  styles.sortChip,
+                  { borderColor: active ? colors.sidebarItemActiveBackground : colors.glassBorder },
+                ]}
+                tintColor={active ? colors.sidebarItemActiveBackground : colors.glassTint}
+              >
+                <Pressable style={styles.sortChipButton} onPress={() => setSortKey(option)}>
+                  <Text style={[styles.sortChipText, { color: active ? colors.sidebarTextActive : colors.text }]}>
+                    {t(`allNotes.sort.${option}`)}
+                  </Text>
+                </Pressable>
+              </GlassSurface>
+            );
+          })}
         </View>
       </View>
 
@@ -114,10 +128,16 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   sortChip: {
+    borderRadius: 20,
+    borderWidth: 1,
+    overflow: 'hidden',
+  },
+  sortChipButton: {
     paddingHorizontal: 12,
     paddingVertical: 6,
-    borderRadius: 20,
-    overflow: 'hidden',
+  },
+  sortChipText: {
+    fontWeight: '600',
   },
   list: {
     gap: 12,
