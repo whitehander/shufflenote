@@ -225,7 +225,13 @@ export const SettingsScreen = () => {
             triggerButtonHaptic();
             void syncWithCloud().then((result) => {
               if (!result) {
-                Alert.alert(t('common.error'), t('settings.dataManagement.sync.error'));
+                const detail = useNotesStore.getState().cloudSync.lastError;
+                Alert.alert(
+                  t('common.error'),
+                  detail
+                    ? `${t('settings.dataManagement.sync.error')}\n\n${detail}`
+                    : t('settings.dataManagement.sync.error'),
+                );
                 return;
               }
               Alert.alert(

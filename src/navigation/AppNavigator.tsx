@@ -131,7 +131,9 @@ export const AppNavigator = () => {
   }, [hydrate]);
 
   useEffect(() => {
-    void CloudKitService.ensureSubscription();
+    void CloudKitService.ensureSubscription().catch((error) => {
+      console.error('CloudKit subscription setup failed:', error instanceof Error ? error.message : String(error));
+    });
     const subscription = CloudKitService.subscribeToRemoteChanges(() => {
       void syncWithCloud();
     });

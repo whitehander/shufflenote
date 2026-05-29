@@ -30,6 +30,13 @@ interface CloudSyncState {
   lastError: string | null;
 }
 
+interface CloudSyncResult {
+  uploadedCount: number;
+  downloadedCount: number;
+  deletedCount: number;
+  changed: boolean;
+}
+
 interface NotesState {
   notes: Note[];
   loading: boolean;
@@ -39,8 +46,10 @@ interface NotesState {
   addNote: (content: string, counts: { characters: number; words: number }, coords?: { latitude: number; longitude: number }) => void;
   setLikeScore: (id: string, delta: number) => void;
   updatePreferences: (prefs: Partial<UserPreferences>) => void;
-  syncWithCloud: () => Promise<{ uploadedCount: number; downloadedCount: number; deletedCount: number; changed: boolean } | null>;
+  syncWithCloud: () => Promise<CloudSyncResult | null>;
 }
+
+let activeCloudSync: Promise<CloudSyncResult | null> | null = null;
 
 export const useNotesStore = create<NotesState>((set, get) => ({
   notes: [],
@@ -104,8 +113,8 @@ export const useNotesStore = create<NotesState>((set, get) => ({
     set({ preferences: next });
   },
   syncWithCloud: async () => {
-    if (get().cloudSync.syncing) {
-      return null;
+    if (activeCloudSync) {
+      return activeCloudSync;
     }
 
     set((state) => ({
@@ -116,35 +125,42 @@ export const useNotesStore = create<NotesState>((set, get) => ({
       },
     }));
 
-    try {
-      const result = await CloudKitService.syncNotes(get().notes);
-      removeSyncedNotes(result.deletedNoteIDs ?? []);
-      replaceSyncedNotes(result.notes);
-      const notes = fetchNotes();
-      set({
-        notes,
-        cloudSync: {
-          syncing: false,
-          lastSyncedAt: Date.now(),
-          lastError: null,
-        },
-      });
-      return {
-        uploadedCount: result.uploadedCount,
-        downloadedCount: result.downloadedCount,
-        deletedCount: result.deletedCount,
-        changed: result.changed,
-      };
-    } catch (error) {
-      const message = error instanceof Error ? error.message : String(error);
-      set((state) => ({
-        cloudSync: {
-          ...state.cloudSync,
-          syncing: false,
-          lastError: message,
-        },
-      }));
-      return null;
-    }
+    activeCloudSync = (async () => {
+      try {
+        const result = await CloudKitService.syncNotes(get().notes);
+        removeSyncedNotes(result.deletedNoteIDs ?? []);
+        replaceSyncedNotes(result.notes);
+        const notes = fetchNotes();
+        set({
+          notes,
+          cloudSync: {
+            syncing: false,
+            lastSyncedAt: Date.now(),
+            lastError: null,
+          },
+        });
+        return {
+          uploadedCount: result.uploadedCount,
+          downloadedCount: result.downloadedCount,
+          deletedCount: result.deletedCount,
+          changed: result.changed,
+        };
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error);
+        console.error('CloudKit sync failed:', message);
+        set((state) => ({
+          cloudSync: {
+            ...state.cloudSync,
+            syncing: false,
+            lastError: message,
+          },
+        }));
+        return null;
+      }
+    })().finally(() => {
+      activeCloudSync = null;
+    });
+
+    return activeCloudSync;
   },
 }));
