@@ -92,7 +92,14 @@ const SettingsOptionButton = ({
       tintColor={active ? colors.sidebarItemActiveBackground : colors.glassTint}
     >
       <Pressable style={styles.unitButton} onPress={handlePress}>
-        <Text style={[styles.unitText, { color: active ? colors.sidebarTextActive : colors.text }]}>{label}</Text>
+        <Text
+          adjustsFontSizeToFit
+          minimumFontScale={0.78}
+          numberOfLines={1}
+          style={[styles.unitText, { color: active ? colors.sidebarTextActive : colors.text }]}
+        >
+          {label}
+        </Text>
       </Pressable>
     </GlassSurface>
   );
@@ -581,18 +588,20 @@ const styles = StyleSheet.create({
   },
   unitOptionGlass: {
     flex: 1,
-    minWidth: 84,
+    minWidth: 72,
     borderRadius: 14,
     borderWidth: 1,
     overflow: 'hidden',
   },
   unitButton: {
     paddingVertical: 10,
-    paddingHorizontal: 12,
+    paddingHorizontal: 8,
     alignItems: 'center',
   },
   unitText: {
+    width: '100%',
     fontWeight: '600',
+    includeFontPadding: false,
     textAlign: 'center',
   },
   delayInputGroup: {
