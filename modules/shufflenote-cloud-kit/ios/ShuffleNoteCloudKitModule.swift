@@ -292,11 +292,11 @@ private func recordZoneExists() async throws -> Bool {
   try await withCheckedThrowingContinuation { continuation in
     let operation = CKFetchRecordZonesOperation(recordZoneIDs: [zoneID()])
     operation.fetchRecordZonesCompletionBlock = { zones, error in
-      if let error = error as? CKError, error.code == .zoneNotFound || error.code == .unknownItem {
-        continuation.resume(returning: false)
-        return
-      }
       if let error {
+        if isMissingRecordZoneError(error) {
+          continuation.resume(returning: false)
+          return
+        }
         continuation.resume(throwing: error)
         return
       }
@@ -304,6 +304,32 @@ private func recordZoneExists() async throws -> Bool {
     }
     database().add(operation)
   }
+}
+
+private func isMissingRecordZoneError(_ error: Error) -> Bool {
+  guard let cloudError = error as? CKError else {
+    return false
+  }
+
+  if cloudError.code == .zoneNotFound || cloudError.code == .unknownItem {
+    return true
+  }
+
+  guard cloudError.code == .partialFailure,
+        let partialErrors = cloudError.userInfo[CKPartialErrorsByItemIDKey] as? [AnyHashable: Error] else {
+    return false
+  }
+
+  let currentZoneID = zoneID()
+  for (itemID, itemError) in partialErrors {
+    guard let failedZoneID = itemID.base as? CKRecordZone.ID,
+          failedZoneID == currentZoneID else {
+      continue
+    }
+    return isMissingRecordZoneError(itemError)
+  }
+
+  return false
 }
 
 private func saveRecordZone() async throws {
