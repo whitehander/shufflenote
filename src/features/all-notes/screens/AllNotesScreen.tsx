@@ -6,6 +6,7 @@ import { formatLikeScore } from '@/utils/likes';
 import { useNotesStore } from '@/store/useNotesStore';
 import { useTheme } from '@/theme';
 import { useTranslation } from '@/i18n';
+import { triggerButtonHaptic } from '@/utils/haptics';
 
 const SORT_OPTIONS = ['recent', 'oldest', 'likes', 'length'] as const;
 
@@ -70,7 +71,13 @@ export const AllNotesScreen = () => {
                 ]}
                 tintColor={active ? colors.sidebarItemActiveBackground : colors.glassTint}
               >
-                <Pressable style={styles.sortChipButton} onPress={() => setSortKey(option)}>
+                <Pressable
+                  style={styles.sortChipButton}
+                  onPress={() => {
+                    triggerButtonHaptic();
+                    setSortKey(option);
+                  }}
+                >
                   <Text style={[styles.sortChipText, { color: active ? colors.sidebarTextActive : colors.text }]}>
                     {t(`allNotes.sort.${option}`)}
                   </Text>

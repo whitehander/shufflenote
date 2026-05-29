@@ -14,6 +14,7 @@ import { useNotesStore } from '@/store/useNotesStore';
 import { distanceInMeters, getCurrentPosition, reverseGeocodeShort, UNKNOWN_LOCATION_TOKEN, LOCATION_FAILED_TOKEN } from '@/services/location';
 import { useTheme } from '@/theme';
 import { formatDateTime } from '@/utils/datetime';
+import { triggerButtonHaptic } from '@/utils/haptics';
 import { formatLikeScore } from '@/utils/likes';
 import { useTranslation } from '@/i18n';
 
@@ -404,6 +405,7 @@ export const ShuffleScreen = () => {
 
   const handleManualAction = useCallback(
     (key: ActionKey) => {
+      triggerButtonHaptic();
       if (isAnimating) {
         return;
       }
@@ -425,12 +427,14 @@ export const ShuffleScreen = () => {
   );
 
   const handleReshuffle = useCallback(() => {
+    triggerButtonHaptic();
     deckSignatureRef.current = filteredNotes.map((note) => note.id).join('|');
     rebuildDeck(filteredNotes);
     resetHapticLevels();
   }, [filteredNotes, rebuildDeck, resetHapticLevels]);
 
   const toggleProximity = useCallback(() => {
+    triggerButtonHaptic();
     setUseProximity((prev) => !prev);
     resetHapticLevels();
   }, [resetHapticLevels]);

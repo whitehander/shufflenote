@@ -1,5 +1,15 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { KeyboardAvoidingView, Keyboard, PanResponder, Platform, StyleSheet, Text, TextInput, View } from 'react-native';
+import {
+  KeyboardAvoidingView,
+  Keyboard,
+  PanResponder,
+  Platform,
+  StyleSheet,
+  Text,
+  TextInput,
+  useWindowDimensions,
+  View,
+} from 'react-native';
 import { useNotesStore } from '@/store/useNotesStore';
 import { getCurrentPosition, reverseGeocodeShort, UNKNOWN_LOCATION_TOKEN, LOCATION_FAILED_TOKEN } from '@/services/location';
 import { useAutoSave } from '@/hooks/useAutoSave';
@@ -15,6 +25,7 @@ export const WritingScreen = ({ registerNewNoteHandler }: WritingScreenProps) =>
   const addNote = useNotesStore((state) => state.addNote);
   const preferences = useNotesStore((state) => state.preferences);
   const { colors, mode } = useTheme();
+  const { height: windowHeight } = useWindowDimensions();
   const { t, language } = useTranslation();
   const writingBackgroundColor =
     mode === 'dark' ? preferences.writingBackgroundColorDark : preferences.writingBackgroundColor;
@@ -86,20 +97,29 @@ export const WritingScreen = ({ registerNewNoteHandler }: WritingScreenProps) =>
     restart();
   }, [restart]);
 
+  const shouldHandleKeyboardDismissSwipe = useCallback(
+    (gesture: { dx: number; dy: number; y0: number }) => {
+      const startedNearCenter = gesture.y0 > windowHeight * 0.28 && gesture.y0 < windowHeight * 0.72;
+      return startedNearCenter && gesture.dy > 18 && gesture.dy > Math.abs(gesture.dx) * 1.3;
+    },
+    [windowHeight],
+  );
+
   const panResponder = useMemo(
     () =>
       PanResponder.create({
+        onMoveShouldSetPanResponderCapture: (_, gesture) => shouldHandleKeyboardDismissSwipe(gesture),
         onMoveShouldSetPanResponder: (_, gesture) => {
-          if (gesture.dy <= 0) return false;
-          return Math.abs(gesture.dy) > Math.abs(gesture.dx) && gesture.dy > 18;
+          return shouldHandleKeyboardDismissSwipe(gesture);
         },
         onPanResponderRelease: (_, gesture) => {
-          if (gesture.dy > 60) {
+          if (shouldHandleKeyboardDismissSwipe(gesture) && gesture.dy > 48) {
             Keyboard.dismiss();
           }
         },
+        onPanResponderTerminationRequest: () => true,
       }),
-    [],
+    [shouldHandleKeyboardDismissSwipe],
   );
 
   const isBackgroundDark = shouldUseLightText(writingBackgroundColor);

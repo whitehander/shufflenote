@@ -12,6 +12,7 @@ import SettingsScreen from '@/features/settings/screens/SettingsScreen';
 import { useNotesStore } from '@/store/useNotesStore';
 import { useTheme } from '@/theme';
 import { useTranslation } from '@/i18n';
+import { triggerButtonHaptic } from '@/utils/haptics';
 
 const MAIN_ROUTES = [
   { key: 'writing', icon: 'create' as const },
@@ -214,7 +215,10 @@ export const AppNavigator = () => {
                     { backgroundColor: 'transparent' },
                     focused && { backgroundColor: colors.sidebarItemActiveBackground },
                   ]}
-                  onPress={() => handleRouteChange(route.key)}
+                  onPress={() => {
+                    triggerButtonHaptic();
+                    handleRouteChange(route.key);
+                  }}
                   activeOpacity={0.8}
                 >
                   <Ionicons
@@ -253,7 +257,10 @@ export const AppNavigator = () => {
               { backgroundColor: 'transparent' },
               activeRoute === 'settings' && { backgroundColor: colors.sidebarItemActiveBackground },
             ]}
-            onPress={() => handleRouteChange('settings')}
+            onPress={() => {
+              triggerButtonHaptic();
+              handleRouteChange('settings');
+            }}
             activeOpacity={0.8}
           >
             <Ionicons
@@ -304,7 +311,14 @@ export const AppNavigator = () => {
             style={[styles.iconGlass, { borderColor: colors.glassBorder }]}
             tintColor={colors.glassTint}
           >
-            <TouchableOpacity onPress={toggleSidebar} style={styles.iconButton} hitSlop={16}>
+            <TouchableOpacity
+              onPress={() => {
+                triggerButtonHaptic();
+                toggleSidebar();
+              }}
+              style={styles.iconButton}
+              hitSlop={16}
+            >
               <Ionicons name="menu" size={24} color={colors.text} />
             </TouchableOpacity>
           </GlassSurface>
@@ -321,7 +335,14 @@ export const AppNavigator = () => {
               style={[styles.iconGlass, { borderColor: colors.glassBorder }]}
               tintColor={colors.glassTint}
             >
-              <TouchableOpacity onPress={triggerNewNote} style={styles.iconButton} hitSlop={16}>
+              <TouchableOpacity
+                onPress={() => {
+                  triggerButtonHaptic();
+                  triggerNewNote();
+                }}
+                style={styles.iconButton}
+                hitSlop={16}
+              >
                 <Ionicons name="add-circle" size={28} color={colors.text} />
               </TouchableOpacity>
             </GlassSurface>
