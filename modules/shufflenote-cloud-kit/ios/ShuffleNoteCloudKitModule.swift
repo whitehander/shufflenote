@@ -412,6 +412,10 @@ private func fetchAllNoteRecords(cursor: CKQueryOperation.Cursor? = nil) async t
 
     operation.queryCompletionBlock = { nextCursor, error in
       if let error {
+        if isMissingRecordTypeError(error) {
+          continuation.resume(returning: fetchedRecords)
+          return
+        }
         continuation.resume(throwing: error)
         return
       }
@@ -432,6 +436,22 @@ private func fetchAllNoteRecords(cursor: CKQueryOperation.Cursor? = nil) async t
     }
 
     database().add(operation)
+  }
+}
+
+private func isMissingRecordTypeError(_ error: Error) -> Bool {
+  guard let cloudError = error as? CKError else {
+    return false
+  }
+
+  let descriptions = [
+    cloudError.localizedDescription,
+    cloudError.userInfo[NSLocalizedDescriptionKey] as? String,
+    cloudError.userInfo[NSDebugDescriptionErrorKey] as? String,
+  ].compactMap { $0 }
+
+  return descriptions.contains { description in
+    description.contains("Did not find record type") && description.contains(cloudKitRecordType)
   }
 }
 
