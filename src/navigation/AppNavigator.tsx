@@ -1,5 +1,16 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Animated, AppState, Keyboard, PanResponder, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import {
+  Animated,
+  AppState,
+  Dimensions,
+  Keyboard,
+  PanResponder,
+  StyleSheet,
+  Text,
+  TouchableOpacity,
+  useWindowDimensions,
+  View,
+} from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
@@ -28,11 +39,17 @@ type RouteKey = MainRouteKey | 'settings';
 type NewNoteHandler = (() => void) | null;
 
 const SIDEBAR_WIDTH = 180;
+const DESKTOP_SIDEBAR_WIDTH = 220;
+const DESKTOP_BREAKPOINT = 900;
 const TOP_BAR_HEIGHT = 60;
 
 export const AppNavigator = () => {
   const insets = useSafeAreaInsets();
-  const [activeRoute, setActiveRoute] = useState<RouteKey>('writing');
+  const { width } = useWindowDimensions();
+  const [activeRoute, setActiveRoute] = useState<RouteKey>(() => {
+    const initialWidth = Dimensions.get('window').width;
+    return initialWidth >= DESKTOP_BREAKPOINT ? 'all' : 'writing';
+  });
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const translateX = useRef(new Animated.Value(-SIDEBAR_WIDTH)).current;
   const newNoteHandler = useRef<NewNoteHandler>(null);
@@ -47,6 +64,7 @@ export const AppNavigator = () => {
   const { colors, mode } = useTheme();
   const { t } = useTranslation();
   const showNewNote = activeRoute !== 'shuffle';
+  const isDesktopLayout = width >= DESKTOP_BREAKPOINT;
 
   const openSidebar = useCallback(() => {
     if (activeRoute === 'writing') {
@@ -79,21 +97,27 @@ export const AppNavigator = () => {
   const handleRouteChange = useCallback(
     (route: RouteKey) => {
       setActiveRoute(route);
-      closeSidebar();
+      if (!isDesktopLayout) {
+        closeSidebar();
+      }
     },
-    [closeSidebar],
+    [closeSidebar, isDesktopLayout],
   );
 
   const triggerNewNote = useCallback(() => {
     if (activeRoute !== 'writing') {
       setActiveRoute('writing');
-      closeSidebar();
+      if (!isDesktopLayout) {
+        closeSidebar();
+      }
       requestAnimationFrame(() => newNoteHandler.current?.());
       return;
     }
-    closeSidebar();
+    if (!isDesktopLayout) {
+      closeSidebar();
+    }
     newNoteHandler.current?.();
-  }, [activeRoute, closeSidebar]);
+  }, [activeRoute, closeSidebar, isDesktopLayout]);
 
   const panResponder = useMemo(
     () =>
@@ -197,6 +221,118 @@ export const AppNavigator = () => {
     };
   }, [autoNewNoteEnabled, autoNewNoteDelaySeconds, iCloudSyncEnabled, syncWithCloud, triggerNewNote]);
 
+  const renderDesktopSidebar = () => (
+    <GlassSurface
+      colorScheme="dark"
+      fallbackStyle={{ backgroundColor: colors.sidebarBackground }}
+      style={[
+        styles.sidebarGlass,
+        styles.desktopSidebarGlass,
+        {
+          borderColor: colors.glassBorder,
+          paddingTop: insets.top + 18,
+        },
+      ]}
+      tintColor={colors.sidebarBackground}
+    >
+      <View style={styles.sidebarHeader}>
+        <Text style={[styles.sidebarAppName, { color: colors.sidebarTextActive }]}>ShuffleNote</Text>
+      </View>
+      {MAIN_ROUTES.map((route, index) => {
+        const focused = route.key === activeRoute;
+        return (
+          <View key={route.key}>
+            <TouchableOpacity
+              style={[
+                styles.sidebarItem,
+                focused && { backgroundColor: colors.sidebarItemActiveBackground },
+              ]}
+              onPress={() => {
+                triggerButtonHaptic();
+                handleRouteChange(route.key);
+              }}
+              activeOpacity={0.8}
+            >
+              <Ionicons
+                name={route.icon}
+                size={18}
+                color={focused ? colors.sidebarTextActive : colors.sidebarText}
+              />
+              <Animated.Text
+                style={[styles.sidebarLabel, { color: focused ? colors.sidebarTextActive : colors.sidebarText }]}
+              >
+                {t(`nav.tabs.${route.key}`)}
+              </Animated.Text>
+            </TouchableOpacity>
+            {index < MAIN_ROUTES.length - 1 && (
+              <LinearGradient
+                colors={[colors.glassBorder, 'transparent']}
+                start={{ x: 0, y: 0 }}
+                end={{ x: 1, y: 0 }}
+                style={styles.sidebarSeparator}
+              />
+            )}
+          </View>
+        );
+      })}
+
+      <View style={styles.sidebarFooterSpacer} />
+      <LinearGradient
+        colors={[colors.glassBorder, 'transparent']}
+        start={{ x: 0, y: 0 }}
+        end={{ x: 1, y: 0 }}
+        style={styles.sidebarSeparator}
+      />
+      <TouchableOpacity
+        style={styles.sidebarItem}
+        onPress={() => {
+          triggerButtonHaptic();
+          triggerNewNote();
+        }}
+        activeOpacity={0.8}
+      >
+        <Ionicons name="add-circle" size={19} color={colors.sidebarText} />
+        <Text style={[styles.sidebarLabel, { color: colors.sidebarText }]}>{t('nav.actions.newNote')}</Text>
+      </TouchableOpacity>
+      <LinearGradient
+        colors={[colors.glassBorder, 'transparent']}
+        start={{ x: 0, y: 0 }}
+        end={{ x: 1, y: 0 }}
+        style={styles.sidebarSeparator}
+      />
+      <TouchableOpacity
+        style={[
+          styles.sidebarItem,
+          activeRoute === 'settings' && { backgroundColor: colors.sidebarItemActiveBackground },
+        ]}
+        onPress={() => {
+          triggerButtonHaptic();
+          handleRouteChange('settings');
+        }}
+        activeOpacity={0.8}
+      >
+        <Ionicons
+          name="settings"
+          size={18}
+          color={activeRoute === 'settings' ? colors.sidebarTextActive : colors.sidebarText}
+        />
+        <Text style={[styles.sidebarLabel, { color: activeRoute === 'settings' ? colors.sidebarTextActive : colors.sidebarText }]}>
+          {t('nav.tabs.settings')}
+        </Text>
+      </TouchableOpacity>
+    </GlassSurface>
+  );
+
+  if (isDesktopLayout) {
+    return (
+      <View style={[styles.root, styles.desktopRoot, { backgroundColor: screenBackgroundColor }]}>
+        <View style={styles.desktopSidebar}>{renderDesktopSidebar()}</View>
+        <View style={[styles.desktopContent, { backgroundColor: screenBackgroundColor }]}>
+          {renderActiveRoute()}
+        </View>
+      </View>
+    );
+  }
 
   return (
     <View style={[styles.root, { backgroundColor: screenBackgroundColor }]}>
@@ -377,6 +513,16 @@ const styles = StyleSheet.create({
   root: {
     flex: 1,
   },
+  desktopRoot: {
+    flexDirection: 'row',
+  },
+  desktopSidebar: {
+    width: DESKTOP_SIDEBAR_WIDTH,
+  },
+  desktopContent: {
+    flex: 1,
+    minWidth: 0,
+  },
   content: {
     flex: 1,
   },
@@ -411,6 +557,10 @@ const styles = StyleSheet.create({
     borderTopRightRadius: 28,
     borderBottomRightRadius: 28,
     overflow: 'hidden',
+  },
+  desktopSidebarGlass: {
+    borderTopRightRadius: 0,
+    borderBottomRightRadius: 0,
   },
   sidebarHeader: {
     marginBottom: 24,

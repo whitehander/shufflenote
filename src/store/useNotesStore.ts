@@ -7,6 +7,7 @@ import {
   clearSyncedDeletedNotes,
   fetchNotes,
   updateLikeScore,
+  updateNoteContent,
   replaceSyncedNotes,
   removeSyncedNotes,
   fetchPreferences,
@@ -50,6 +51,7 @@ interface NotesState {
   hydrate: () => void;
   addNote: (content: string, counts: { characters: number; words: number }, coords?: { latitude: number; longitude: number }) => void;
   deleteNote: (id: string) => void;
+  updateNote: (id: string, content: string, counts: { characters: number; words: number }) => void;
   setLikeScore: (id: string, delta: number) => void;
   updatePreferences: (prefs: Partial<UserPreferences>) => void;
   setICloudSyncEnabled: (enabled: boolean) => Promise<CloudSyncResult | null>;
@@ -113,6 +115,18 @@ export const useNotesStore = create<NotesState>((set, get) => ({
   deleteNote: (id) => {
     removeLocalNote(id);
     set({ notes: get().notes.filter((note) => note.id !== id) });
+    if (get().preferences.iCloudSyncEnabled) {
+      void get().syncWithCloud();
+    }
+  },
+  updateNote: (id, content, counts) => {
+    const updatedAt = Date.now();
+    updateNoteContent(id, content, counts, updatedAt);
+    set({
+      notes: get().notes.map((note) =>
+        note.id === id ? { ...note, content, characterCount: counts.characters, wordCount: counts.words, updatedAt } : note
+      ),
+    });
     if (get().preferences.iCloudSyncEnabled) {
       void get().syncWithCloud();
     }

@@ -167,6 +167,29 @@ export const updateLikeScore = (id: string, delta: number, updatedAt = Date.now(
   );
 };
 
+export const updateNoteContent = (
+  id: string,
+  content: string,
+  counts: { characters: number; words: number },
+  updatedAt = Date.now(),
+) => {
+  bootstrapDatabase();
+  const database = getDatabase();
+  database.runSync(
+    `UPDATE ${TABLES.notes}
+     SET content = ?,
+         characterCount = ?,
+         wordCount = ?,
+         updatedAt = ?
+     WHERE id = ?`,
+    content,
+    counts.characters,
+    counts.words,
+    updatedAt,
+    id,
+  );
+};
+
 export const deleteNote = (id: string, deletedAt = Date.now()) => {
   bootstrapDatabase();
   const database = getDatabase();

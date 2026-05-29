@@ -25,6 +25,9 @@ const translations: Record<LanguageOption, TranslationTree> = {
         all: '전체 노트',
         settings: '설정',
       },
+      actions: {
+        newNote: '새 노트',
+      },
     },
     writing: {
       placeholder: '아이디어를 적어보세요',
@@ -77,6 +80,25 @@ const translations: Record<LanguageOption, TranslationTree> = {
       },
       empty: '저장된 노트가 없습니다.',
       likes: '좋아요 {{count}}',
+      organizer: {
+        title: '노트 정리',
+        subtitle: '저장된 노트 {{count}}개',
+        total: '전체',
+        liked: '좋아요',
+        words: '단어',
+        empty: '정리할 노트가 없습니다.',
+      },
+      detail: {
+        emptyContent: '빈 노트',
+        updatedAt: '수정일',
+        characters: '글자',
+        words: '단어',
+        save: '저장',
+        saved: '저장됨',
+        delete: '삭제',
+        deleteTitle: '노트 삭제',
+        deleteMessage: '이 노트를 삭제할까요?',
+      },
     },
     settings: {
       autoNewNote: {
@@ -173,6 +195,9 @@ const translations: Record<LanguageOption, TranslationTree> = {
         all: 'All Notes',
         settings: 'Settings',
       },
+      actions: {
+        newNote: 'New Note',
+      },
     },
     writing: {
       placeholder: 'Write down your idea',
@@ -225,6 +250,25 @@ const translations: Record<LanguageOption, TranslationTree> = {
       },
       empty: 'No notes saved yet.',
       likes: '{{count}} likes',
+      organizer: {
+        title: 'Organize Notes',
+        subtitle: '{{count}} saved notes',
+        total: 'Total',
+        liked: 'Liked',
+        words: 'Words',
+        empty: 'No notes to organize.',
+      },
+      detail: {
+        emptyContent: 'Untitled note',
+        updatedAt: 'Updated',
+        characters: 'Chars',
+        words: 'Words',
+        save: 'Save',
+        saved: 'Saved',
+        delete: 'Delete',
+        deleteTitle: 'Delete Note',
+        deleteMessage: 'Delete this note?',
+      },
     },
     settings: {
       autoNewNote: {

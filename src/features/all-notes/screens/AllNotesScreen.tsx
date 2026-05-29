@@ -1,5 +1,17 @@
-import { useMemo, useState } from 'react';
-import { FlatList, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import {
+  Alert,
+  FlatList,
+  Platform,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+  useWindowDimensions,
+  View,
+} from 'react-native';
+import { Ionicons } from '@expo/vector-icons';
 import { GlassSurface } from '@/components/GlassSurface';
 import { formatDateTime } from '@/utils/datetime';
 import { formatLikeScore } from '@/utils/likes';
@@ -7,18 +19,27 @@ import { useNotesStore } from '@/store/useNotesStore';
 import { useTheme } from '@/theme';
 import { useTranslation } from '@/i18n';
 import { triggerButtonHaptic } from '@/utils/haptics';
+import type { Note } from '@/types/note';
 
 const SORT_OPTIONS = ['recent', 'oldest', 'likes', 'length'] as const;
+const DESKTOP_BREAKPOINT = 900;
 
 type SortKey = typeof SORT_OPTIONS[number];
 
 export const AllNotesScreen = () => {
   const notes = useNotesStore((state) => state.notes);
+  const deleteNote = useNotesStore((state) => state.deleteNote);
+  const setLikeScore = useNotesStore((state) => state.setLikeScore);
+  const updateNote = useNotesStore((state) => state.updateNote);
   const dateFormat = useNotesStore((state) => state.preferences.dateFormat);
   const [query, setQuery] = useState('');
   const [sortKey, setSortKey] = useState<SortKey>('recent');
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [draftContent, setDraftContent] = useState('');
+  const { width } = useWindowDimensions();
   const { colors, mode } = useTheme();
   const { t } = useTranslation();
+  const isDesktopLayout = width >= DESKTOP_BREAKPOINT;
 
   const filtered = useMemo(() => {
     const lower = query.trim().toLowerCase();
@@ -42,6 +63,335 @@ export const AllNotesScreen = () => {
     });
   }, [notes, query, sortKey]);
 
+  const selectedNote = useMemo(
+    () => notes.find((note) => note.id === selectedId) ?? filtered[0] ?? null,
+    [filtered, notes, selectedId],
+  );
+
+  const draftCounts = useMemo(() => createCounts(draftContent), [draftContent]);
+  const hasUnsavedChanges = Boolean(selectedNote && draftContent !== selectedNote.content);
+
+  useEffect(() => {
+    if (selectedId && notes.some((note) => note.id === selectedId)) {
+      return;
+    }
+    setSelectedId(filtered[0]?.id ?? null);
+  }, [filtered, notes, selectedId]);
+
+  useEffect(() => {
+    setDraftContent(selectedNote?.content ?? '');
+  }, [selectedNote?.content, selectedNote?.id]);
+
+  const saveDraft = useCallback(() => {
+    if (!selectedNote || draftContent === selectedNote.content) {
+      return;
+    }
+    updateNote(selectedNote.id, draftContent, draftCounts);
+  }, [draftContent, draftCounts, selectedNote, updateNote]);
+
+  const handleSelectNote = useCallback(
+    (id: string) => {
+      saveDraft();
+      triggerButtonHaptic();
+      setSelectedId(id);
+    },
+    [saveDraft],
+  );
+
+  const handleDeleteSelected = useCallback(() => {
+    if (!selectedNote) {
+      return;
+    }
+
+    const remove = () => {
+      triggerButtonHaptic();
+      deleteNote(selectedNote.id);
+    };
+
+    if (Platform.OS === 'web' && typeof globalThis.confirm === 'function') {
+      if (globalThis.confirm(t('allNotes.detail.deleteMessage'))) {
+        remove();
+      }
+      return;
+    }
+
+    Alert.alert(t('allNotes.detail.deleteTitle'), t('allNotes.detail.deleteMessage'), [
+      { text: t('common.cancel'), style: 'cancel' },
+      { text: t('allNotes.detail.delete'), style: 'destructive', onPress: remove },
+    ]);
+  }, [deleteNote, selectedNote, t]);
+
+  const handleLikeDelta = useCallback(
+    (delta: number) => {
+      if (!selectedNote) {
+        return;
+      }
+      triggerButtonHaptic();
+      setLikeScore(selectedNote.id, delta);
+    },
+    [selectedNote, setLikeScore],
+  );
+
+  const renderSortControls = () => (
+    <View style={styles.sortRow}>
+      {SORT_OPTIONS.map((option) => {
+        const active = sortKey === option;
+        return (
+          <GlassSurface
+            key={option}
+            colorScheme={mode}
+            fallbackStyle={{
+              backgroundColor: active ? colors.sidebarItemActiveBackground : colors.glassControlFallback,
+              borderColor: active ? colors.sidebarItemActiveBackground : colors.glassBorder,
+            }}
+            glassEffectStyle="regular"
+            isInteractive
+            style={[
+              styles.sortChip,
+              { borderColor: active ? colors.sidebarItemActiveBackground : colors.glassBorder },
+            ]}
+            tintColor={active ? colors.sidebarItemActiveBackground : colors.glassTint}
+          >
+            <Pressable
+              style={styles.sortChipButton}
+              onPress={() => {
+                triggerButtonHaptic();
+                setSortKey(option);
+              }}
+            >
+              <Text style={[styles.sortChipText, { color: active ? colors.sidebarTextActive : colors.text }]}>
+                {t(`allNotes.sort.${option}`)}
+              </Text>
+            </Pressable>
+          </GlassSurface>
+        );
+      })}
+    </View>
+  );
+
+  const renderMobileNote = ({ item }: { item: Note }) => (
+    <View style={[styles.card, { backgroundColor: colors.card, shadowColor: colors.iconShadow }]}>
+      <Text style={[styles.content, { color: colors.text }]} numberOfLines={3}>
+        {item.content}
+      </Text>
+      <View style={styles.metaRow}>
+        <Text style={[styles.meta, { color: colors.mutedText }]}>{formatDateTime(item.createdAt, dateFormat)}</Text>
+        <Text style={[styles.meta, { color: colors.mutedText }]}>{formatLikeScore(item.likeScore)}</Text>
+      </View>
+    </View>
+  );
+
+  const renderDesktopNote = ({ item }: { item: Note }) => {
+    const selected = selectedNote?.id === item.id;
+    return (
+      <Pressable
+        style={[
+          styles.desktopNoteRow,
+          {
+            backgroundColor: selected ? colors.sidebarItemActiveBackground : colors.card,
+            borderColor: selected ? colors.sidebarItemActiveBackground : colors.border,
+          },
+        ]}
+        onPress={() => handleSelectNote(item.id)}
+      >
+        <Text
+          style={[styles.desktopNoteText, { color: selected ? colors.sidebarTextActive : colors.text }]}
+          numberOfLines={2}
+        >
+          {item.content || t('allNotes.detail.emptyContent')}
+        </Text>
+        <View style={styles.desktopNoteMetaRow}>
+          <Text style={[styles.desktopNoteMeta, { color: selected ? colors.sidebarTextActive : colors.mutedText }]}>
+            {formatDateTime(item.createdAt, dateFormat)}
+          </Text>
+          <Text style={[styles.desktopNoteMeta, { color: selected ? colors.sidebarTextActive : colors.mutedText }]}>
+            {formatLikeScore(item.likeScore)}
+          </Text>
+        </View>
+      </Pressable>
+    );
+  };
+
+  if (isDesktopLayout) {
+    return (
+      <View style={[styles.desktopContainer, { backgroundColor: colors.background }]}>
+        <View style={styles.desktopHeader}>
+          <View>
+            <Text style={[styles.desktopTitle, { color: colors.text }]}>{t('allNotes.organizer.title')}</Text>
+            <Text style={[styles.desktopSubtitle, { color: colors.mutedText }]}>
+              {t('allNotes.organizer.subtitle', { count: notes.length })}
+            </Text>
+          </View>
+          <View style={styles.summaryRow}>
+            <SummaryItem
+              label={t('allNotes.organizer.total')}
+              value={notes.length}
+              color={colors.text}
+              mutedColor={colors.mutedText}
+            />
+            <SummaryItem
+              label={t('allNotes.organizer.liked')}
+              value={notes.filter((note) => note.likeScore > 0).length}
+              color={colors.text}
+              mutedColor={colors.mutedText}
+            />
+            <SummaryItem
+              label={t('allNotes.organizer.words')}
+              value={notes.reduce((total, note) => total + note.wordCount, 0)}
+              color={colors.text}
+              mutedColor={colors.mutedText}
+            />
+          </View>
+        </View>
+
+        <View style={styles.desktopBody}>
+          <View style={[styles.desktopListPane, { borderColor: colors.border, backgroundColor: colors.surface }]}>
+            <View style={styles.desktopSearchBlock}>
+              <TextInput
+                placeholder={t('allNotes.searchPlaceholder')}
+                placeholderTextColor={colors.mutedText}
+                style={[
+                  styles.search,
+                  { borderColor: colors.border, backgroundColor: colors.card, color: colors.text },
+                ]}
+                value={query}
+                onChangeText={setQuery}
+              />
+              {renderSortControls()}
+            </View>
+            <FlatList
+              data={filtered}
+              keyExtractor={(item) => item.id}
+              contentContainerStyle={styles.desktopList}
+              renderItem={renderDesktopNote}
+              showsVerticalScrollIndicator={false}
+              ListEmptyComponent={
+                <View style={styles.empty}>
+                  <Text style={[styles.emptyText, { color: colors.mutedText }]}>{t('allNotes.empty')}</Text>
+                </View>
+              }
+            />
+          </View>
+
+          <View style={[styles.detailPane, { borderColor: colors.border, backgroundColor: colors.surface }]}>
+            {selectedNote ? (
+              <>
+                <View style={styles.detailToolbar}>
+                  <View>
+                    <Text style={[styles.detailEyebrow, { color: colors.mutedText }]}>
+                      {formatDateTime(selectedNote.createdAt, dateFormat)}
+                    </Text>
+                    <Text style={[styles.detailTitle, { color: colors.text }]} numberOfLines={1}>
+                      {selectedNote.content.split('\n').find(Boolean) || t('allNotes.detail.emptyContent')}
+                    </Text>
+                  </View>
+                  <View style={styles.detailActions}>
+                    <IconAction
+                      icon="remove"
+                      onPress={() => handleLikeDelta(-1)}
+                      borderColor={colors.border}
+                      backgroundColor={colors.card}
+                      iconColor={colors.text}
+                    />
+                    <Text style={[styles.detailLikeScore, { color: colors.text }]}>
+                      {formatLikeScore(selectedNote.likeScore)}
+                    </Text>
+                    <IconAction
+                      icon="add"
+                      onPress={() => handleLikeDelta(1)}
+                      borderColor={colors.border}
+                      backgroundColor={colors.card}
+                      iconColor={colors.text}
+                    />
+                    <IconAction
+                      icon="trash-outline"
+                      onPress={handleDeleteSelected}
+                      borderColor={colors.border}
+                      backgroundColor={colors.card}
+                      iconColor="#dc2626"
+                    />
+                  </View>
+                </View>
+
+                <TextInput
+                  style={[
+                    styles.detailEditor,
+                    { borderColor: colors.border, backgroundColor: colors.card, color: colors.text },
+                  ]}
+                  multiline
+                  placeholder={t('writing.placeholder')}
+                  placeholderTextColor={colors.mutedText}
+                  value={draftContent}
+                  onChangeText={setDraftContent}
+                  onBlur={saveDraft}
+                  textAlignVertical="top"
+                />
+
+                <View style={styles.detailFooter}>
+                  <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.metaChips}>
+                    <MetaChip
+                      label={t('allNotes.detail.updatedAt')}
+                      value={formatDateTime(selectedNote.updatedAt, dateFormat)}
+                      color={colors.text}
+                      mutedColor={colors.mutedText}
+                      borderColor={colors.border}
+                    />
+                    <MetaChip
+                      label={t('allNotes.detail.characters')}
+                      value={draftCounts.characters}
+                      color={colors.text}
+                      mutedColor={colors.mutedText}
+                      borderColor={colors.border}
+                    />
+                    <MetaChip
+                      label={t('allNotes.detail.words')}
+                      value={draftCounts.words}
+                      color={colors.text}
+                      mutedColor={colors.mutedText}
+                      borderColor={colors.border}
+                    />
+                  </ScrollView>
+                  <Pressable
+                    style={[
+                      styles.saveButton,
+                      {
+                        backgroundColor: hasUnsavedChanges ? colors.sidebarItemActiveBackground : colors.card,
+                        borderColor: hasUnsavedChanges ? colors.sidebarItemActiveBackground : colors.border,
+                      },
+                    ]}
+                    onPress={() => {
+                      triggerButtonHaptic();
+                      saveDraft();
+                    }}
+                  >
+                    <Ionicons
+                      name={hasUnsavedChanges ? 'save-outline' : 'checkmark-circle-outline'}
+                      size={18}
+                      color={hasUnsavedChanges ? colors.sidebarTextActive : colors.mutedText}
+                    />
+                    <Text
+                      style={[
+                        styles.saveButtonText,
+                        { color: hasUnsavedChanges ? colors.sidebarTextActive : colors.mutedText },
+                      ]}
+                    >
+                      {hasUnsavedChanges ? t('allNotes.detail.save') : t('allNotes.detail.saved')}
+                    </Text>
+                  </Pressable>
+                </View>
+              </>
+            ) : (
+              <View style={styles.detailEmpty}>
+                <Ionicons name="reader-outline" size={34} color={colors.mutedText} />
+                <Text style={[styles.emptyText, { color: colors.mutedText }]}>{t('allNotes.organizer.empty')}</Text>
+              </View>
+            )}
+          </View>
+        </View>
+      </View>
+    );
+  }
+
   return (
     <View style={[styles.container, { backgroundColor: colors.background }]}>
       <View style={styles.searchRow}>
@@ -52,40 +402,7 @@ export const AllNotesScreen = () => {
           value={query}
           onChangeText={setQuery}
         />
-        <View style={styles.sortRow}>
-          {SORT_OPTIONS.map((option) => {
-            const active = sortKey === option;
-            return (
-              <GlassSurface
-                key={option}
-                colorScheme={mode}
-                fallbackStyle={{
-                  backgroundColor: active ? colors.sidebarItemActiveBackground : colors.glassControlFallback,
-                  borderColor: active ? colors.sidebarItemActiveBackground : colors.glassBorder,
-                }}
-                glassEffectStyle="regular"
-                isInteractive
-                style={[
-                  styles.sortChip,
-                  { borderColor: active ? colors.sidebarItemActiveBackground : colors.glassBorder },
-                ]}
-                tintColor={active ? colors.sidebarItemActiveBackground : colors.glassTint}
-              >
-                <Pressable
-                  style={styles.sortChipButton}
-                  onPress={() => {
-                    triggerButtonHaptic();
-                    setSortKey(option);
-                  }}
-                >
-                  <Text style={[styles.sortChipText, { color: active ? colors.sidebarTextActive : colors.text }]}>
-                    {t(`allNotes.sort.${option}`)}
-                  </Text>
-                </Pressable>
-              </GlassSurface>
-            );
-          })}
-        </View>
+        {renderSortControls()}
       </View>
 
       <FlatList
@@ -93,17 +410,7 @@ export const AllNotesScreen = () => {
         keyExtractor={(item) => item.id}
         contentContainerStyle={styles.list}
         showsVerticalScrollIndicator={false}
-        renderItem={({ item }) => (
-          <View style={[styles.card, { backgroundColor: colors.card, shadowColor: colors.iconShadow }]}>
-            <Text style={[styles.content, { color: colors.text }]} numberOfLines={3}>
-              {item.content}
-            </Text>
-            <View style={styles.metaRow}>
-              <Text style={[styles.meta, { color: colors.mutedText }]}>{formatDateTime(item.createdAt, dateFormat)}</Text>
-              <Text style={[styles.meta, { color: colors.mutedText }]}>{formatLikeScore(item.likeScore)}</Text>
-            </View>
-          </View>
-        )}
+        renderItem={renderMobileNote}
         ListEmptyComponent={
           <View style={styles.empty}>
             <Text style={[styles.emptyText, { color: colors.mutedText }]}>{t('allNotes.empty')}</Text>
@@ -112,6 +419,57 @@ export const AllNotesScreen = () => {
       />
     </View>
   );
+};
+
+interface SummaryItemProps {
+  label: string;
+  value: number;
+  color: string;
+  mutedColor: string;
+}
+
+const SummaryItem = ({ label, value, color, mutedColor }: SummaryItemProps) => (
+  <View style={styles.summaryItem}>
+    <Text style={[styles.summaryValue, { color }]}>{value}</Text>
+    <Text style={[styles.summaryLabel, { color: mutedColor }]}>{label}</Text>
+  </View>
+);
+
+interface MetaChipProps {
+  label: string;
+  value: string | number;
+  color: string;
+  mutedColor: string;
+  borderColor: string;
+}
+
+const MetaChip = ({ label, value, color, mutedColor, borderColor }: MetaChipProps) => (
+  <View style={[styles.metaChip, { borderColor }]}>
+    <Text style={[styles.metaChipLabel, { color: mutedColor }]}>{label}</Text>
+    <Text style={[styles.metaChipValue, { color }]}>{value}</Text>
+  </View>
+);
+
+interface IconActionProps {
+  icon: keyof typeof Ionicons.glyphMap;
+  onPress: () => void;
+  borderColor: string;
+  backgroundColor: string;
+  iconColor: string;
+}
+
+const IconAction = ({ icon, onPress, borderColor, backgroundColor, iconColor }: IconActionProps) => (
+  <Pressable style={[styles.iconAction, { borderColor, backgroundColor }]} onPress={onPress}>
+    <Ionicons name={icon} size={18} color={iconColor} />
+  </Pressable>
+);
+
+const createCounts = (content: string) => {
+  const trimmed = content.trim();
+  return {
+    characters: content.length,
+    words: trimmed.length === 0 ? 0 : trimmed.split(/\s+/).filter(Boolean).length,
+  };
 };
 
 const styles = StyleSheet.create({
@@ -128,6 +486,7 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     paddingHorizontal: 16,
     paddingVertical: 12,
+    fontSize: 15,
   },
   sortRow: {
     flexDirection: 'row',
@@ -176,5 +535,179 @@ const styles = StyleSheet.create({
   emptyText: {
     fontSize: 14,
     fontWeight: '500',
+    textAlign: 'center',
+  },
+  desktopContainer: {
+    flex: 1,
+    padding: 24,
+    gap: 18,
+  },
+  desktopHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    gap: 24,
+  },
+  desktopTitle: {
+    fontSize: 24,
+    fontWeight: '800',
+  },
+  desktopSubtitle: {
+    fontSize: 13,
+    fontWeight: '600',
+    marginTop: 4,
+  },
+  summaryRow: {
+    flexDirection: 'row',
+    gap: 10,
+  },
+  summaryItem: {
+    minWidth: 96,
+    alignItems: 'flex-end',
+  },
+  summaryValue: {
+    fontSize: 22,
+    fontWeight: '800',
+  },
+  summaryLabel: {
+    fontSize: 12,
+    fontWeight: '700',
+  },
+  desktopBody: {
+    flex: 1,
+    flexDirection: 'row',
+    gap: 16,
+    minHeight: 0,
+  },
+  desktopListPane: {
+    width: 360,
+    borderWidth: 1,
+    borderRadius: 8,
+    padding: 14,
+    gap: 12,
+  },
+  desktopSearchBlock: {
+    gap: 10,
+  },
+  desktopList: {
+    gap: 8,
+    paddingBottom: 8,
+  },
+  desktopNoteRow: {
+    borderWidth: 1,
+    borderRadius: 8,
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+    gap: 10,
+  },
+  desktopNoteText: {
+    fontSize: 14,
+    fontWeight: '700',
+    lineHeight: 20,
+  },
+  desktopNoteMetaRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    gap: 10,
+  },
+  desktopNoteMeta: {
+    fontSize: 11,
+    fontWeight: '700',
+  },
+  detailPane: {
+    flex: 1,
+    borderWidth: 1,
+    borderRadius: 8,
+    padding: 18,
+    gap: 16,
+    minWidth: 0,
+  },
+  detailToolbar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 16,
+  },
+  detailEyebrow: {
+    fontSize: 12,
+    fontWeight: '700',
+  },
+  detailTitle: {
+    fontSize: 20,
+    fontWeight: '800',
+    marginTop: 4,
+  },
+  detailActions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  detailLikeScore: {
+    minWidth: 64,
+    textAlign: 'center',
+    fontSize: 13,
+    fontWeight: '800',
+  },
+  iconAction: {
+    width: 36,
+    height: 36,
+    borderRadius: 8,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  detailEditor: {
+    flex: 1,
+    minHeight: 320,
+    borderWidth: 1,
+    borderRadius: 8,
+    paddingHorizontal: 18,
+    paddingVertical: 16,
+    fontSize: 16,
+    lineHeight: 24,
+  },
+  detailFooter: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 14,
+  },
+  metaChips: {
+    gap: 8,
+  },
+  metaChip: {
+    borderWidth: 1,
+    borderRadius: 8,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    gap: 2,
+  },
+  metaChipLabel: {
+    fontSize: 11,
+    fontWeight: '700',
+  },
+  metaChipValue: {
+    fontSize: 13,
+    fontWeight: '800',
+  },
+  saveButton: {
+    height: 40,
+    minWidth: 116,
+    borderRadius: 8,
+    borderWidth: 1,
+    paddingHorizontal: 14,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+  },
+  saveButtonText: {
+    fontSize: 13,
+    fontWeight: '800',
+  },
+  detailEmpty: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 12,
   },
 });

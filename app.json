@@ -3,7 +3,7 @@
     "name": "ShuffleNote",
     "slug": "shufflenote",
     "version": "1.0.0",
-    "orientation": "portrait",
+    "orientation": "default",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "automatic",
     "splash": {
@@ -17,7 +17,7 @@
       }
     },
     "ios": {
-      "supportsTablet": false,
+      "supportsTablet": true,
       "buildNumber": "2",
       "entitlements": {
         "aps-environment": "development",
