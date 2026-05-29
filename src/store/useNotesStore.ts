@@ -4,9 +4,11 @@ import {
   insertNote,
   fetchNotes,
   updateLikeScore,
+  replaceSyncedNotes,
   fetchPreferences,
   updatePreferences as persistPreferences,
 } from '@/services/database';
+import { CloudKitService } from '@/services/cloudKit';
 import {
   DEFAULT_AUTO_NEW_NOTE_DELAY_SECONDS,
   DEFAULT_AUTO_NEW_NOTE_ENABLED,
@@ -21,19 +23,32 @@ import {
 } from '@/constants';
 import type { Note, UserPreferences } from '@/types/note';
 
+interface CloudSyncState {
+  syncing: boolean;
+  lastSyncedAt: number | null;
+  lastError: string | null;
+}
+
 interface NotesState {
   notes: Note[];
   loading: boolean;
+  cloudSync: CloudSyncState;
   preferences: UserPreferences;
   hydrate: () => void;
   addNote: (content: string, counts: { characters: number; words: number }, coords?: { latitude: number; longitude: number }) => void;
   setLikeScore: (id: string, delta: number) => void;
   updatePreferences: (prefs: Partial<UserPreferences>) => void;
+  syncWithCloud: () => Promise<{ uploadedCount: number; downloadedCount: number; changed: boolean } | null>;
 }
 
 export const useNotesStore = create<NotesState>((set, get) => ({
   notes: [],
   loading: false,
+  cloudSync: {
+    syncing: false,
+    lastSyncedAt: null,
+    lastError: null,
+  },
   preferences: {
     autoSaveInterval: DEFAULT_AUTO_SAVE_INTERVAL,
     isLocationEnabled: true,
@@ -52,12 +67,15 @@ export const useNotesStore = create<NotesState>((set, get) => ({
     const notes = fetchNotes();
     const preferences = fetchPreferences();
     set({ notes, preferences, loading: false });
+    void get().syncWithCloud();
   },
   addNote: (content, counts, coords) => {
+    const now = Date.now();
     const note: Note = {
       id: nanoid(),
       content,
-      createdAt: Date.now(),
+      createdAt: now,
+      updatedAt: now,
       likeScore: 0,
       latitude: coords?.latitude ?? null,
       longitude: coords?.longitude ?? null,
@@ -67,18 +85,63 @@ export const useNotesStore = create<NotesState>((set, get) => ({
 
     insertNote(note);
     set({ notes: [note, ...get().notes] });
+    void get().syncWithCloud();
   },
   setLikeScore: (id, delta) => {
-    updateLikeScore(id, delta);
+    const updatedAt = Date.now();
+    updateLikeScore(id, delta, updatedAt);
     set({
       notes: get().notes.map((note) =>
-        note.id === id ? { ...note, likeScore: note.likeScore + delta } : note
+        note.id === id ? { ...note, likeScore: note.likeScore + delta, updatedAt } : note
       ),
     });
+    void get().syncWithCloud();
   },
   updatePreferences: (patch) => {
     const next = { ...get().preferences, ...patch };
     persistPreferences(next);
     set({ preferences: next });
+  },
+  syncWithCloud: async () => {
+    if (get().cloudSync.syncing) {
+      return null;
+    }
+
+    set((state) => ({
+      cloudSync: {
+        ...state.cloudSync,
+        syncing: true,
+        lastError: null,
+      },
+    }));
+
+    try {
+      const result = await CloudKitService.syncNotes(get().notes);
+      replaceSyncedNotes(result.notes);
+      const notes = fetchNotes();
+      set({
+        notes,
+        cloudSync: {
+          syncing: false,
+          lastSyncedAt: Date.now(),
+          lastError: null,
+        },
+      });
+      return {
+        uploadedCount: result.uploadedCount,
+        downloadedCount: result.downloadedCount,
+        changed: result.changed,
+      };
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      set((state) => ({
+        cloudSync: {
+          ...state.cloudSync,
+          syncing: false,
+          lastError: message,
+        },
+      }));
+      return null;
+    }
   },
 }));

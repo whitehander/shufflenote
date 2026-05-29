@@ -38,6 +38,7 @@ export const bootstrapDatabase = () => {
       id TEXT PRIMARY KEY NOT NULL,
       content TEXT NOT NULL,
       createdAt INTEGER NOT NULL,
+      updatedAt INTEGER NOT NULL DEFAULT 0,
       likeScore INTEGER DEFAULT 0,
       latitude REAL,
       longitude REAL,
@@ -71,6 +72,7 @@ export const bootstrapDatabase = () => {
     `ALTER TABLE ${TABLES.preferences} ADD COLUMN dateFormat TEXT DEFAULT '${DEFAULT_DATE_FORMAT}'`,
     `ALTER TABLE ${TABLES.preferences} ADD COLUMN language TEXT DEFAULT '${DEFAULT_LANGUAGE}'`,
     `ALTER TABLE ${TABLES.preferences} ADD COLUMN appStoreScreenshotRoute TEXT DEFAULT NULL`,
+    `ALTER TABLE ${TABLES.notes} ADD COLUMN updatedAt INTEGER DEFAULT 0`,
   ];
 
   for (const statement of alterStatements) {
@@ -80,6 +82,12 @@ export const bootstrapDatabase = () => {
       // Column already exists; ignore
     }
   }
+
+  database.runSync(
+    `UPDATE ${TABLES.notes}
+     SET updatedAt = createdAt
+     WHERE updatedAt IS NULL OR updatedAt = 0`,
+  );
 
   database.runSync(
     `UPDATE ${TABLES.preferences}
@@ -110,14 +118,16 @@ export const useDatabaseBootstrap = () => {
 };
 
 export const insertNote = (note: Note) => {
+  bootstrapDatabase();
   const database = getDatabase();
   database.runSync(
     `INSERT OR REPLACE INTO ${TABLES.notes}
-     (id, content, createdAt, likeScore, latitude, longitude, characterCount, wordCount)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?);`,
+     (id, content, createdAt, updatedAt, likeScore, latitude, longitude, characterCount, wordCount)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?);`,
     note.id,
     note.content,
     note.createdAt,
+    note.updatedAt,
     note.likeScore,
     note.latitude ?? null,
     note.longitude ?? null,
@@ -127,18 +137,56 @@ export const insertNote = (note: Note) => {
 };
 
 export const fetchNotes = (): Note[] => {
+  bootstrapDatabase();
   const database = getDatabase();
   const result = database.getAllSync<Note>(`SELECT * FROM ${TABLES.notes} ORDER BY createdAt DESC`);
   return result ?? [];
 };
 
-export const updateLikeScore = (id: string, delta: number) => {
+export const updateLikeScore = (id: string, delta: number, updatedAt = Date.now()) => {
+  bootstrapDatabase();
   const database = getDatabase();
   database.runSync(
-    `UPDATE ${TABLES.notes} SET likeScore = likeScore + ? WHERE id = ?`,
+    `UPDATE ${TABLES.notes}
+     SET likeScore = likeScore + ?,
+         updatedAt = ?
+     WHERE id = ?`,
     delta,
+    updatedAt,
     id,
   );
+};
+
+export const replaceSyncedNotes = (notes: Note[]) => {
+  bootstrapDatabase();
+  const database = getDatabase();
+
+  for (const note of notes) {
+    database.runSync(
+      `INSERT INTO ${TABLES.notes}
+       (id, content, createdAt, updatedAt, likeScore, latitude, longitude, characterCount, wordCount)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+       ON CONFLICT(id) DO UPDATE SET
+         content = excluded.content,
+         createdAt = excluded.createdAt,
+         updatedAt = excluded.updatedAt,
+         likeScore = excluded.likeScore,
+         latitude = excluded.latitude,
+         longitude = excluded.longitude,
+         characterCount = excluded.characterCount,
+         wordCount = excluded.wordCount
+       WHERE excluded.updatedAt >= ${TABLES.notes}.updatedAt`,
+      note.id,
+      note.content,
+      note.createdAt,
+      note.updatedAt,
+      note.likeScore,
+      note.latitude ?? null,
+      note.longitude ?? null,
+      note.characterCount,
+      note.wordCount,
+    );
+  }
 };
 
 export const fetchPreferences = (): UserPreferences => {

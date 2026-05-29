@@ -1,0 +1,10 @@
+{
+  "platforms": ["apple", "android", "web"],
+  "apple": {
+    "modules": ["ShuffleNoteCloudKitModule"],
+    "appDelegateSubscribers": ["ShuffleNoteCloudKitAppDelegateSubscriber"]
+  },
+  "android": {
+    "modules": ["expo.modules.shufflenotecloudkit.ShuffleNoteCloudKitModule"]
+  }
+}

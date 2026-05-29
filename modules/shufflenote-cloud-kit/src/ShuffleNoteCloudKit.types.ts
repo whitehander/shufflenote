@@ -1,0 +1,31 @@
+export type CloudKitAccountStatus =
+  | 'available'
+  | 'noAccount'
+  | 'restricted'
+  | 'couldNotDetermine'
+  | 'temporarilyUnavailable'
+  | 'unknown'
+  | 'unavailable';
+
+export interface CloudKitNoteRecord {
+  id: string;
+  content: string;
+  createdAt: number;
+  updatedAt: number;
+  likeScore: number;
+  latitude?: number | null;
+  longitude?: number | null;
+  characterCount: number;
+  wordCount: number;
+}
+
+export interface CloudKitSyncResult {
+  notes: CloudKitNoteRecord[];
+  uploadedCount: number;
+  downloadedCount: number;
+  changed: boolean;
+}
+
+export interface CloudKitRemoteChangeEvent {
+  reason: 'remoteNotification' | 'foreground';
+}

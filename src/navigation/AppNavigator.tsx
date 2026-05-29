@@ -9,6 +9,7 @@ import { ShuffleScreen } from '@/features/shuffle/screens/ShuffleScreen';
 import { RankingScreen } from '@/features/ranking/screens/RankingScreen';
 import { AllNotesScreen } from '@/features/all-notes/screens/AllNotesScreen';
 import SettingsScreen from '@/features/settings/screens/SettingsScreen';
+import { CloudKitService } from '@/services/cloudKit';
 import { useNotesStore } from '@/store/useNotesStore';
 import { useTheme } from '@/theme';
 import { useTranslation } from '@/i18n';
@@ -38,6 +39,7 @@ export const AppNavigator = () => {
   const lastBackgroundTime = useRef<number | null>(null);
 
   const hydrate = useNotesStore((state) => state.hydrate);
+  const syncWithCloud = useNotesStore((state) => state.syncWithCloud);
   const writingBackgroundColorLight = useNotesStore((state) => state.preferences.writingBackgroundColor);
   const writingBackgroundColorDark = useNotesStore((state) => state.preferences.writingBackgroundColorDark);
   const autoNewNoteEnabled = useNotesStore((state) => state.preferences.autoNewNoteEnabled);
@@ -129,6 +131,17 @@ export const AppNavigator = () => {
   }, [hydrate]);
 
   useEffect(() => {
+    void CloudKitService.ensureSubscription();
+    const subscription = CloudKitService.subscribeToRemoteChanges(() => {
+      void syncWithCloud();
+    });
+
+    return () => {
+      subscription.remove();
+    };
+  }, [syncWithCloud]);
+
+  useEffect(() => {
     if (!appStoreScreenshotRoute) {
       return;
     }
@@ -162,6 +175,7 @@ export const AppNavigator = () => {
       }
 
       if (nextState === 'active') {
+        void syncWithCloud();
         const last = lastBackgroundTime.current;
         lastBackgroundTime.current = null;
         if (!autoNewNoteEnabled || last == null) {

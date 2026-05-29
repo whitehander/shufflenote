@@ -1,26 +1,78 @@
-import { NativeModules, Platform } from 'react-native';
+import { Platform } from 'react-native';
+import ShuffleNoteCloudKitModule from '../../modules/shufflenote-cloud-kit/src/ShuffleNoteCloudKitModule';
+import type {
+  CloudKitAccountStatus,
+  CloudKitNoteRecord,
+  CloudKitRemoteChangeEvent,
+  CloudKitSyncResult,
+} from '../../modules/shufflenote-cloud-kit/src/ShuffleNoteCloudKitModule';
 import type { Note } from '@/types/note';
 
-interface CloudKitInterface {
-  checkAccountStatus(): Promise<'available' | 'noAccount' | 'restricted' | 'couldNotDetermine' | 'unknown'>;
-  saveNotes(notesData: { notes: Note[] }): Promise<{ success: boolean; savedCount: number }>;
-  fetchNotes(): Promise<{ notes: Note[] }>;
-  deleteAllNotes(): Promise<{ success: boolean; deletedCount: number }>;
-}
+const unavailableStatus: CloudKitAccountStatus = 'unavailable';
 
-const { CloudKitManager } = NativeModules;
+const normalizeNote = (note: Note): CloudKitNoteRecord => ({
+  ...note,
+  updatedAt: note.updatedAt ?? note.createdAt,
+  latitude: note.latitude ?? null,
+  longitude: note.longitude ?? null,
+});
+
+const normalizeCloudNote = (note: CloudKitNoteRecord): Note => ({
+  ...note,
+  updatedAt: note.updatedAt ?? note.createdAt,
+  latitude: note.latitude ?? null,
+  longitude: note.longitude ?? null,
+});
 
 export class CloudKitService {
   private static isAvailable(): boolean {
-    return Platform.OS === 'ios' && CloudKitManager;
+    return Platform.OS === 'ios' && Boolean(ShuffleNoteCloudKitModule);
   }
 
-  static async checkAccountStatus(): Promise<'available' | 'noAccount' | 'restricted' | 'couldNotDetermine' | 'unknown'> {
+  static async checkAccountStatus(): Promise<CloudKitAccountStatus> {
     if (!this.isAvailable()) {
-      throw new Error('CloudKit is not available on this platform');
+      return unavailableStatus;
     }
-    
-    return CloudKitManager.checkAccountStatus();
+
+    return ShuffleNoteCloudKitModule.checkAccountStatus();
+  }
+
+  static async ensureSubscription(): Promise<boolean> {
+    if (!this.isAvailable()) {
+      return false;
+    }
+
+    const accountStatus = await this.checkAccountStatus();
+    if (accountStatus !== 'available') {
+      return false;
+    }
+
+    await ShuffleNoteCloudKitModule.registerForRemoteNotifications();
+    const result = await ShuffleNoteCloudKitModule.ensureSubscription();
+    return result.success;
+  }
+
+  static async syncNotes(notes: Note[]): Promise<CloudKitSyncResult & { notes: Note[] }> {
+    if (!this.isAvailable()) {
+      return {
+        notes,
+        uploadedCount: 0,
+        downloadedCount: 0,
+        changed: false,
+      };
+    }
+
+    const accountStatus = await this.checkAccountStatus();
+    if (accountStatus !== 'available') {
+      throw new Error(`iCloud account not available: ${accountStatus}`);
+    }
+
+    await ShuffleNoteCloudKitModule.registerForRemoteNotifications();
+    const result = await ShuffleNoteCloudKitModule.syncNotes(notes.map(normalizeNote));
+    return {
+      ...result,
+      notes: result.notes.map(normalizeCloudNote),
+    };
   }
 
   static async syncNotesToCloud(notes: Note[]): Promise<{ success: boolean; savedCount: number }> {
@@ -28,13 +80,12 @@ export class CloudKitService {
       throw new Error('CloudKit is not available on this platform');
     }
 
-    // Check account status first
     const accountStatus = await this.checkAccountStatus();
     if (accountStatus !== 'available') {
       throw new Error(`iCloud account not available: ${accountStatus}`);
     }
 
-    return CloudKitManager.saveNotes({ notes });
+    return ShuffleNoteCloudKitModule.saveNotes(notes.map(normalizeNote));
   }
 
   static async fetchNotesFromCloud(): Promise<Note[]> {
@@ -42,14 +93,13 @@ export class CloudKitService {
       throw new Error('CloudKit is not available on this platform');
     }
 
-    // Check account status first
     const accountStatus = await this.checkAccountStatus();
     if (accountStatus !== 'available') {
       throw new Error(`iCloud account not available: ${accountStatus}`);
     }
 
-    const result = await CloudKitManager.fetchNotes();
-    return result.notes;
+    const result = await ShuffleNoteCloudKitModule.fetchNotes();
+    return result.notes.map(normalizeCloudNote);
   }
 
   static async deleteAllNotesFromCloud(): Promise<{ success: boolean; deletedCount: number }> {
@@ -57,26 +107,24 @@ export class CloudKitService {
       throw new Error('CloudKit is not available on this platform');
     }
 
-    // Check account status first
     const accountStatus = await this.checkAccountStatus();
     if (accountStatus !== 'available') {
       throw new Error(`iCloud account not available: ${accountStatus}`);
     }
 
-    return CloudKitManager.deleteAllNotes();
+    return ShuffleNoteCloudKitModule.deleteAllNotes();
   }
 
   static async isCloudKitAvailable(): Promise<boolean> {
+    return (await this.checkAccountStatus()) === 'available';
+  }
+
+  static subscribeToRemoteChanges(listener: (event: CloudKitRemoteChangeEvent) => void) {
     if (!this.isAvailable()) {
-      return false;
+      return { remove: () => undefined };
     }
 
-    try {
-      const accountStatus = await this.checkAccountStatus();
-      return accountStatus === 'available';
-    } catch {
-      return false;
-    }
+    return ShuffleNoteCloudKitModule.addListener('onRemoteChange', listener);
   }
 }
 

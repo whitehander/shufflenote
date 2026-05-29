@@ -2,6 +2,7 @@ export interface Note {
   id: string;
   content: string;
   createdAt: number;
+  updatedAt: number;
   likeScore: number;
   latitude?: number | null;
   longitude?: number | null;

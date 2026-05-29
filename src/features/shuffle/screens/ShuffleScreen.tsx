@@ -700,6 +700,7 @@ const styles = StyleSheet.create({
   },
   cardWrapper: {
     flex: 1,
+    minHeight: 0,
     position: 'relative',
     paddingTop: 8,
   },
@@ -719,6 +720,9 @@ const styles = StyleSheet.create({
   },
   card: {
     flex: 1,
+    height: '100%',
+    maxHeight: '100%',
+    minHeight: 0,
     borderRadius: 18,
     padding: 20,
     shadowOpacity: 0.08,
@@ -758,6 +762,7 @@ const styles = StyleSheet.create({
   cardBody: {
     flex: 1,
     minHeight: 0,
+    maxHeight: '100%',
     overflow: 'hidden',
   },
   noteContent: {
