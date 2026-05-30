@@ -1,4 +1,5 @@
 import AppKit
+import Combine
 import SwiftUI
 
 @MainActor
@@ -8,6 +9,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
   private var mainWindow: NSWindow?
   private var quickInputController: QuickInputController?
   private var hotKeyManager: HotKeyManager?
+  private var cancellables: Set<AnyCancellable> = []
 
   func applicationDidFinishLaunching(_ notification: Notification) {
     NSApp.setActivationPolicy(.regular)
@@ -26,7 +28,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         self?.quickInputController?.toggle()
       }
     }
-    hotKeyManager?.registerDefaults()
+    hotKeyManager?.start()
+    registerGlobalHotKeys()
+    observeGlobalHotKeyChanges()
 
     showMainWindow()
   }
@@ -77,6 +81,29 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     showMainWindow()
   }
 
+  private func observeGlobalHotKeyChanges() {
+    preferences.$showMainWindowHotKey
+      .dropFirst()
+      .sink { [weak self] _ in
+        self?.registerGlobalHotKeys()
+      }
+      .store(in: &cancellables)
+
+    preferences.$toggleQuickInputHotKey
+      .dropFirst()
+      .sink { [weak self] _ in
+        self?.registerGlobalHotKeys()
+      }
+      .store(in: &cancellables)
+  }
+
+  private func registerGlobalHotKeys() {
+    hotKeyManager?.registerHotKeys([
+      (.showMainWindow, preferences.showMainWindowHotKey),
+      (.toggleQuickInput, preferences.toggleQuickInputHotKey),
+    ])
+  }
+
   private func buildMainMenu() {
     let menuBar = NSMenu()
     let appItem = NSMenuItem()
@@ -95,10 +122,32 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     let fileMenu = NSMenu(title: "File")
     fileItem.submenu = fileMenu
     fileMenu.addItem(
+      withTitle: "윈도우 닫기",
+      action: #selector(NSWindow.performClose(_:)),
+      keyEquivalent: "w"
+    )
+    fileMenu.addItem(NSMenuItem.separator())
+    fileMenu.addItem(
       withTitle: "빠른 입력",
       action: #selector(openQuickInput),
       keyEquivalent: "n"
     )
+
+    let editItem = NSMenuItem()
+    menuBar.addItem(editItem)
+    let editMenu = NSMenu(title: "Edit")
+    editItem.submenu = editMenu
+    editMenu.addItem(withTitle: "실행 취소", action: Selector(("undo:")), keyEquivalent: "z")
+
+    let redoItem = NSMenuItem(title: "다시 실행", action: Selector(("redo:")), keyEquivalent: "Z")
+    redoItem.keyEquivalentModifierMask = [.command, .shift]
+    editMenu.addItem(redoItem)
+    editMenu.addItem(NSMenuItem.separator())
+    editMenu.addItem(withTitle: "잘라내기", action: #selector(NSText.cut(_:)), keyEquivalent: "x")
+    editMenu.addItem(withTitle: "복사", action: #selector(NSText.copy(_:)), keyEquivalent: "c")
+    editMenu.addItem(withTitle: "붙여넣기", action: #selector(NSText.paste(_:)), keyEquivalent: "v")
+    editMenu.addItem(NSMenuItem.separator())
+    editMenu.addItem(withTitle: "전체 선택", action: #selector(NSText.selectAll(_:)), keyEquivalent: "a")
 
     NSApp.mainMenu = menuBar
   }

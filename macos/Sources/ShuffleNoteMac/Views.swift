@@ -1,4 +1,12 @@
+import AppKit
+import Carbon.HIToolbox
 import SwiftUI
+
+private enum DesktopLayout {
+  static let noteListDefaultWidth: CGFloat = 320
+  static let noteListMinWidth: CGFloat = 260
+  static let noteListMaxWidth: CGFloat = 500
+}
 
 struct MainView: View {
   @ObservedObject var store: NoteStore
@@ -12,6 +20,7 @@ struct MainView: View {
       quickInputController: quickInputController
     )
     .frame(maxWidth: .infinity, maxHeight: .infinity)
+    .font(.system(size: 13))
     .background(Color(nsColor: .windowBackgroundColor))
   }
 }
@@ -27,6 +36,7 @@ struct OrganizerView: View {
   @State private var draftContent = ""
   @State private var autosaveTask: DispatchWorkItem?
   @State private var settingsVisible = false
+  @State private var noteListWidth = DesktopLayout.noteListDefaultWidth
 
   private var filteredNotes: [Note] {
     let searched = searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
@@ -68,14 +78,18 @@ struct OrganizerView: View {
         settingsVisible: $settingsVisible,
         preferences: preferences,
         createNote: createBlankNote,
+        deleteNote: deleteNote,
         selectNote: selectNote,
         openQuickInput: { note in
           quickInputController.show(note: note)
         }
       )
-      .frame(width: 390)
+      .frame(width: noteListWidth)
 
-      Divider()
+      PaneResizeHandle(
+        width: $noteListWidth,
+        range: DesktopLayout.noteListMinWidth...DesktopLayout.noteListMaxWidth
+      )
 
       EditorPane(
         note: selectedNote,
@@ -122,8 +136,22 @@ struct OrganizerView: View {
     guard let note = selectedNote else {
       return
     }
-    autosaveTask?.cancel()
+    deleteNote(note)
+  }
+
+  private func deleteNote(_ note: Note) {
+    let deletingSelectedNote = note.id == selectedNote?.id
+    if deletingSelectedNote {
+      autosaveTask?.cancel()
+    }
+
     store.deleteNote(id: note.id)
+
+    guard deletingSelectedNote else {
+      return
+    }
+
+    autosaveTask?.cancel()
     selectedNoteID = nil
     draftContent = ""
     selectInitialNote()
@@ -161,6 +189,7 @@ struct NoteListPane: View {
   @Binding var settingsVisible: Bool
   @ObservedObject var preferences: AppPreferences
   let createNote: () -> Void
+  let deleteNote: (Note) -> Void
   let selectNote: (Note) -> Void
   let openQuickInput: (Note) -> Void
 
@@ -196,6 +225,13 @@ struct NoteListPane: View {
                   openQuickInput(note)
                 }
               )
+              .contextMenu {
+                Button(role: .destructive) {
+                  deleteNote(note)
+                } label: {
+                  Label("삭제", systemImage: "trash")
+                }
+              }
             }
           }
         }
@@ -217,16 +253,21 @@ struct NoteListToolbar: View {
       HStack(spacing: 10) {
         Button(action: createNote) {
           Image(systemName: "plus")
-            .font(.system(size: 19, weight: .semibold))
+            .font(.system(size: 15, weight: .semibold))
         }
         .buttonStyle(ToolbarIconButtonStyle())
         .help("새 노트")
 
         TextField("검색", text: $searchText)
           .textFieldStyle(.plain)
+          .font(.system(size: 13))
           .padding(.horizontal, 10)
-          .padding(.vertical, 7)
+          .padding(.vertical, 6)
           .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 8))
+          .overlay(
+            RoundedRectangle(cornerRadius: 8)
+              .stroke(Color(nsColor: .separatorColor), lineWidth: 1)
+          )
 
         SortMenu(sortKey: $sortKey)
 
@@ -234,7 +275,7 @@ struct NoteListToolbar: View {
           settingsVisible.toggle()
         } label: {
           Image(systemName: "gearshape")
-            .font(.system(size: 16, weight: .semibold))
+            .font(.system(size: 14, weight: .semibold))
         }
         .buttonStyle(ToolbarIconButtonStyle())
         .sheet(isPresented: $settingsVisible) {
@@ -245,8 +286,8 @@ struct NoteListToolbar: View {
       }
     }
     .padding(.horizontal, 16)
-    .padding(.top, 18)
-    .padding(.bottom, 12)
+    .padding(.top, 14)
+    .padding(.bottom, 10)
   }
 }
 
@@ -271,11 +312,11 @@ struct SortMenu: View {
         Text(sortKey.label)
           .lineLimit(1)
         Image(systemName: "chevron.down")
-          .font(.caption.weight(.bold))
+          .font(.system(size: 10, weight: .bold))
       }
-      .font(.caption.weight(.bold))
+      .font(.system(size: 11, weight: .bold))
       .padding(.horizontal, 10)
-      .padding(.vertical, 8)
+      .padding(.vertical, 7)
       .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 8))
     }
     .menuStyle(.button)
@@ -289,46 +330,73 @@ struct NoteListRow: View {
   let selected: Bool
 
   private var title: String {
-    let firstLine = note.content
-      .split(separator: "\n", omittingEmptySubsequences: true)
-      .first
-      .map(String.init)
+    let firstLine = textLines.first
 
     return firstLine?.isEmpty == false ? firstLine! : "빈 노트"
   }
 
   private var preview: String {
-    let normalized = note.content
-      .replacingOccurrences(of: "\n", with: " ")
-      .trimmingCharacters(in: .whitespacesAndNewlines)
-    return normalized.isEmpty ? "내용 없음" : normalized
+    textLines.dropFirst().prefix(2).joined(separator: "\n")
+  }
+
+  private var textLines: [String] {
+    note.content
+      .components(separatedBy: .newlines)
+      .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+      .filter { !$0.isEmpty }
   }
 
   var body: some View {
-    VStack(alignment: .leading, spacing: 7) {
+    VStack(alignment: .leading, spacing: 5) {
       Text(title)
-        .font(.system(size: 16, weight: .bold))
+        .font(.system(size: 14, weight: .semibold))
         .lineLimit(1)
 
-      Text(preview)
-        .font(.system(size: 13, weight: .semibold))
-        .foregroundStyle(.secondary)
-        .lineLimit(2)
-
-      HStack {
-        Spacer()
-        Text("수정일: \(formatTimestamp(note.updatedAt))")
-          .font(.caption.weight(.semibold))
-          .foregroundStyle(.tertiary)
+      if !preview.isEmpty {
+        Text(preview)
+          .font(.system(size: 12))
+          .foregroundStyle(.secondary)
+          .lineLimit(2)
+          .fixedSize(horizontal: false, vertical: true)
       }
     }
-    .padding(.horizontal, 16)
-    .padding(.vertical, 13)
+    .frame(maxWidth: .infinity, alignment: .leading)
+    .padding(.horizontal, 14)
+    .padding(.vertical, 10)
     .background(selected ? Color.accentColor.opacity(0.18) : Color.clear)
     .overlay(alignment: .bottom) {
       Divider()
-        .padding(.leading, 16)
+        .padding(.leading, 14)
     }
+  }
+}
+
+struct PaneResizeHandle: View {
+  @Binding var width: CGFloat
+  let range: ClosedRange<CGFloat>
+  @State private var startingWidth: CGFloat?
+
+  var body: some View {
+    Rectangle()
+      .fill(Color(nsColor: .separatorColor))
+      .frame(width: 1)
+      .overlay {
+        Rectangle()
+          .fill(Color.clear)
+          .frame(width: 10)
+          .contentShape(Rectangle())
+          .gesture(
+            DragGesture(minimumDistance: 0)
+              .onChanged { value in
+                let baseWidth = startingWidth ?? width
+                startingWidth = baseWidth
+                width = min(max(baseWidth + value.translation.width, range.lowerBound), range.upperBound)
+              }
+              .onEnded { _ in
+                startingWidth = nil
+              }
+          )
+      }
   }
 }
 
@@ -336,11 +404,11 @@ struct EmptyListView: View {
   var body: some View {
     VStack(spacing: 10) {
       Image(systemName: "doc.text")
-        .font(.system(size: 28))
+        .font(.system(size: 24))
       Text("노트가 없습니다.")
-        .font(.body.weight(.semibold))
+        .font(.callout.weight(.semibold))
       Text("새 노트를 만들거나 빠른 입력 단축키를 사용하세요.")
-        .font(.caption)
+        .font(.caption2)
         .foregroundStyle(.secondary)
     }
     .foregroundStyle(.secondary)
@@ -358,29 +426,28 @@ struct EditorPane: View {
   var body: some View {
     VStack(spacing: 0) {
       HStack {
+        Spacer()
+
         Button(role: .destructive, action: deleteAction) {
           Image(systemName: "trash")
-            .font(.system(size: 16, weight: .semibold))
+            .font(.system(size: 14, weight: .semibold))
         }
         .buttonStyle(ToolbarIconButtonStyle())
         .disabled(note == nil)
         .help("노트 삭제")
-
-        Spacer()
       }
       .padding(.horizontal, 18)
-      .padding(.vertical, 14)
+      .padding(.vertical, 10)
 
       Divider()
 
       if let note {
         ZStack(alignment: .bottomTrailing) {
-          TextEditor(text: $draftContent)
-            .font(.system(size: 18))
-            .scrollContentBackground(.hidden)
-            .padding(.horizontal, 24)
-            .padding(.top, 22)
-            .padding(.bottom, 54)
+          CurrentLineTextEditor(
+            text: $draftContent,
+            fontSize: 15,
+            contentInsets: NSSize(width: 22, height: 18)
+          )
             .frame(maxWidth: .infinity, maxHeight: .infinity)
 
           HStack(spacing: 10) {
@@ -388,7 +455,7 @@ struct EditorPane: View {
             Text("\(counts.characters)자")
             Text("\(counts.words)단어")
           }
-          .font(.caption.weight(.semibold))
+          .font(.caption2.weight(.semibold))
           .foregroundStyle(.secondary)
           .padding(.horizontal, 12)
           .padding(.vertical, 8)
@@ -398,9 +465,9 @@ struct EditorPane: View {
       } else {
         VStack(spacing: 12) {
           Image(systemName: "doc.text")
-            .font(.system(size: 34))
+            .font(.system(size: 28))
           Text("선택된 노트가 없습니다.")
-            .font(.body.weight(.semibold))
+            .font(.callout.weight(.semibold))
             .foregroundStyle(.secondary)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -418,7 +485,7 @@ struct SettingsModalView: View {
     VStack(alignment: .leading, spacing: 20) {
       HStack {
         Text("설정")
-          .font(.title2.weight(.bold))
+          .font(.headline.weight(.bold))
 
         Spacer()
 
@@ -426,7 +493,7 @@ struct SettingsModalView: View {
           dismiss()
         } label: {
           Image(systemName: "xmark")
-            .font(.system(size: 13, weight: .bold))
+            .font(.system(size: 12, weight: .bold))
         }
         .buttonStyle(ToolbarIconButtonStyle())
         .help("닫기")
@@ -434,16 +501,22 @@ struct SettingsModalView: View {
 
       VStack(alignment: .leading, spacing: 10) {
         Text("전역 단축키")
-          .font(.headline)
-        ShortcutRow(keys: "⌘⌥M", description: "메인 윈도우 전체 보이기")
-        ShortcutRow(keys: "⌘⌥N", description: "빠른 입력 창 토글 및 포커스")
+          .font(.subheadline.weight(.semibold))
+        HotKeySettingsRow(
+          title: "메인 윈도우 전체 보이기",
+          hotKey: $preferences.showMainWindowHotKey
+        )
+        HotKeySettingsRow(
+          title: "빠른 입력 창 토글 및 포커스",
+          hotKey: $preferences.toggleQuickInputHotKey
+        )
       }
 
       Divider()
 
       VStack(alignment: .leading, spacing: 12) {
         Text("빠른 입력 닫기 동작")
-          .font(.headline)
+          .font(.subheadline.weight(.semibold))
 
         Picker("다시 눌렀을 때", selection: $preferences.quickCloseMode) {
           ForEach(QuickCloseMode.allCases) { mode in
@@ -453,44 +526,184 @@ struct SettingsModalView: View {
         .pickerStyle(.radioGroup)
 
         Text(preferences.quickCloseMode.description)
-          .font(.callout)
+          .font(.caption)
           .foregroundStyle(.secondary)
 
-        HStack {
-          Text("지연")
-          Slider(value: $preferences.quickReopenDelaySeconds, in: 1...60, step: 1)
-            .disabled(preferences.quickCloseMode != .delayed)
-          Text("\(Int(preferences.quickReopenDelaySeconds))초")
-            .font(.body.monospacedDigit())
-            .frame(width: 44, alignment: .trailing)
-        }
+        DelayInputRow(preferences: preferences)
       }
     }
     .padding(22)
   }
 }
 
-struct ShortcutRow: View {
-  let keys: String
-  let description: String
+struct HotKeySettingsRow: View {
+  let title: String
+  @Binding var hotKey: GlobalHotKey
 
   var body: some View {
     HStack(spacing: 12) {
-      Text(keys)
-        .font(.system(.body, design: .monospaced).weight(.bold))
-        .padding(.horizontal, 10)
-        .padding(.vertical, 6)
-        .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 6))
-      Text(description)
-        .font(.body.weight(.semibold))
+      Text(title)
+        .font(.callout.weight(.semibold))
+      Spacer()
+      ShortcutRecorder(hotKey: $hotKey)
+        .frame(width: 118, height: 28)
     }
+  }
+}
+
+struct ShortcutRecorder: NSViewRepresentable {
+  @Binding var hotKey: GlobalHotKey
+
+  func makeNSView(context: Context) -> HotKeyRecorderButton {
+    let button = HotKeyRecorderButton()
+    button.hotKey = hotKey
+    button.onChange = { hotKey in
+      self.hotKey = hotKey
+    }
+    return button
+  }
+
+  func updateNSView(_ button: HotKeyRecorderButton, context: Context) {
+    button.hotKey = hotKey
+    button.onChange = { hotKey in
+      self.hotKey = hotKey
+    }
+  }
+}
+
+final class HotKeyRecorderButton: NSButton {
+  var hotKey = GlobalHotKey.defaultToggleQuickInput {
+    didSet {
+      updateTitle()
+    }
+  }
+
+  var onChange: ((GlobalHotKey) -> Void)?
+  private var isRecording = false
+
+  override var acceptsFirstResponder: Bool { true }
+
+  override init(frame frameRect: NSRect) {
+    super.init(frame: frameRect)
+    bezelStyle = .rounded
+    setButtonType(.momentaryPushIn)
+    font = .monospacedSystemFont(ofSize: 12, weight: .semibold)
+    target = self
+    action = #selector(beginRecording)
+    updateTitle()
+  }
+
+  required init?(coder: NSCoder) {
+    super.init(coder: coder)
+  }
+
+  @objc private func beginRecording() {
+    isRecording = true
+    window?.makeFirstResponder(self)
+    updateTitle()
+  }
+
+  override func keyDown(with event: NSEvent) {
+    if event.keyCode == UInt16(kVK_Escape) {
+      isRecording = false
+      updateTitle()
+      return
+    }
+
+    guard let newHotKey = GlobalHotKey(event: event) else {
+      title = "조합키 필요"
+      NSSound.beep()
+      return
+    }
+
+    hotKey = newHotKey
+    isRecording = false
+    onChange?(newHotKey)
+    updateTitle()
+  }
+
+  override func performKeyEquivalent(with event: NSEvent) -> Bool {
+    guard isRecording else {
+      return super.performKeyEquivalent(with: event)
+    }
+
+    keyDown(with: event)
+    return true
+  }
+
+  private func updateTitle() {
+    title = isRecording ? "입력 중..." : hotKey.displayString
+  }
+}
+
+struct DelayInputRow: View {
+  @ObservedObject var preferences: AppPreferences
+
+  private var delayMinutes: Binding<Int> {
+    Binding(
+      get: {
+        Int(preferences.quickReopenDelaySeconds) / 60
+      },
+      set: { newValue in
+        updateDelay(minutes: newValue, seconds: delaySecondsValue)
+      }
+    )
+  }
+
+  private var delaySeconds: Binding<Int> {
+    Binding(
+      get: {
+        delaySecondsValue
+      },
+      set: { newValue in
+        updateDelay(minutes: delayMinutesValue, seconds: newValue)
+      }
+    )
+  }
+
+  private var delayMinutesValue: Int {
+    Int(preferences.quickReopenDelaySeconds) / 60
+  }
+
+  private var delaySecondsValue: Int {
+    Int(preferences.quickReopenDelaySeconds) % 60
+  }
+
+  var body: some View {
+    HStack(spacing: 8) {
+      Text("지연")
+      DelayNumberField(value: delayMinutes, disabled: preferences.quickCloseMode != .delayed)
+      Text("분")
+      DelayNumberField(value: delaySeconds, disabled: preferences.quickCloseMode != .delayed)
+      Text("초")
+    }
+  }
+
+  private func updateDelay(minutes: Int, seconds: Int) {
+    let clampedMinutes = min(max(minutes, 0), 999)
+    let clampedSeconds = min(max(seconds, 0), 59)
+    preferences.quickReopenDelaySeconds = Double(max(1, clampedMinutes * 60 + clampedSeconds))
+  }
+}
+
+struct DelayNumberField: View {
+  @Binding var value: Int
+  let disabled: Bool
+
+  var body: some View {
+    TextField("", value: $value, format: .number)
+      .textFieldStyle(.roundedBorder)
+      .font(.callout.monospacedDigit())
+      .multilineTextAlignment(.trailing)
+      .frame(width: 54)
+      .disabled(disabled)
   }
 }
 
 struct ToolbarIconButtonStyle: ButtonStyle {
   func makeBody(configuration: Configuration) -> some View {
     configuration.label
-      .frame(width: 34, height: 30)
+      .frame(width: 30, height: 26)
       .foregroundStyle(configuration.isPressed ? Color.accentColor : Color.primary)
       .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 8))
       .opacity(configuration.isPressed ? 0.75 : 1)
@@ -503,20 +716,18 @@ struct QuickInputView: View {
   let saveAction: () -> Void
   let closeAction: () -> Void
 
-  @FocusState private var editorFocused: Bool
-
   private var counts: TextCounts {
     createCounts(for: draft.content)
   }
 
   var body: some View {
-    VStack(alignment: .leading, spacing: 12) {
+    VStack(alignment: .leading, spacing: 8) {
       HStack {
         VStack(alignment: .leading, spacing: 2) {
           Text("빠른 입력")
-            .font(.title2.weight(.bold))
-          Text("⌘⌥N으로 열고 닫습니다.")
-            .font(.caption.weight(.semibold))
+            .font(.headline.weight(.bold))
+          Text("\(preferences.toggleQuickInputHotKey.displayString)으로 열고 닫습니다.")
+            .font(.caption2.weight(.semibold))
             .foregroundStyle(.secondary)
         }
         Spacer()
@@ -526,35 +737,31 @@ struct QuickInputView: View {
         .buttonStyle(.plain)
       }
 
-      TextEditor(text: $draft.content)
-        .font(.system(size: 18))
-        .focused($editorFocused)
-        .scrollContentBackground(.hidden)
-        .padding(12)
-        .background(Color(nsColor: .textBackgroundColor), in: RoundedRectangle(cornerRadius: 8))
+      ZStack(alignment: .bottomTrailing) {
+        CurrentLineTextEditor(
+          text: $draft.content,
+          fontSize: 15,
+          contentInsets: NSSize(width: 12, height: 12),
+          focusTrigger: draft.focusNonce
+        )
+        .clipShape(RoundedRectangle(cornerRadius: 8))
         .overlay(
           RoundedRectangle(cornerRadius: 8)
             .stroke(Color(nsColor: .separatorColor))
         )
 
-      HStack {
-        Text("\(counts.characters)자 · \(counts.words)단어")
-          .font(.caption.weight(.semibold))
+        Text("\(counts.characters)자 \(counts.words)단어")
+          .font(.caption2.weight(.semibold))
           .foregroundStyle(.secondary)
-
-        Spacer()
-
-        Text(preferences.quickCloseMode == .immediate ? "다시 누르면 저장 후 새 입력" : "다시 누르면 저장 후 \(Int(preferences.quickReopenDelaySeconds))초 뒤 열림")
-          .font(.caption.weight(.semibold))
-          .foregroundStyle(.secondary)
+          .padding(.horizontal, 10)
+          .padding(.vertical, 7)
+          .background(.thinMaterial, in: Capsule())
+          .padding(12)
       }
+      .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
-    .padding(20)
-    .onAppear {
-      editorFocused = true
-    }
-    .onChange(of: draft.focusNonce) { _ in
-      editorFocused = true
-    }
+    .padding(.horizontal, 16)
+    .padding(.top, 12)
+    .padding(.bottom, 16)
   }
 }

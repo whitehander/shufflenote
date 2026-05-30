@@ -5,10 +5,20 @@ final class HotKeyManager: @unchecked Sendable {
   enum Action {
     case showMainWindow
     case toggleQuickInput
+
+    var hotKeyID: UInt32 {
+      switch self {
+      case .showMainWindow:
+        1
+      case .toggleQuickInput:
+        2
+      }
+    }
   }
 
   private var eventHandler: EventHandlerRef?
   private var hotKeys: [EventHotKeyRef?] = []
+  private var actionsByID: [UInt32: Action] = [:]
   private let handler: @MainActor (Action) -> Void
 
   init(handler: @escaping @MainActor (Action) -> Void) {
@@ -26,7 +36,11 @@ final class HotKeyManager: @unchecked Sendable {
     }
   }
 
-  func registerDefaults() {
+  func start() {
+    guard eventHandler == nil else {
+      return
+    }
+
     var eventType = EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyPressed))
     let selfPointer = UnsafeMutableRawPointer(Unmanaged.passUnretained(self).toOpaque())
 
@@ -62,9 +76,28 @@ final class HotKeyManager: @unchecked Sendable {
       selfPointer,
       &eventHandler
     )
+  }
 
-    register(keyCode: UInt32(kVK_ANSI_M), modifiers: UInt32(cmdKey | optionKey), id: 1)
-    register(keyCode: UInt32(kVK_ANSI_N), modifiers: UInt32(cmdKey | optionKey), id: 2)
+  func registerHotKeys(_ definitions: [(action: Action, hotKey: GlobalHotKey)]) {
+    unregisterHotKeys()
+    actionsByID = [:]
+
+    for definition in definitions {
+      register(
+        keyCode: definition.hotKey.keyCode,
+        modifiers: definition.hotKey.modifiers,
+        id: definition.action.hotKeyID
+      )
+    }
+  }
+
+  private func unregisterHotKeys() {
+    for hotKey in hotKeys {
+      if let hotKey {
+        UnregisterEventHotKey(hotKey)
+      }
+    }
+    hotKeys = []
   }
 
   private func register(keyCode: UInt32, modifiers: UInt32, id: UInt32) {
@@ -81,6 +114,14 @@ final class HotKeyManager: @unchecked Sendable {
 
     if status == noErr {
       hotKeys.append(hotKeyRef)
+      switch id {
+      case Action.showMainWindow.hotKeyID:
+        actionsByID[id] = .showMainWindow
+      case Action.toggleQuickInput.hotKeyID:
+        actionsByID[id] = .toggleQuickInput
+      default:
+        break
+      }
     } else {
       NSLog("Failed to register hot key \(id): \(status)")
     }
@@ -88,14 +129,10 @@ final class HotKeyManager: @unchecked Sendable {
 
   @MainActor
   private func handleHotKey(id: UInt32) {
-    switch id {
-    case 1:
-      handler(.showMainWindow)
-    case 2:
-      handler(.toggleQuickInput)
-    default:
-      break
+    guard let action = actionsByID[id] else {
+      return
     }
+    handler(action)
   }
 }
 

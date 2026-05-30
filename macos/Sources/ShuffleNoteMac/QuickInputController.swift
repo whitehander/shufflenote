@@ -14,8 +14,14 @@ final class QuickInputDraft: ObservableObject {
 
 @MainActor
 final class QuickInputPanel: NSPanel {
+  var closeHandler: (() -> Void)?
+
   override var canBecomeKey: Bool { true }
   override var canBecomeMain: Bool { false }
+
+  override func performClose(_ sender: Any?) {
+    closeHandler?()
+  }
 }
 
 private enum QuickInputPositionScope {
@@ -165,6 +171,9 @@ final class QuickInputController {
     panel.level = .floating
     panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .transient]
     panel.backgroundColor = NSColor.windowBackgroundColor
+    panel.closeHandler = { [weak self] in
+      self?.hide()
+    }
     panel.delegate = panelDelegate
     panelDelegate.didMove = { [weak self, weak panel] movedPanel in
       guard panel === movedPanel else {
