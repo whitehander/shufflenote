@@ -13,6 +13,7 @@ final class NoteStore: ObservableObject {
     self.databaseURL = databaseURL
     openDatabase()
     bootstrapDatabase()
+    migrateDatabase()
     reload()
   }
 
@@ -27,6 +28,15 @@ final class NoteStore: ObservableObject {
       return nil
     }
 
+    return createNote(content: content)
+  }
+
+  @discardableResult
+  func createBlankNote() -> Note? {
+    createNote(content: "")
+  }
+
+  private func createNote(content: String) -> Note? {
     let now = currentTimestamp()
     let counts = createCounts(for: content)
     let note = Note(
@@ -36,7 +46,9 @@ final class NoteStore: ObservableObject {
       updatedAt: now,
       likeScore: 0,
       characterCount: counts.characters,
-      wordCount: counts.words
+      wordCount: counts.words,
+      quickInputX: nil,
+      quickInputY: nil
     )
 
     execute(
@@ -103,6 +115,23 @@ final class NoteStore: ObservableObject {
     reload()
   }
 
+  func updateQuickInputPosition(id: String, position: WindowPosition) {
+    execute(
+      """
+      UPDATE notes
+      SET quickInputX = ?,
+          quickInputY = ?
+      WHERE id = ?
+      """,
+      bindings: [
+        .double(position.x),
+        .double(position.y),
+        .text(id)
+      ]
+    )
+    reload()
+  }
+
   private func openDatabase() {
     do {
       try FileManager.default.createDirectory(
@@ -141,10 +170,36 @@ final class NoteStore: ObservableObject {
     )
   }
 
+  private func migrateDatabase() {
+    let columns = noteTableColumns()
+
+    if !columns.contains("quickInputX") {
+      exec("ALTER TABLE notes ADD COLUMN quickInputX REAL;")
+    }
+
+    if !columns.contains("quickInputY") {
+      exec("ALTER TABLE notes ADD COLUMN quickInputY REAL;")
+    }
+  }
+
+  private func noteTableColumns() -> Set<String> {
+    var statement: OpaquePointer?
+    guard sqlite3_prepare_v2(db, "PRAGMA table_info(notes)", -1, &statement, nil) == SQLITE_OK else {
+      return []
+    }
+    defer { sqlite3_finalize(statement) }
+
+    var columns = Set<String>()
+    while sqlite3_step(statement) == SQLITE_ROW {
+      columns.insert(columnText(statement, 1))
+    }
+    return columns
+  }
+
   private func fetchNotes() -> [Note] {
     var statement: OpaquePointer?
     let sql = """
-    SELECT id, content, createdAt, updatedAt, likeScore, characterCount, wordCount
+    SELECT id, content, createdAt, updatedAt, likeScore, characterCount, wordCount, quickInputX, quickInputY
     FROM notes
     ORDER BY createdAt DESC
     """
@@ -163,6 +218,8 @@ final class NoteStore: ObservableObject {
       let likeScore = Int(sqlite3_column_int(statement, 4))
       let characterCount = Int(sqlite3_column_int(statement, 5))
       let wordCount = Int(sqlite3_column_int(statement, 6))
+      let quickInputX = columnDouble(statement, 7)
+      let quickInputY = columnDouble(statement, 8)
 
       result.append(
         Note(
@@ -172,7 +229,9 @@ final class NoteStore: ObservableObject {
           updatedAt: updatedAt,
           likeScore: likeScore,
           characterCount: characterCount,
-          wordCount: wordCount
+          wordCount: wordCount,
+          quickInputX: quickInputX,
+          quickInputY: quickInputY
         )
       )
     }
@@ -213,6 +272,8 @@ final class NoteStore: ObservableObject {
       sqlite3_bind_int(statement, index, Int32(value))
     case .int64(let value):
       sqlite3_bind_int64(statement, index, value)
+    case .double(let value):
+      sqlite3_bind_double(statement, index, value)
     }
   }
 
@@ -221,6 +282,13 @@ final class NoteStore: ObservableObject {
       return ""
     }
     return String(cString: value)
+  }
+
+  private func columnDouble(_ statement: OpaquePointer?, _ index: Int32) -> Double? {
+    guard sqlite3_column_type(statement, index) != SQLITE_NULL else {
+      return nil
+    }
+    return sqlite3_column_double(statement, index)
   }
 
   private var lastErrorMessage: String {
@@ -246,6 +314,7 @@ private enum SQLiteBinding {
   case text(String)
   case int(Int)
   case int64(Int64)
+  case double(Double)
 }
 
 private let sqliteTransient = unsafeBitCast(-1, to: sqlite3_destructor_type.self)

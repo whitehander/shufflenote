@@ -18,13 +18,34 @@ final class QuickInputPanel: NSPanel {
   override var canBecomeMain: Bool { false }
 }
 
+private enum QuickInputPositionScope {
+  case general
+  case note(String)
+}
+
+@MainActor
+private final class QuickInputPanelDelegate: NSObject, NSWindowDelegate {
+  var didMove: ((NSPanel) -> Void)?
+
+  func windowDidMove(_ notification: Notification) {
+    guard let panel = notification.object as? NSPanel else {
+      return
+    }
+    didMove?(panel)
+  }
+}
+
 @MainActor
 final class QuickInputController {
   private let store: NoteStore
   private let preferences: AppPreferences
   private let draft = QuickInputDraft()
+  private let panelDelegate = QuickInputPanelDelegate()
   private var panel: QuickInputPanel?
   private var reopenWorkItem: DispatchWorkItem?
+  private var editingNoteID: String?
+  private var positionScope: QuickInputPositionScope = .general
+  private var preferredPosition: WindowPosition?
 
   init(store: NoteStore, preferences: AppPreferences) {
     self.store = store
@@ -44,6 +65,26 @@ final class QuickInputController {
   }
 
   func showAndFocus() {
+    persistPanelPosition()
+    _ = saveCurrentDraft()
+    editingNoteID = nil
+    draft.content = ""
+    positionScope = .general
+    preferredPosition = preferences.quickInputWindowPosition()
+    presentAndFocus()
+  }
+
+  func show(note: Note) {
+    persistPanelPosition()
+    _ = saveCurrentDraft()
+    editingNoteID = note.id
+    draft.content = note.content
+    positionScope = .note(note.id)
+    preferredPosition = note.quickInputPosition
+    presentAndFocus()
+  }
+
+  private func presentAndFocus() {
     reopenWorkItem?.cancel()
     let panel = ensurePanel()
     position(panel)
@@ -55,18 +96,24 @@ final class QuickInputController {
 
   func hide() {
     reopenWorkItem?.cancel()
+    persistPanelPosition()
+    _ = saveCurrentDraft()
+    editingNoteID = nil
+    draft.content = ""
     panel?.orderOut(nil)
   }
 
   func saveAndClear() {
-    _ = store.addNote(content: draft.content)
+    persistPanelPosition()
+    _ = saveCurrentDraft()
+    editingNoteID = nil
     draft.content = ""
     draft.focus()
   }
 
   private func closeFromShortcut() {
-    let hasContent = !draft.content.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-    guard hasContent else {
+    let shouldSave = editingNoteID != nil || !draft.content.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    guard shouldSave else {
       hide()
       return
     }
@@ -90,6 +137,15 @@ final class QuickInputController {
     }
   }
 
+  private func saveCurrentDraft() -> Bool {
+    if let editingNoteID {
+      store.updateNote(id: editingNoteID, content: draft.content)
+      return true
+    }
+
+    return store.addNote(content: draft.content) != nil
+  }
+
   private func ensurePanel() -> QuickInputPanel {
     if let panel {
       return panel
@@ -109,6 +165,13 @@ final class QuickInputController {
     panel.level = .floating
     panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .transient]
     panel.backgroundColor = NSColor.windowBackgroundColor
+    panel.delegate = panelDelegate
+    panelDelegate.didMove = { [weak self, weak panel] movedPanel in
+      guard panel === movedPanel else {
+        return
+      }
+      self?.rememberPosition(for: movedPanel)
+    }
     panel.contentView = NSHostingView(
       rootView: QuickInputView(
         draft: draft,
@@ -126,17 +189,61 @@ final class QuickInputController {
   }
 
   private func position(_ panel: NSPanel) {
-    guard let screen = NSScreen.main else {
-      panel.center()
+    if let preferredPosition, let origin = validOrigin(for: preferredPosition, panel: panel) {
+      panel.setFrameOrigin(origin)
       return
+    }
+
+    panel.center()
+  }
+
+  private func persistPanelPosition() {
+    guard let panel, panel.isVisible else {
+      return
+    }
+    rememberPosition(for: panel)
+  }
+
+  private func rememberPosition(for panel: NSPanel) {
+    let position = WindowPosition(
+      x: Double(panel.frame.origin.x),
+      y: Double(panel.frame.origin.y)
+    )
+    preferredPosition = position
+
+    switch positionScope {
+    case .general:
+      preferences.setQuickInputWindowPosition(position)
+    case .note(let noteID):
+      store.updateQuickInputPosition(id: noteID, position: position)
+    }
+  }
+
+  private func validOrigin(for position: WindowPosition, panel: NSPanel) -> NSPoint? {
+    guard let screen = screen(containing: position) ?? NSScreen.main else {
+      return nil
     }
 
     let frame = screen.visibleFrame
     let size = panel.frame.size
-    let origin = NSPoint(
-      x: frame.maxX - size.width - 32,
-      y: frame.maxY - size.height - 44
-    )
-    panel.setFrameOrigin(origin)
+    let x = min(max(position.x, frame.minX), frame.maxX - size.width)
+    let y = min(max(position.y, frame.minY), frame.maxY - size.height)
+    return NSPoint(x: x, y: y)
+  }
+
+  private func screen(containing position: WindowPosition) -> NSScreen? {
+    let point = NSPoint(x: position.x, y: position.y)
+    return NSScreen.screens.first { screen in
+      screen.visibleFrame.contains(point)
+    }
+  }
+}
+
+private extension Note {
+  var quickInputPosition: WindowPosition? {
+    guard let quickInputX, let quickInputY else {
+      return nil
+    }
+    return WindowPosition(x: quickInputX, y: quickInputY)
   }
 }

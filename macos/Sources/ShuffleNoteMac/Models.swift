@@ -8,6 +8,13 @@ struct Note: Identifiable, Equatable {
   var likeScore: Int
   var characterCount: Int
   var wordCount: Int
+  var quickInputX: Double?
+  var quickInputY: Double?
+}
+
+struct WindowPosition: Equatable {
+  let x: Double
+  let y: Double
 }
 
 struct TextCounts: Equatable {

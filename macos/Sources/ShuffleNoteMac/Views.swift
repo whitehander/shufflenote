@@ -1,122 +1,32 @@
 import SwiftUI
 
-enum MainSection {
-  case organizer
-  case settings
-}
-
 struct MainView: View {
   @ObservedObject var store: NoteStore
   @ObservedObject var preferences: AppPreferences
   let quickInputController: QuickInputController
 
-  @State private var section: MainSection = .organizer
-
   var body: some View {
-    HStack(spacing: 0) {
-      SidebarView(
-        section: $section,
-        showQuickInput: {
-          quickInputController.showAndFocus()
-        }
-      )
-      .frame(width: 210)
-
-      Group {
-        switch section {
-        case .organizer:
-          OrganizerView(store: store)
-        case .settings:
-          SettingsView(preferences: preferences)
-        }
-      }
-      .frame(maxWidth: .infinity, maxHeight: .infinity)
-      .background(Color(nsColor: .windowBackgroundColor))
-    }
-  }
-}
-
-struct SidebarView: View {
-  @Binding var section: MainSection
-  let showQuickInput: () -> Void
-
-  var body: some View {
-    VStack(alignment: .leading, spacing: 8) {
-      Text("ShuffleNote")
-        .font(.title3.weight(.bold))
-        .padding(.horizontal, 16)
-        .padding(.top, 22)
-        .padding(.bottom, 18)
-
-      SidebarButton(
-        title: "노트 정리",
-        systemImage: "text.alignleft",
-        isSelected: section == .organizer,
-        action: { section = .organizer }
-      )
-
-      Button(action: showQuickInput) {
-        Label("빠른 입력", systemImage: "square.and.pencil")
-          .frame(maxWidth: .infinity, alignment: .leading)
-      }
-      .buttonStyle(.plain)
-      .padding(.horizontal, 16)
-      .padding(.vertical, 10)
-
-      SidebarButton(
-        title: "설정",
-        systemImage: "gearshape",
-        isSelected: section == .settings,
-        action: { section = .settings }
-      )
-
-      Spacer()
-
-      VStack(alignment: .leading, spacing: 8) {
-        Text("⌘⌥M")
-          .font(.caption.monospaced().weight(.bold))
-        Text("메인윈도우 보이기")
-          .font(.caption)
-          .foregroundStyle(.secondary)
-        Text("⌘⌥N")
-          .font(.caption.monospaced().weight(.bold))
-          .padding(.top, 8)
-        Text("빠른 입력 토글")
-          .font(.caption)
-          .foregroundStyle(.secondary)
-      }
-      .padding(16)
-    }
-    .foregroundStyle(Color.white)
-    .background(Color(red: 0.05, green: 0.08, blue: 0.14))
-  }
-}
-
-struct SidebarButton: View {
-  let title: String
-  let systemImage: String
-  let isSelected: Bool
-  let action: () -> Void
-
-  var body: some View {
-    Button(action: action) {
-      Label(title, systemImage: systemImage)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.horizontal, 16)
-        .padding(.vertical, 10)
-        .background(isSelected ? Color.accentColor : Color.clear)
-    }
-    .buttonStyle(.plain)
+    OrganizerView(
+      store: store,
+      preferences: preferences,
+      quickInputController: quickInputController
+    )
+    .frame(maxWidth: .infinity, maxHeight: .infinity)
+    .background(Color(nsColor: .windowBackgroundColor))
   }
 }
 
 struct OrganizerView: View {
   @ObservedObject var store: NoteStore
+  @ObservedObject var preferences: AppPreferences
+  let quickInputController: QuickInputController
 
   @State private var searchText = ""
   @State private var sortKey: NoteSortKey = .recent
   @State private var selectedNoteID: String?
   @State private var draftContent = ""
+  @State private var autosaveTask: DispatchWorkItem?
+  @State private var settingsVisible = false
 
   private var filteredNotes: [Note] {
     let searched = searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
@@ -126,9 +36,9 @@ struct OrganizerView: View {
     return searched.sorted { first, second in
       switch sortKey {
       case .recent:
-        first.createdAt > second.createdAt
+        first.updatedAt > second.updatedAt
       case .oldest:
-        first.createdAt < second.createdAt
+        first.updatedAt < second.updatedAt
       case .likes:
         first.likeScore > second.likeScore
       case .length:
@@ -149,259 +59,392 @@ struct OrganizerView: View {
   }
 
   var body: some View {
-    VStack(alignment: .leading, spacing: 18) {
-      HeaderView(notes: store.notes)
-
-      HStack(spacing: 16) {
-        VStack(spacing: 12) {
-          TextField("검색", text: $searchText)
-            .textFieldStyle(.roundedBorder)
-
-          Picker("정렬", selection: $sortKey) {
-            ForEach(NoteSortKey.allCases) { option in
-              Text(option.label).tag(option)
-            }
-          }
-          .pickerStyle(.segmented)
-
-          List(filteredNotes, selection: $selectedNoteID) { note in
-            NoteRow(note: note)
-              .tag(note.id)
-          }
-          .listStyle(.plain)
+    HStack(spacing: 0) {
+      NoteListPane(
+        notes: filteredNotes,
+        selectedNoteID: selectedNoteID,
+        searchText: $searchText,
+        sortKey: $sortKey,
+        settingsVisible: $settingsVisible,
+        preferences: preferences,
+        createNote: createBlankNote,
+        selectNote: selectNote,
+        openQuickInput: { note in
+          quickInputController.show(note: note)
         }
-        .frame(width: 360)
-        .padding(14)
-        .background(.background, in: RoundedRectangle(cornerRadius: 8))
-        .overlay(
-          RoundedRectangle(cornerRadius: 8)
-            .stroke(Color(nsColor: .separatorColor))
-        )
+      )
+      .frame(width: 390)
 
-        DetailView(
-          note: selectedNote,
-          draftContent: $draftContent,
-          saveAction: saveDraft,
-          likeAction: { delta in
-            guard let selectedNote else { return }
-            store.adjustLikeScore(id: selectedNote.id, delta: delta)
-          },
-          deleteAction: {
-            guard let selectedNote else { return }
-            store.deleteNote(id: selectedNote.id)
-            selectedNoteID = filteredNotes.first?.id
-          }
-        )
-      }
+      Divider()
+
+      EditorPane(
+        note: selectedNote,
+        draftContent: $draftContent,
+        counts: draftCounts,
+        deleteAction: deleteSelectedNote
+      )
+      .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
-    .padding(24)
-    .onAppear {
-      selectedNoteID = selectedNote?.id
-      draftContent = selectedNote?.content ?? ""
+    .onAppear(perform: selectInitialNote)
+    .onChange(of: draftContent) { _ in
+      scheduleAutosave()
     }
-    .onChange(of: selectedNote?.id) { _ in
-      draftContent = selectedNote?.content ?? ""
+    .onDisappear {
+      saveDraftNow()
+      autosaveTask?.cancel()
     }
   }
 
-  private func saveDraft() {
-    guard let selectedNote, selectedNote.content != draftContent else {
+  private func selectInitialNote() {
+    guard selectedNoteID == nil else {
       return
     }
-    store.updateNote(id: selectedNote.id, content: draftContent)
+    if let first = filteredNotes.first {
+      selectNote(first)
+    }
+  }
+
+  private func selectNote(_ note: Note) {
+    saveDraftNow()
+    selectedNoteID = note.id
+    draftContent = note.content
+  }
+
+  private func createBlankNote() {
+    saveDraftNow()
+    guard let note = store.createBlankNote() else {
+      return
+    }
+    selectNote(note)
+  }
+
+  private func deleteSelectedNote() {
+    guard let note = selectedNote else {
+      return
+    }
+    autosaveTask?.cancel()
+    store.deleteNote(id: note.id)
+    selectedNoteID = nil
+    draftContent = ""
+    selectInitialNote()
+  }
+
+  private func scheduleAutosave() {
+    guard let note = selectedNote, note.content != draftContent else {
+      return
+    }
+
+    autosaveTask?.cancel()
+    let noteID = note.id
+    let content = draftContent
+    let task = DispatchWorkItem {
+      store.updateNote(id: noteID, content: content)
+    }
+    autosaveTask = task
+    DispatchQueue.main.asyncAfter(deadline: .now() + 1, execute: task)
+  }
+
+  private func saveDraftNow() {
+    autosaveTask?.cancel()
+    guard let note = selectedNote, note.content != draftContent else {
+      return
+    }
+    store.updateNote(id: note.id, content: draftContent)
   }
 }
 
-struct HeaderView: View {
+struct NoteListPane: View {
   let notes: [Note]
+  let selectedNoteID: String?
+  @Binding var searchText: String
+  @Binding var sortKey: NoteSortKey
+  @Binding var settingsVisible: Bool
+  @ObservedObject var preferences: AppPreferences
+  let createNote: () -> Void
+  let selectNote: (Note) -> Void
+  let openQuickInput: (Note) -> Void
 
   var body: some View {
-    HStack(alignment: .top) {
-      VStack(alignment: .leading, spacing: 4) {
-        Text("노트 정리")
-          .font(.largeTitle.weight(.bold))
-        Text("저장된 노트 \(notes.count)개")
-          .font(.subheadline.weight(.semibold))
-          .foregroundStyle(.secondary)
+    VStack(spacing: 0) {
+      NoteListToolbar(
+        searchText: $searchText,
+        sortKey: $sortKey,
+        settingsVisible: $settingsVisible,
+        preferences: preferences,
+        createNote: createNote
+      )
+
+      Divider()
+
+      ScrollView {
+        LazyVStack(spacing: 0) {
+          if notes.isEmpty {
+            EmptyListView()
+          } else {
+            ForEach(notes) { note in
+              NoteListRow(
+                note: note,
+                selected: note.id == selectedNoteID
+              )
+              .contentShape(Rectangle())
+              .onTapGesture {
+                selectNote(note)
+              }
+              .simultaneousGesture(
+                TapGesture(count: 2).onEnded {
+                  selectNote(note)
+                  openQuickInput(note)
+                }
+              )
+            }
+          }
+        }
       }
-
-      Spacer()
-
-      SummaryValue(title: "전체", value: notes.count)
-      SummaryValue(title: "좋아요", value: notes.filter { $0.likeScore > 0 }.count)
-      SummaryValue(title: "단어", value: notes.reduce(0) { $0 + $1.wordCount })
     }
+    .background(Color(nsColor: .windowBackgroundColor))
   }
 }
 
-struct SummaryValue: View {
-  let title: String
-  let value: Int
-
-  var body: some View {
-    VStack(alignment: .trailing, spacing: 2) {
-      Text("\(value)")
-        .font(.title2.weight(.bold))
-      Text(title)
-        .font(.caption.weight(.semibold))
-        .foregroundStyle(.secondary)
-    }
-    .frame(minWidth: 80, alignment: .trailing)
-  }
-}
-
-struct NoteRow: View {
-  let note: Note
-
-  var body: some View {
-    VStack(alignment: .leading, spacing: 8) {
-      Text(note.content.isEmpty ? "빈 노트" : note.content)
-        .font(.body.weight(.semibold))
-        .lineLimit(2)
-      HStack {
-        Text(formatTimestamp(note.createdAt))
-        Spacer()
-        Text("좋아요 \(note.likeScore)")
-      }
-      .font(.caption.weight(.semibold))
-      .foregroundStyle(.secondary)
-    }
-    .padding(.vertical, 8)
-  }
-}
-
-struct DetailView: View {
-  let note: Note?
-  @Binding var draftContent: String
-  let saveAction: () -> Void
-  let likeAction: (Int) -> Void
-  let deleteAction: () -> Void
-
-  private var counts: TextCounts {
-    createCounts(for: draftContent)
-  }
+struct NoteListToolbar: View {
+  @Binding var searchText: String
+  @Binding var sortKey: NoteSortKey
+  @Binding var settingsVisible: Bool
+  @ObservedObject var preferences: AppPreferences
+  let createNote: () -> Void
 
   var body: some View {
     VStack(alignment: .leading, spacing: 14) {
-      if let note {
-        HStack(alignment: .center) {
-          VStack(alignment: .leading, spacing: 4) {
-            Text(formatTimestamp(note.createdAt))
-              .font(.caption.weight(.semibold))
-              .foregroundStyle(.secondary)
-            Text(note.content.split(separator: "\n").first.map(String.init) ?? "빈 노트")
-              .font(.title2.weight(.bold))
-              .lineLimit(1)
-          }
+      HStack(spacing: 10) {
+        Button(action: createNote) {
+          Image(systemName: "plus")
+            .font(.system(size: 19, weight: .semibold))
+        }
+        .buttonStyle(ToolbarIconButtonStyle())
+        .help("새 노트")
 
-          Spacer()
+        TextField("검색", text: $searchText)
+          .textFieldStyle(.plain)
+          .padding(.horizontal, 10)
+          .padding(.vertical, 7)
+          .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 8))
 
-          Button {
-            likeAction(-1)
-          } label: {
-            Image(systemName: "minus")
-          }
+        SortMenu(sortKey: $sortKey)
 
-          Text("좋아요 \(note.likeScore)")
-            .font(.caption.weight(.bold))
-            .frame(width: 72)
+        Button {
+          settingsVisible.toggle()
+        } label: {
+          Image(systemName: "gearshape")
+            .font(.system(size: 16, weight: .semibold))
+        }
+        .buttonStyle(ToolbarIconButtonStyle())
+        .sheet(isPresented: $settingsVisible) {
+          SettingsModalView(preferences: preferences)
+            .frame(width: 440)
+        }
+        .help("설정")
+      }
+    }
+    .padding(.horizontal, 16)
+    .padding(.top, 18)
+    .padding(.bottom, 12)
+  }
+}
 
-          Button {
-            likeAction(1)
-          } label: {
-            Image(systemName: "plus")
-          }
+struct SortMenu: View {
+  @Binding var sortKey: NoteSortKey
 
-          Button(role: .destructive, action: deleteAction) {
-            Image(systemName: "trash")
+  var body: some View {
+    Menu {
+      ForEach(NoteSortKey.allCases) { option in
+        Button {
+          sortKey = option
+        } label: {
+          if option == sortKey {
+            Label(option.label, systemImage: "checkmark")
+          } else {
+            Text(option.label)
           }
         }
+      }
+    } label: {
+      HStack(spacing: 5) {
+        Text(sortKey.label)
+          .lineLimit(1)
+        Image(systemName: "chevron.down")
+          .font(.caption.weight(.bold))
+      }
+      .font(.caption.weight(.bold))
+      .padding(.horizontal, 10)
+      .padding(.vertical, 8)
+      .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 8))
+    }
+    .menuStyle(.button)
+    .buttonStyle(.plain)
+    .help("정렬")
+  }
+}
 
-        TextEditor(text: $draftContent)
-          .font(.system(size: 16))
-          .scrollContentBackground(.hidden)
-          .padding(12)
-          .background(.background, in: RoundedRectangle(cornerRadius: 8))
-          .overlay(
-            RoundedRectangle(cornerRadius: 8)
-              .stroke(Color(nsColor: .separatorColor))
-          )
-          .onDisappear(perform: saveAction)
+struct NoteListRow: View {
+  let note: Note
+  let selected: Bool
 
-        HStack {
-          MetadataChip(title: "수정일", value: formatTimestamp(note.updatedAt))
-          MetadataChip(title: "글자", value: "\(counts.characters)")
-          MetadataChip(title: "단어", value: "\(counts.words)")
+  private var title: String {
+    let firstLine = note.content
+      .split(separator: "\n", omittingEmptySubsequences: true)
+      .first
+      .map(String.init)
 
-          Spacer()
+    return firstLine?.isEmpty == false ? firstLine! : "빈 노트"
+  }
 
-          Button(action: saveAction) {
-            Label("저장", systemImage: "checkmark.circle")
+  private var preview: String {
+    let normalized = note.content
+      .replacingOccurrences(of: "\n", with: " ")
+      .trimmingCharacters(in: .whitespacesAndNewlines)
+    return normalized.isEmpty ? "내용 없음" : normalized
+  }
+
+  var body: some View {
+    VStack(alignment: .leading, spacing: 7) {
+      Text(title)
+        .font(.system(size: 16, weight: .bold))
+        .lineLimit(1)
+
+      Text(preview)
+        .font(.system(size: 13, weight: .semibold))
+        .foregroundStyle(.secondary)
+        .lineLimit(2)
+
+      HStack {
+        Spacer()
+        Text("수정일: \(formatTimestamp(note.updatedAt))")
+          .font(.caption.weight(.semibold))
+          .foregroundStyle(.tertiary)
+      }
+    }
+    .padding(.horizontal, 16)
+    .padding(.vertical, 13)
+    .background(selected ? Color.accentColor.opacity(0.18) : Color.clear)
+    .overlay(alignment: .bottom) {
+      Divider()
+        .padding(.leading, 16)
+    }
+  }
+}
+
+struct EmptyListView: View {
+  var body: some View {
+    VStack(spacing: 10) {
+      Image(systemName: "doc.text")
+        .font(.system(size: 28))
+      Text("노트가 없습니다.")
+        .font(.body.weight(.semibold))
+      Text("새 노트를 만들거나 빠른 입력 단축키를 사용하세요.")
+        .font(.caption)
+        .foregroundStyle(.secondary)
+    }
+    .foregroundStyle(.secondary)
+    .frame(maxWidth: .infinity)
+    .padding(.top, 120)
+  }
+}
+
+struct EditorPane: View {
+  let note: Note?
+  @Binding var draftContent: String
+  let counts: TextCounts
+  let deleteAction: () -> Void
+
+  var body: some View {
+    VStack(spacing: 0) {
+      HStack {
+        Button(role: .destructive, action: deleteAction) {
+          Image(systemName: "trash")
+            .font(.system(size: 16, weight: .semibold))
+        }
+        .buttonStyle(ToolbarIconButtonStyle())
+        .disabled(note == nil)
+        .help("노트 삭제")
+
+        Spacer()
+      }
+      .padding(.horizontal, 18)
+      .padding(.vertical, 14)
+
+      Divider()
+
+      if let note {
+        ZStack(alignment: .bottomTrailing) {
+          TextEditor(text: $draftContent)
+            .font(.system(size: 18))
+            .scrollContentBackground(.hidden)
+            .padding(.horizontal, 24)
+            .padding(.top, 22)
+            .padding(.bottom, 54)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+
+          HStack(spacing: 10) {
+            Text("수정일 \(formatTimestamp(note.updatedAt))")
+            Text("\(counts.characters)자")
+            Text("\(counts.words)단어")
           }
-          .keyboardShortcut("s", modifiers: [.command])
+          .font(.caption.weight(.semibold))
+          .foregroundStyle(.secondary)
+          .padding(.horizontal, 12)
+          .padding(.vertical, 8)
+          .background(.thinMaterial, in: Capsule())
+          .padding(18)
         }
       } else {
         VStack(spacing: 12) {
           Image(systemName: "doc.text")
             .font(.system(size: 34))
-          Text("정리할 노트가 없습니다.")
+          Text("선택된 노트가 없습니다.")
             .font(.body.weight(.semibold))
             .foregroundStyle(.secondary)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
       }
     }
-    .padding(18)
-    .frame(maxWidth: .infinity, maxHeight: .infinity)
-    .background(.background, in: RoundedRectangle(cornerRadius: 8))
-    .overlay(
-      RoundedRectangle(cornerRadius: 8)
-        .stroke(Color(nsColor: .separatorColor))
-    )
+    .background(Color(nsColor: .textBackgroundColor))
   }
 }
 
-struct MetadataChip: View {
-  let title: String
-  let value: String
-
-  var body: some View {
-    VStack(alignment: .leading, spacing: 2) {
-      Text(title)
-        .font(.caption2.weight(.bold))
-        .foregroundStyle(.secondary)
-      Text(value)
-        .font(.caption.weight(.bold))
-    }
-    .padding(.horizontal, 10)
-    .padding(.vertical, 7)
-    .background(.background, in: RoundedRectangle(cornerRadius: 8))
-    .overlay(
-      RoundedRectangle(cornerRadius: 8)
-        .stroke(Color(nsColor: .separatorColor))
-    )
-  }
-}
-
-struct SettingsView: View {
+struct SettingsModalView: View {
   @ObservedObject var preferences: AppPreferences
+  @Environment(\.dismiss) private var dismiss
 
   var body: some View {
-    VStack(alignment: .leading, spacing: 22) {
-      VStack(alignment: .leading, spacing: 4) {
-        Text("Mac 설정")
-          .font(.largeTitle.weight(.bold))
-        Text("전역 단축키와 빠른 입력 창 동작을 조정합니다.")
-          .font(.subheadline.weight(.semibold))
-          .foregroundStyle(.secondary)
+    VStack(alignment: .leading, spacing: 20) {
+      HStack {
+        Text("설정")
+          .font(.title2.weight(.bold))
+
+        Spacer()
+
+        Button {
+          dismiss()
+        } label: {
+          Image(systemName: "xmark")
+            .font(.system(size: 13, weight: .bold))
+        }
+        .buttonStyle(ToolbarIconButtonStyle())
+        .help("닫기")
       }
 
-      SettingsSection(title: "전역 단축키") {
+      VStack(alignment: .leading, spacing: 10) {
+        Text("전역 단축키")
+          .font(.headline)
         ShortcutRow(keys: "⌘⌥M", description: "메인 윈도우 전체 보이기")
-        ShortcutRow(keys: "⌘⌥N", description: "항상 위 빠른 입력 창 토글 및 포커스")
+        ShortcutRow(keys: "⌘⌥N", description: "빠른 입력 창 토글 및 포커스")
       }
 
-      SettingsSection(title: "빠른 입력 닫기 동작") {
+      Divider()
+
+      VStack(alignment: .leading, spacing: 12) {
+        Text("빠른 입력 닫기 동작")
+          .font(.headline)
+
         Picker("다시 눌렀을 때", selection: $preferences.quickCloseMode) {
           ForEach(QuickCloseMode.allCases) { mode in
             Text(mode.label).tag(mode)
@@ -414,39 +457,16 @@ struct SettingsView: View {
           .foregroundStyle(.secondary)
 
         HStack {
-          Text("다시 열기 지연")
+          Text("지연")
           Slider(value: $preferences.quickReopenDelaySeconds, in: 1...60, step: 1)
-            .frame(width: 220)
             .disabled(preferences.quickCloseMode != .delayed)
           Text("\(Int(preferences.quickReopenDelaySeconds))초")
             .font(.body.monospacedDigit())
-            .foregroundStyle(preferences.quickCloseMode == .delayed ? .primary : .secondary)
+            .frame(width: 44, alignment: .trailing)
         }
       }
-
-      Spacer()
     }
-    .padding(28)
-  }
-}
-
-struct SettingsSection<Content: View>: View {
-  let title: String
-  @ViewBuilder let content: Content
-
-  var body: some View {
-    VStack(alignment: .leading, spacing: 14) {
-      Text(title)
-        .font(.headline)
-      content
-    }
-    .padding(18)
-    .frame(maxWidth: 620, alignment: .leading)
-    .background(.background, in: RoundedRectangle(cornerRadius: 8))
-    .overlay(
-      RoundedRectangle(cornerRadius: 8)
-        .stroke(Color(nsColor: .separatorColor))
-    )
+    .padding(22)
   }
 }
 
@@ -455,7 +475,7 @@ struct ShortcutRow: View {
   let description: String
 
   var body: some View {
-    HStack(spacing: 14) {
+    HStack(spacing: 12) {
       Text(keys)
         .font(.system(.body, design: .monospaced).weight(.bold))
         .padding(.horizontal, 10)
@@ -464,6 +484,16 @@ struct ShortcutRow: View {
       Text(description)
         .font(.body.weight(.semibold))
     }
+  }
+}
+
+struct ToolbarIconButtonStyle: ButtonStyle {
+  func makeBody(configuration: Configuration) -> some View {
+    configuration.label
+      .frame(width: 34, height: 30)
+      .foregroundStyle(configuration.isPressed ? Color.accentColor : Color.primary)
+      .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 8))
+      .opacity(configuration.isPressed ? 0.75 : 1)
   }
 }
 
@@ -517,10 +547,6 @@ struct QuickInputView: View {
         Text(preferences.quickCloseMode == .immediate ? "다시 누르면 저장 후 새 입력" : "다시 누르면 저장 후 \(Int(preferences.quickReopenDelaySeconds))초 뒤 열림")
           .font(.caption.weight(.semibold))
           .foregroundStyle(.secondary)
-
-        Button(action: saveAction) {
-          Label("저장 후 새 입력", systemImage: "checkmark.circle")
-        }
       }
     }
     .padding(20)
