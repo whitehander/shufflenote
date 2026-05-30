@@ -39,6 +39,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     false
   }
 
+  func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+    if !flag {
+      showMainWindow()
+    }
+    return true
+  }
+
   private func createMainWindow(quickInputController: QuickInputController) {
     let rootView = MainView(
       store: store,

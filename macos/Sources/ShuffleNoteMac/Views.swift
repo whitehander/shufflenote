@@ -339,6 +339,10 @@ struct NoteListRow: View {
     textLines.dropFirst().prefix(2).joined(separator: "\n")
   }
 
+  private var previewForLayout: String {
+    preview.isEmpty ? "\n" : preview
+  }
+
   private var textLines: [String] {
     note.content
       .components(separatedBy: .newlines)
@@ -352,15 +356,14 @@ struct NoteListRow: View {
         .font(.system(size: 14, weight: .semibold))
         .lineLimit(1)
 
-      if !preview.isEmpty {
-        Text(preview)
-          .font(.system(size: 12))
-          .foregroundStyle(.secondary)
-          .lineLimit(2)
-          .fixedSize(horizontal: false, vertical: true)
-      }
+      Text(previewForLayout)
+        .font(.system(size: 12))
+        .foregroundStyle(preview.isEmpty ? .clear : .secondary)
+        .lineLimit(2)
+        .fixedSize(horizontal: false, vertical: true)
     }
-    .frame(maxWidth: .infinity, alignment: .leading)
+    .frame(height: 61, alignment: .topLeading)
+    .frame(maxWidth: .infinity, alignment: .topLeading)
     .padding(.horizontal, 14)
     .padding(.vertical, 10)
     .background(selected ? Color.accentColor.opacity(0.18) : Color.clear)
@@ -721,35 +724,29 @@ struct QuickInputView: View {
   }
 
   var body: some View {
-    VStack(alignment: .leading, spacing: 8) {
-      HStack {
-        VStack(alignment: .leading, spacing: 2) {
-          Text("빠른 입력")
-            .font(.headline.weight(.bold))
-          Text("\(preferences.toggleQuickInputHotKey.displayString)으로 열고 닫습니다.")
-            .font(.caption2.weight(.semibold))
-            .foregroundStyle(.secondary)
-        }
-        Spacer()
+    ZStack(alignment: .topTrailing) {
+      CurrentLineTextEditor(
+        text: $draft.content,
+        fontSize: 15,
+        contentInsets: NSSize(width: 18, height: 16),
+        focusTrigger: draft.focusNonce
+      )
+      .frame(maxWidth: .infinity, maxHeight: .infinity)
+
+      VStack {
         Button(action: closeAction) {
           Image(systemName: "xmark")
+            .font(.system(size: 12, weight: .bold))
         }
-        .buttonStyle(.plain)
+        .buttonStyle(ToolbarIconButtonStyle())
+        .help("닫기")
+
+        Spacer()
       }
+      .padding(10)
 
-      ZStack(alignment: .bottomTrailing) {
-        CurrentLineTextEditor(
-          text: $draft.content,
-          fontSize: 15,
-          contentInsets: NSSize(width: 12, height: 12),
-          focusTrigger: draft.focusNonce
-        )
-        .clipShape(RoundedRectangle(cornerRadius: 8))
-        .overlay(
-          RoundedRectangle(cornerRadius: 8)
-            .stroke(Color(nsColor: .separatorColor))
-        )
-
+      VStack {
+        Spacer()
         Text("\(counts.characters)자 \(counts.words)단어")
           .font(.caption2.weight(.semibold))
           .foregroundStyle(.secondary)
@@ -758,10 +755,7 @@ struct QuickInputView: View {
           .background(.thinMaterial, in: Capsule())
           .padding(12)
       }
-      .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
-    .padding(.horizontal, 16)
-    .padding(.top, 12)
-    .padding(.bottom, 16)
+    .background(Color(nsColor: .textBackgroundColor))
   }
 }
