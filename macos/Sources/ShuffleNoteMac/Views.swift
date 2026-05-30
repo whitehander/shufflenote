@@ -724,29 +724,28 @@ struct QuickInputView: View {
   }
 
   var body: some View {
-    ZStack(alignment: .topTrailing) {
-      CurrentLineTextEditor(
-        text: $draft.content,
-        fontSize: 15,
-        contentInsets: NSSize(width: 18, height: 16),
-        focusTrigger: draft.focusNonce
-      )
-      .frame(maxWidth: .infinity, maxHeight: .infinity)
-
-      VStack {
+    VStack(spacing: 0) {
+      HStack {
+        Spacer()
         Button(action: closeAction) {
           Image(systemName: "xmark")
             .font(.system(size: 12, weight: .bold))
         }
         .buttonStyle(ToolbarIconButtonStyle())
         .help("닫기")
-
-        Spacer()
       }
-      .padding(10)
+      .frame(height: 34)
+      .padding(.horizontal, 8)
 
-      VStack {
-        Spacer()
+      ZStack(alignment: .bottomTrailing) {
+        CurrentLineTextEditor(
+          text: $draft.content,
+          fontSize: 15,
+          contentInsets: NSSize(width: 18, height: 14),
+          focusTrigger: draft.focusNonce
+        )
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+
         Text("\(counts.characters)자 \(counts.words)단어")
           .font(.caption2.weight(.semibold))
           .foregroundStyle(.secondary)

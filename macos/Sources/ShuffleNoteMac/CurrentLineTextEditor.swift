@@ -115,11 +115,11 @@ final class CurrentLineTextView: NSTextView {
 
     let textLength = (string as NSString).length
     if textLength == 0 || layoutManager.numberOfGlyphs == 0 {
-      fillCurrentLine(NSRect(
-        x: 0,
+      fillCurrentLine(centeredOn: NSRect(
+        x: textContainerOrigin.x,
         y: textContainerOrigin.y,
-        width: bounds.width,
-        height: (font?.boundingRectForFont.height ?? 15) + 6
+        width: max(0, bounds.width - textContainerOrigin.x),
+        height: currentLineHeight(layoutManager: layoutManager)
       ))
       return
     }
@@ -128,7 +128,7 @@ final class CurrentLineTextView: NSTextView {
     if selectionLocation == textLength, string.hasSuffix("\n") {
       let extraLineRect = layoutManager.extraLineFragmentRect
       if !extraLineRect.isEmpty {
-        fillCurrentLine(extraLineRect.offsetBy(dx: textContainerOrigin.x, dy: textContainerOrigin.y))
+        fillCurrentLine(centeredOn: extraLineRect.offsetBy(dx: textContainerOrigin.x, dy: textContainerOrigin.y))
         return
       }
     }
@@ -136,16 +136,32 @@ final class CurrentLineTextView: NSTextView {
     let characterIndex = min(selectionLocation, textLength - 1)
     let glyphIndex = layoutManager.glyphIndexForCharacter(at: characterIndex)
     let lineRect = layoutManager.lineFragmentRect(forGlyphAt: glyphIndex, effectiveRange: nil)
-    fillCurrentLine(lineRect.offsetBy(dx: textContainerOrigin.x, dy: textContainerOrigin.y))
+    fillCurrentLine(centeredOn: lineRect.offsetBy(dx: textContainerOrigin.x, dy: textContainerOrigin.y))
   }
 
-  private func fillCurrentLine(_ lineRect: NSRect) {
-    var highlightRect = lineRect
+  private func fillCurrentLine(centeredOn lineRect: NSRect) {
+    guard let layoutManager else {
+      return
+    }
+
+    let lineHeight = currentLineHeight(layoutManager: layoutManager)
+    var highlightRect = NSRect(
+      x: 0,
+      y: lineRect.midY - lineHeight / 2,
+      width: bounds.width,
+      height: lineHeight
+    )
     highlightRect.origin.x = 0
     highlightRect.size.width = bounds.width
-    highlightRect = highlightRect.insetBy(dx: 0, dy: -2)
 
     currentLineColor.setFill()
     highlightRect.fill()
+  }
+
+  private func currentLineHeight(layoutManager: NSLayoutManager) -> CGFloat {
+    guard let font else {
+      return ceil(layoutManager.defaultLineHeight(for: .systemFont(ofSize: 15))) + 4
+    }
+    return ceil(layoutManager.defaultLineHeight(for: font)) + 4
   }
 }
