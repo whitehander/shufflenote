@@ -68,6 +68,7 @@ final class NoteStore: ObservableObject {
       ]
     )
     reload()
+    notifyLocalNotesChanged()
     return note
   }
 
@@ -91,11 +92,25 @@ final class NoteStore: ObservableObject {
       ]
     )
     reload()
+    notifyLocalNotesChanged()
   }
 
   func deleteNote(id: String) {
+    let deletedAt = currentTimestamp()
     execute("DELETE FROM notes WHERE id = ?", bindings: [.text(id)])
+    execute(
+      """
+      INSERT INTO deleted_notes (id, deletedAt)
+      VALUES (?, ?)
+      ON CONFLICT(id) DO UPDATE SET deletedAt = excluded.deletedAt
+      """,
+      bindings: [
+        .text(id),
+        .int64(deletedAt)
+      ]
+    )
     reload()
+    notifyLocalNotesChanged()
   }
 
   func adjustLikeScore(id: String, delta: Int) {
@@ -113,6 +128,7 @@ final class NoteStore: ObservableObject {
       ]
     )
     reload()
+    notifyLocalNotesChanged()
   }
 
   func updateQuickInputPosition(id: String, position: WindowPosition) {
@@ -130,6 +146,90 @@ final class NoteStore: ObservableObject {
       ]
     )
     reload()
+  }
+
+  func cloudNoteSnapshots() -> [CloudNoteSnapshot] {
+    notes.map(CloudNoteSnapshot.init(note:))
+  }
+
+  func deletedNoteMarkers() -> [DeletedNoteMarker] {
+    var statement: OpaquePointer?
+    let sql = """
+    SELECT id, deletedAt
+    FROM deleted_notes
+    ORDER BY deletedAt ASC
+    """
+
+    guard sqlite3_prepare_v2(db, sql, -1, &statement, nil) == SQLITE_OK else {
+      return []
+    }
+    defer { sqlite3_finalize(statement) }
+
+    var result: [DeletedNoteMarker] = []
+    while sqlite3_step(statement) == SQLITE_ROW {
+      result.append(
+        DeletedNoteMarker(
+          id: columnText(statement, 0),
+          deletedAt: sqlite3_column_int64(statement, 1)
+        )
+      )
+    }
+    return result
+  }
+
+  func replaceSyncedNotes(_ snapshots: [CloudNoteSnapshot]) {
+    guard !snapshots.isEmpty else {
+      return
+    }
+
+    for snapshot in snapshots.map({ $0.normalizedForStorage() }) {
+      execute(
+        """
+        INSERT INTO notes
+        (id, content, createdAt, updatedAt, likeScore, characterCount, wordCount)
+        VALUES (?, ?, ?, ?, ?, ?, ?)
+        ON CONFLICT(id) DO UPDATE SET
+          content = excluded.content,
+          createdAt = excluded.createdAt,
+          updatedAt = excluded.updatedAt,
+          likeScore = excluded.likeScore,
+          characterCount = excluded.characterCount,
+          wordCount = excluded.wordCount
+        WHERE excluded.updatedAt >= notes.updatedAt
+        """,
+        bindings: [
+          .text(snapshot.id),
+          .text(snapshot.content),
+          .int64(snapshot.createdAt),
+          .int64(snapshot.updatedAt),
+          .int(snapshot.likeScore),
+          .int(snapshot.characterCount),
+          .int(snapshot.wordCount)
+        ]
+      )
+    }
+    reload()
+  }
+
+  func removeSyncedNotes(ids: [String]) {
+    guard !ids.isEmpty else {
+      return
+    }
+
+    for id in ids {
+      execute("DELETE FROM notes WHERE id = ?", bindings: [.text(id)])
+    }
+    reload()
+  }
+
+  func clearSyncedDeletedNotes(ids: [String]) {
+    guard !ids.isEmpty else {
+      return
+    }
+
+    for id in ids {
+      execute("DELETE FROM deleted_notes WHERE id = ?", bindings: [.text(id)])
+    }
   }
 
   private func openDatabase() {
@@ -308,6 +408,14 @@ final class NoteStore: ObservableObject {
       .appendingPathComponent("ShuffleNoteMac", isDirectory: true)
       .appendingPathComponent("shufflenote.db")
   }
+
+  private func notifyLocalNotesChanged() {
+    NotificationCenter.default.post(name: .noteStoreLocalNotesDidChange, object: self)
+  }
+}
+
+extension Notification.Name {
+  static let noteStoreLocalNotesDidChange = Notification.Name("ShuffleNoteNoteStoreLocalNotesDidChange")
 }
 
 private enum SQLiteBinding {

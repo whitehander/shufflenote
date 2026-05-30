@@ -6,6 +6,7 @@ import SwiftUI
 final class AppDelegate: NSObject, NSApplicationDelegate {
   private let store = NoteStore()
   private let preferences = AppPreferences.shared
+  private lazy var cloudSyncController = CloudSyncController(store: store, preferences: preferences)
   private var mainWindow: NSWindow?
   private var quickInputController: QuickInputController?
   private var hotKeyManager: HotKeyManager?
@@ -15,7 +16,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     NSApp.setActivationPolicy(.regular)
     buildMainMenu()
 
-    let quickInputController = QuickInputController(store: store, preferences: preferences)
+    let quickInputController = QuickInputController(
+      store: store,
+      preferences: preferences,
+      cloudSyncController: cloudSyncController
+    )
     self.quickInputController = quickInputController
 
     createMainWindow(quickInputController: quickInputController)
@@ -50,6 +55,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     let rootView = MainView(
       store: store,
       preferences: preferences,
+      cloudSyncController: cloudSyncController,
       quickInputController: quickInputController
     )
 

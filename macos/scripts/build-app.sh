@@ -4,6 +4,8 @@ set -euo pipefail
 ROOT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 APP_DIR="$ROOT_DIR/build/ShuffleNoteMac.app"
 EXECUTABLE="$ROOT_DIR/.build/release/ShuffleNoteMac"
+ENTITLEMENTS="$ROOT_DIR/ShuffleNoteMac.entitlements"
+CODESIGN_IDENTITY="${CODESIGN_IDENTITY:--}"
 
 cd "$ROOT_DIR"
 swift build -c release
@@ -39,8 +41,12 @@ cat > "$APP_DIR/Contents/Info.plist" <<'PLIST'
   <string>13.0</string>
   <key>NSHighResolutionCapable</key>
   <true/>
+  <key>SHUFFLENOTE_CLOUDKIT_CONTAINER_ID</key>
+  <string>iCloud.com.whitehander.shufflenote</string>
 </dict>
 </plist>
 PLIST
+
+codesign --force --deep --sign "$CODESIGN_IDENTITY" --entitlements "$ENTITLEMENTS" "$APP_DIR"
 
 echo "$APP_DIR"

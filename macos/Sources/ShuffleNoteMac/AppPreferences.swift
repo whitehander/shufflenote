@@ -29,6 +29,12 @@ final class AppPreferences: ObservableObject {
     }
   }
 
+  @Published var iCloudSyncEnabled: Bool {
+    didSet {
+      defaults.set(iCloudSyncEnabled, forKey: Keys.iCloudSyncEnabled)
+    }
+  }
+
   private let defaults: UserDefaults
 
   private enum Keys {
@@ -40,6 +46,7 @@ final class AppPreferences: ObservableObject {
     static let showMainWindowHotKeyModifiers = "showMainWindowHotKeyModifiers"
     static let toggleQuickInputHotKeyCode = "toggleQuickInputHotKeyCode"
     static let toggleQuickInputHotKeyModifiers = "toggleQuickInputHotKeyModifiers"
+    static let iCloudSyncEnabled = "iCloudSyncEnabled"
   }
 
   init(defaults: UserDefaults = .standard) {
@@ -63,6 +70,8 @@ final class AppPreferences: ObservableObject {
       modifiersKey: Keys.toggleQuickInputHotKeyModifiers,
       fallback: .defaultToggleQuickInput
     )
+
+    iCloudSyncEnabled = defaults.bool(forKey: Keys.iCloudSyncEnabled)
   }
 
   func quickInputWindowPosition() -> WindowPosition? {

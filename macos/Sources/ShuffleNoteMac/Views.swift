@@ -12,12 +12,14 @@ private enum DesktopLayout {
 struct MainView: View {
   @ObservedObject var store: NoteStore
   @ObservedObject var preferences: AppPreferences
+  @ObservedObject var cloudSyncController: CloudSyncController
   let quickInputController: QuickInputController
 
   var body: some View {
     OrganizerView(
       store: store,
       preferences: preferences,
+      cloudSyncController: cloudSyncController,
       quickInputController: quickInputController
     )
     .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -29,6 +31,7 @@ struct MainView: View {
 struct OrganizerView: View {
   @ObservedObject var store: NoteStore
   @ObservedObject var preferences: AppPreferences
+  @ObservedObject var cloudSyncController: CloudSyncController
   let quickInputController: QuickInputController
 
   @State private var searchText = ""
@@ -81,6 +84,7 @@ struct OrganizerView: View {
         sortKey: $sortKey,
         settingsVisible: $settingsVisible,
         preferences: preferences,
+        cloudSyncController: cloudSyncController,
         createNote: createBlankNote,
         deleteSelectedNote: deleteSelectedNote,
         deleteNote: deleteNote,
@@ -108,6 +112,12 @@ struct OrganizerView: View {
     .onAppear(perform: selectInitialNote)
     .onChange(of: draftContent) { _ in
       scheduleAutosave()
+    }
+    .onReceive(NotificationCenter.default.publisher(for: .cloudSyncWillBegin)) { _ in
+      saveDraftNow()
+    }
+    .onReceive(store.$notes) { _ in
+      refreshDraftFromStoreIfSafe()
     }
     .onDisappear {
       saveDraftNow()
@@ -229,6 +239,7 @@ struct OrganizerView: View {
     let content = draftContent
     let task = DispatchWorkItem {
       store.updateNote(id: noteID, content: content)
+      autosaveTask = nil
     }
     autosaveTask = task
     DispatchQueue.main.asyncAfter(deadline: .now() + 1, execute: task)
@@ -236,10 +247,18 @@ struct OrganizerView: View {
 
   private func saveDraftNow() {
     autosaveTask?.cancel()
+    autosaveTask = nil
     guard let note = selectedNote, note.content != draftContent else {
       return
     }
     store.updateNote(id: note.id, content: draftContent)
+  }
+
+  private func refreshDraftFromStoreIfSafe() {
+    guard autosaveTask == nil, let note = selectedNote, note.content != draftContent else {
+      return
+    }
+    draftContent = note.content
   }
 }
 
@@ -251,6 +270,7 @@ struct NoteListPane: View {
   @Binding var sortKey: NoteSortKey
   @Binding var settingsVisible: Bool
   @ObservedObject var preferences: AppPreferences
+  @ObservedObject var cloudSyncController: CloudSyncController
   let createNote: () -> Void
   let deleteSelectedNote: () -> Void
   let deleteNote: (Note) -> Void
@@ -264,6 +284,7 @@ struct NoteListPane: View {
         sortKey: $sortKey,
         settingsVisible: $settingsVisible,
         preferences: preferences,
+        cloudSyncController: cloudSyncController,
         createNote: createNote
       )
 
@@ -316,6 +337,7 @@ struct NoteListToolbar: View {
   @Binding var sortKey: NoteSortKey
   @Binding var settingsVisible: Bool
   @ObservedObject var preferences: AppPreferences
+  @ObservedObject var cloudSyncController: CloudSyncController
   let createNote: () -> Void
 
   var body: some View {
@@ -348,7 +370,7 @@ struct NoteListToolbar: View {
       }
       .buttonStyle(ToolbarIconButtonStyle())
       .sheet(isPresented: $settingsVisible) {
-        SettingsModalView(preferences: preferences)
+        SettingsModalView(preferences: preferences, cloudSyncController: cloudSyncController)
           .frame(width: 440)
       }
       .help("설정")
@@ -615,7 +637,26 @@ struct EditorPane: View {
 
 struct SettingsModalView: View {
   @ObservedObject var preferences: AppPreferences
+  @ObservedObject var cloudSyncController: CloudSyncController
   @Environment(\.dismiss) private var dismiss
+
+  private var syncStatusText: String {
+    if cloudSyncController.syncing {
+      return "iCloud와 동기화 중..."
+    }
+
+    if let lastError = cloudSyncController.lastError {
+      return "오류: \(lastError)"
+    }
+
+    if let lastSyncedAt = cloudSyncController.lastSyncedAt {
+      return "마지막 동기화 \(formatSyncTimestamp(lastSyncedAt))"
+    }
+
+    return preferences.iCloudSyncEnabled
+      ? "켜짐 - 10초마다 자동 동기화"
+      : "꺼짐 - 눌러서 자동 동기화 켜기"
+  }
 
   var body: some View {
     VStack(alignment: .leading, spacing: 20) {
@@ -646,6 +687,32 @@ struct SettingsModalView: View {
           title: "빠른 입력 창 토글 및 포커스",
           hotKey: $preferences.toggleQuickInputHotKey
         )
+      }
+
+      Divider()
+
+      VStack(alignment: .leading, spacing: 12) {
+        Text("iCloud 동기화")
+          .font(.subheadline.weight(.semibold))
+
+        Toggle("iCloud 동기화", isOn: $preferences.iCloudSyncEnabled)
+          .toggleStyle(.switch)
+
+        HStack(spacing: 10) {
+          Label(syncStatusText, systemImage: preferences.iCloudSyncEnabled ? "icloud.fill" : "icloud.slash")
+            .font(.caption)
+            .foregroundStyle(cloudSyncController.lastError == nil ? Color.secondary : Color.red)
+            .lineLimit(2)
+
+          Spacer()
+
+          Button {
+            cloudSyncController.syncNow()
+          } label: {
+            Label("지금 동기화", systemImage: "arrow.triangle.2.circlepath")
+          }
+          .disabled(!preferences.iCloudSyncEnabled || cloudSyncController.syncing)
+        }
       }
 
       Divider()

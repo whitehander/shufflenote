@@ -45,18 +45,27 @@ private final class QuickInputPanelDelegate: NSObject, NSWindowDelegate {
 final class QuickInputController {
   private let store: NoteStore
   private let preferences: AppPreferences
+  private let cloudSyncController: CloudSyncController
   private let draft = QuickInputDraft()
   private let panelDelegate = QuickInputPanelDelegate()
   private var panel: QuickInputPanel?
   private var reopenWorkItem: DispatchWorkItem?
+  private var cancellables: Set<AnyCancellable> = []
   private var editingNoteID: String?
   private var editingOriginalContent: String?
   private var positionScope: QuickInputPositionScope = .general
   private var preferredPosition: WindowPosition?
 
-  init(store: NoteStore, preferences: AppPreferences) {
+  init(store: NoteStore, preferences: AppPreferences, cloudSyncController: CloudSyncController) {
     self.store = store
     self.preferences = preferences
+    self.cloudSyncController = cloudSyncController
+
+    NotificationCenter.default.publisher(for: .cloudSyncWillBegin)
+      .sink { [weak self] _ in
+        _ = self?.saveCurrentDraft()
+      }
+      .store(in: &cancellables)
   }
 
   var isVisible: Bool {
@@ -76,7 +85,8 @@ final class QuickInputController {
       return
     }
     persistPanelPosition()
-    _ = saveCurrentDraft()
+    let saved = saveCurrentDraft()
+    requestCloudSyncIfNeeded(saved)
     editingNoteID = nil
     editingOriginalContent = nil
     draft.content = ""
@@ -87,7 +97,8 @@ final class QuickInputController {
 
   func show(note: Note) {
     persistPanelPosition()
-    _ = saveCurrentDraft()
+    let saved = saveCurrentDraft()
+    requestCloudSyncIfNeeded(saved)
     editingNoteID = note.id
     editingOriginalContent = note.content
     draft.content = note.content
@@ -111,7 +122,8 @@ final class QuickInputController {
     reopenWorkItem?.cancel()
     reopenWorkItem = nil
     persistPanelPosition()
-    _ = saveCurrentDraft()
+    let saved = saveCurrentDraft()
+    requestCloudSyncIfNeeded(saved)
     editingNoteID = nil
     editingOriginalContent = nil
     draft.content = ""
@@ -124,7 +136,8 @@ final class QuickInputController {
 
   func saveAndClear() {
     persistPanelPosition()
-    _ = saveCurrentDraft()
+    let saved = saveCurrentDraft()
+    requestCloudSyncIfNeeded(saved)
     editingNoteID = nil
     editingOriginalContent = nil
     draft.content = ""
@@ -169,6 +182,13 @@ final class QuickInputController {
     }
 
     return store.addNote(content: draft.content) != nil
+  }
+
+  private func requestCloudSyncIfNeeded(_ saved: Bool) {
+    guard saved, preferences.iCloudSyncEnabled else {
+      return
+    }
+    cloudSyncController.syncNow()
   }
 
   private func ensurePanel() -> QuickInputPanel {

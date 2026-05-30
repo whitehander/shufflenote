@@ -82,6 +82,14 @@ func createCounts(for content: String) -> TextCounts {
 
 func formatTimestamp(_ timestamp: Int64) -> String {
   let date = Date(timeIntervalSince1970: TimeInterval(timestamp) / 1000)
+  return formatDateTime(date)
+}
+
+func formatSyncTimestamp(_ date: Date) -> String {
+  formatDateTime(date)
+}
+
+private func formatDateTime(_ date: Date) -> String {
   let formatter = DateFormatter()
   formatter.locale = Locale(identifier: "ko_KR")
   formatter.dateFormat = "yyyy. M. d. HH:mm"
