@@ -86,6 +86,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
   @objc private func showSettings() {
     showMainWindow()
+    NotificationCenter.default.post(name: .openSettings, object: nil)
   }
 
   private func observeGlobalHotKeyChanges() {
@@ -118,6 +119,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     let appMenu = NSMenu()
     appItem.submenu = appMenu
+    appMenu.addItem(
+      withTitle: "설정...",
+      action: #selector(showSettings),
+      keyEquivalent: ","
+    )
+    appMenu.addItem(NSMenuItem.separator())
     appMenu.addItem(
       withTitle: "ShuffleNote 종료",
       action: #selector(NSApplication.terminate(_:)),
@@ -158,4 +165,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     NSApp.mainMenu = menuBar
   }
+}
+
+extension Notification.Name {
+  static let openSettings = Notification.Name("ShuffleNoteOpenSettings")
 }

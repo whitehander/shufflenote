@@ -6,6 +6,7 @@ private enum DesktopLayout {
   static let noteListDefaultWidth: CGFloat = 320
   static let noteListMinWidth: CGFloat = 260
   static let noteListMaxWidth: CGFloat = 500
+  static let mainHeaderHeight: CGFloat = 54
 }
 
 struct MainView: View {
@@ -37,6 +38,7 @@ struct OrganizerView: View {
   @State private var autosaveTask: DispatchWorkItem?
   @State private var settingsVisible = false
   @State private var noteListWidth = DesktopLayout.noteListDefaultWidth
+  @State private var noteListFocusNonce = 0
 
   private var filteredNotes: [Note] {
     let searched = searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
@@ -73,13 +75,15 @@ struct OrganizerView: View {
       NoteListPane(
         notes: filteredNotes,
         selectedNoteID: selectedNoteID,
+        focusNonce: noteListFocusNonce,
         searchText: $searchText,
         sortKey: $sortKey,
         settingsVisible: $settingsVisible,
         preferences: preferences,
         createNote: createBlankNote,
+        deleteSelectedNote: deleteSelectedNote,
         deleteNote: deleteNote,
-        selectNote: selectNote,
+        selectNote: selectNoteFromList,
         openQuickInput: { note in
           quickInputController.show(note: note)
         }
@@ -107,6 +111,9 @@ struct OrganizerView: View {
       saveDraftNow()
       autosaveTask?.cancel()
     }
+    .onReceive(NotificationCenter.default.publisher(for: .openSettings)) { _ in
+      settingsVisible = true
+    }
   }
 
   private func selectInitialNote() {
@@ -122,6 +129,11 @@ struct OrganizerView: View {
     saveDraftNow()
     selectedNoteID = note.id
     draftContent = note.content
+  }
+
+  private func selectNoteFromList(_ note: Note) {
+    selectNote(note)
+    noteListFocusNonce += 1
   }
 
   private func createBlankNote() {
@@ -184,11 +196,13 @@ struct OrganizerView: View {
 struct NoteListPane: View {
   let notes: [Note]
   let selectedNoteID: String?
+  let focusNonce: Int
   @Binding var searchText: String
   @Binding var sortKey: NoteSortKey
   @Binding var settingsVisible: Bool
   @ObservedObject var preferences: AppPreferences
   let createNote: () -> Void
+  let deleteSelectedNote: () -> Void
   let deleteNote: (Note) -> Void
   let selectNote: (Note) -> Void
   let openQuickInput: (Note) -> Void
@@ -238,6 +252,12 @@ struct NoteListPane: View {
       }
     }
     .background(Color(nsColor: .windowBackgroundColor))
+    .background(
+      NoteListKeyboardHandler(
+        focusNonce: focusNonce,
+        onDelete: deleteSelectedNote
+      )
+    )
   }
 }
 
@@ -249,45 +269,42 @@ struct NoteListToolbar: View {
   let createNote: () -> Void
 
   var body: some View {
-    VStack(alignment: .leading, spacing: 14) {
-      HStack(spacing: 10) {
-        Button(action: createNote) {
-          Image(systemName: "plus")
-            .font(.system(size: 15, weight: .semibold))
-        }
-        .buttonStyle(ToolbarIconButtonStyle())
-        .help("새 노트")
-
-        TextField("검색", text: $searchText)
-          .textFieldStyle(.plain)
-          .font(.system(size: 13))
-          .padding(.horizontal, 10)
-          .padding(.vertical, 6)
-          .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 8))
-          .overlay(
-            RoundedRectangle(cornerRadius: 8)
-              .stroke(Color(nsColor: .separatorColor), lineWidth: 1)
-          )
-
-        SortMenu(sortKey: $sortKey)
-
-        Button {
-          settingsVisible.toggle()
-        } label: {
-          Image(systemName: "gearshape")
-            .font(.system(size: 14, weight: .semibold))
-        }
-        .buttonStyle(ToolbarIconButtonStyle())
-        .sheet(isPresented: $settingsVisible) {
-          SettingsModalView(preferences: preferences)
-            .frame(width: 440)
-        }
-        .help("설정")
+    HStack(spacing: 10) {
+      Button(action: createNote) {
+        Image(systemName: "plus")
+          .font(.system(size: 15, weight: .semibold))
       }
+      .buttonStyle(ToolbarIconButtonStyle())
+      .help("새 노트")
+
+      TextField("검색", text: $searchText)
+        .textFieldStyle(.plain)
+        .font(.system(size: 13))
+        .padding(.horizontal, 10)
+        .padding(.vertical, 6)
+        .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 8))
+        .overlay(
+          RoundedRectangle(cornerRadius: 8)
+            .stroke(Color(nsColor: .separatorColor), lineWidth: 1)
+        )
+
+      SortMenu(sortKey: $sortKey)
+
+      Button {
+        settingsVisible.toggle()
+      } label: {
+        Image(systemName: "gearshape")
+          .font(.system(size: 14, weight: .semibold))
+      }
+      .buttonStyle(ToolbarIconButtonStyle())
+      .sheet(isPresented: $settingsVisible) {
+        SettingsModalView(preferences: preferences)
+          .frame(width: 440)
+      }
+      .help("설정")
     }
     .padding(.horizontal, 16)
-    .padding(.top, 14)
-    .padding(.bottom, 10)
+    .frame(height: DesktopLayout.mainHeaderHeight)
   }
 }
 
@@ -403,6 +420,55 @@ struct PaneResizeHandle: View {
   }
 }
 
+struct NoteListKeyboardHandler: NSViewRepresentable {
+  let focusNonce: Int
+  let onDelete: () -> Void
+
+  func makeCoordinator() -> Coordinator {
+    Coordinator()
+  }
+
+  func makeNSView(context: Context) -> NoteListKeyHandlingView {
+    let view = NoteListKeyHandlingView()
+    view.onDelete = onDelete
+    return view
+  }
+
+  func updateNSView(_ view: NoteListKeyHandlingView, context: Context) {
+    view.onDelete = onDelete
+
+    guard context.coordinator.lastFocusNonce != focusNonce else {
+      return
+    }
+    context.coordinator.lastFocusNonce = focusNonce
+
+    DispatchQueue.main.async {
+      view.window?.makeFirstResponder(view)
+    }
+  }
+
+  final class Coordinator {
+    var lastFocusNonce = 0
+  }
+}
+
+final class NoteListKeyHandlingView: NSView {
+  var onDelete: (() -> Void)?
+
+  override var acceptsFirstResponder: Bool {
+    true
+  }
+
+  override func keyDown(with event: NSEvent) {
+    switch Int(event.keyCode) {
+    case kVK_Delete, kVK_ForwardDelete:
+      onDelete?()
+    default:
+      super.keyDown(with: event)
+    }
+  }
+}
+
 struct EmptyListView: View {
   var body: some View {
     VStack(spacing: 10) {
@@ -440,7 +506,7 @@ struct EditorPane: View {
         .help("노트 삭제")
       }
       .padding(.horizontal, 18)
-      .padding(.vertical, 10)
+      .frame(height: DesktopLayout.mainHeaderHeight)
 
       Divider()
 
@@ -724,19 +790,7 @@ struct QuickInputView: View {
   }
 
   var body: some View {
-    VStack(spacing: 0) {
-      HStack {
-        Spacer()
-        Button(action: closeAction) {
-          Image(systemName: "xmark")
-            .font(.system(size: 12, weight: .bold))
-        }
-        .buttonStyle(ToolbarIconButtonStyle())
-        .help("닫기")
-      }
-      .frame(height: 34)
-      .padding(.horizontal, 8)
-
+    ZStack(alignment: .topTrailing) {
       ZStack(alignment: .bottomTrailing) {
         CurrentLineTextEditor(
           text: $draft.content,
@@ -754,6 +808,17 @@ struct QuickInputView: View {
           .background(.thinMaterial, in: Capsule())
           .padding(12)
       }
+
+      HStack {
+        Button(action: closeAction) {
+          Image(systemName: "xmark")
+            .font(.system(size: 12, weight: .bold))
+        }
+        .buttonStyle(ToolbarIconButtonStyle())
+        .help("닫기")
+      }
+      .padding(.top, 4)
+      .padding(.trailing, 8)
     }
     .background(Color(nsColor: .textBackgroundColor))
   }

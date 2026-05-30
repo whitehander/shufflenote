@@ -50,6 +50,7 @@ final class QuickInputController {
   private var panel: QuickInputPanel?
   private var reopenWorkItem: DispatchWorkItem?
   private var editingNoteID: String?
+  private var editingOriginalContent: String?
   private var positionScope: QuickInputPositionScope = .general
   private var preferredPosition: WindowPosition?
 
@@ -71,9 +72,13 @@ final class QuickInputController {
   }
 
   func showAndFocus() {
+    guard reopenWorkItem == nil else {
+      return
+    }
     persistPanelPosition()
     _ = saveCurrentDraft()
     editingNoteID = nil
+    editingOriginalContent = nil
     draft.content = ""
     positionScope = .general
     preferredPosition = preferences.quickInputWindowPosition()
@@ -84,6 +89,7 @@ final class QuickInputController {
     persistPanelPosition()
     _ = saveCurrentDraft()
     editingNoteID = note.id
+    editingOriginalContent = note.content
     draft.content = note.content
     positionScope = .note(note.id)
     preferredPosition = note.quickInputPosition
@@ -92,6 +98,7 @@ final class QuickInputController {
 
   private func presentAndFocus() {
     reopenWorkItem?.cancel()
+    reopenWorkItem = nil
     let panel = ensurePanel()
     position(panel)
     panel.orderFrontRegardless()
@@ -102,17 +109,24 @@ final class QuickInputController {
 
   func hide() {
     reopenWorkItem?.cancel()
+    reopenWorkItem = nil
     persistPanelPosition()
     _ = saveCurrentDraft()
     editingNoteID = nil
+    editingOriginalContent = nil
     draft.content = ""
     panel?.orderOut(nil)
+  }
+
+  func closeUsingPreference() {
+    closeFromShortcut()
   }
 
   func saveAndClear() {
     persistPanelPosition()
     _ = saveCurrentDraft()
     editingNoteID = nil
+    editingOriginalContent = nil
     draft.content = ""
     draft.focus()
   }
@@ -136,6 +150,7 @@ final class QuickInputController {
       panel?.orderOut(nil)
       let delay = max(0.5, preferences.quickReopenDelaySeconds)
       let workItem = DispatchWorkItem { [weak self] in
+        self?.reopenWorkItem = nil
         self?.showAndFocus()
       }
       reopenWorkItem = workItem
@@ -145,7 +160,11 @@ final class QuickInputController {
 
   private func saveCurrentDraft() -> Bool {
     if let editingNoteID {
+      guard draft.content != editingOriginalContent else {
+        return false
+      }
       store.updateNote(id: editingNoteID, content: draft.content)
+      editingOriginalContent = draft.content
       return true
     }
 
@@ -172,7 +191,7 @@ final class QuickInputController {
     panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .transient]
     panel.backgroundColor = NSColor.windowBackgroundColor
     panel.closeHandler = { [weak self] in
-      self?.hide()
+      self?.closeUsingPreference()
     }
     panel.delegate = panelDelegate
     panelDelegate.didMove = { [weak self, weak panel] movedPanel in
@@ -189,7 +208,7 @@ final class QuickInputController {
           self?.saveAndClear()
         },
         closeAction: { [weak self] in
-          self?.hide()
+          self?.closeUsingPreference()
         }
       )
     )
