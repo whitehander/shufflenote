@@ -1,5 +1,6 @@
 @preconcurrency import CloudKit
 import Foundation
+import Security
 
 private let cloudKitContainerIdentifier = "iCloud.com.whitehander.shufflenote"
 private let cloudKitZoneName = "ShuffleNoteZone"
@@ -20,6 +21,17 @@ struct CloudKitSyncReport: Equatable {
 final class CloudKitNoteSyncService: @unchecked Sendable {
   private let cloudContainer: CKContainer
   private let userDefaults: UserDefaults
+
+  static func makeIfAvailable(
+    containerIdentifier: String = CloudKitNoteSyncService.defaultContainerIdentifier(),
+    userDefaults: UserDefaults = .standard
+  ) -> CloudKitNoteSyncService? {
+    guard hasICloudEntitlement(containerIdentifier: containerIdentifier) else {
+      return nil
+    }
+
+    return CloudKitNoteSyncService(containerIdentifier: containerIdentifier, userDefaults: userDefaults)
+  }
 
   init(
     containerIdentifier: String = CloudKitNoteSyncService.defaultContainerIdentifier(),
@@ -79,6 +91,25 @@ final class CloudKitNoteSyncService: @unchecked Sendable {
       return identifier
     }
     return cloudKitContainerIdentifier
+  }
+
+  private static func hasICloudEntitlement(containerIdentifier: String) -> Bool {
+    guard
+      let task = SecTaskCreateFromSelf(nil),
+      let entitlement = SecTaskCopyValueForEntitlement(
+        task,
+        "com.apple.developer.icloud-container-identifiers" as CFString,
+        nil
+      )
+    else {
+      return false
+    }
+
+    guard let containerIdentifiers = entitlement as? [String] else {
+      return false
+    }
+
+    return containerIdentifiers.contains(containerIdentifier)
   }
 
   private func database() -> CKDatabase {

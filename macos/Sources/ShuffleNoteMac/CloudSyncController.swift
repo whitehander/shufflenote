@@ -13,7 +13,8 @@ final class CloudSyncController: ObservableObject {
 
   private let store: NoteStore
   private let preferences: AppPreferences
-  private let service: CloudKitNoteSyncService
+  private let serviceFactory: () -> CloudKitNoteSyncService?
+  private var service: CloudKitNoteSyncService?
   private var timer: Timer?
   private var activeSyncTask: Task<Void, Never>?
   private var pendingSync = false
@@ -22,11 +23,11 @@ final class CloudSyncController: ObservableObject {
   init(
     store: NoteStore,
     preferences: AppPreferences,
-    service: CloudKitNoteSyncService = CloudKitNoteSyncService()
+    serviceFactory: @escaping () -> CloudKitNoteSyncService? = { CloudKitNoteSyncService.makeIfAvailable() }
   ) {
     self.store = store
     self.preferences = preferences
-    self.service = service
+    self.serviceFactory = serviceFactory
 
     preferences.$iCloudSyncEnabled
       .removeDuplicates()
@@ -55,18 +56,33 @@ final class CloudSyncController: ObservableObject {
       return
     }
 
+    guard let service = resolvedService() else {
+      pendingSync = false
+      syncing = false
+      lastError = "iCloud entitlement is not available in this build."
+      return
+    }
+
     if activeSyncTask != nil {
       pendingSync = true
       return
     }
 
-    activeSyncTask = Task { [weak self] in
-      await self?.runSyncLoop()
+    activeSyncTask = Task { [weak self, service] in
+      await self?.runSyncLoop(service: service)
     }
   }
 
   private func setSyncEnabled(_ enabled: Bool) {
     if enabled {
+      guard resolvedService() != nil else {
+        timer?.invalidate()
+        timer = nil
+        pendingSync = false
+        syncing = false
+        lastError = "iCloud entitlement is not available in this build."
+        return
+      }
       ensureTimer()
       syncNow()
     } else {
@@ -75,6 +91,19 @@ final class CloudSyncController: ObservableObject {
       pendingSync = false
       lastError = nil
     }
+  }
+
+  private func resolvedService() -> CloudKitNoteSyncService? {
+    if let service {
+      return service
+    }
+
+    guard let service = serviceFactory() else {
+      return nil
+    }
+
+    self.service = service
+    return service
   }
 
   private func ensureTimer() {
@@ -89,7 +118,7 @@ final class CloudSyncController: ObservableObject {
     }
   }
 
-  private func runSyncLoop() async {
+  private func runSyncLoop(service: CloudKitNoteSyncService) async {
     defer {
       activeSyncTask = nil
       if !preferences.iCloudSyncEnabled {

@@ -218,12 +218,20 @@ final class CurrentLineTextView: NSTextView, @preconcurrency NSLayoutManagerDele
     in textContainer: NSTextContainer,
     forGlyphRange glyphRange: NSRange
   ) -> Bool {
-    let originalHeight = lineFragmentRect.pointee.height
-    let delta = fixedLineHeight - originalHeight
     lineFragmentRect.pointee.size.height = fixedLineHeight
-    lineFragmentUsedRect.pointee.size.height = min(lineFragmentUsedRect.pointee.height, fixedLineHeight)
-    baselineOffset.pointee += delta / 2
+    lineFragmentUsedRect.pointee.size.height = fixedLineHeight
+    baselineOffset.pointee = centeredBaselineOffset()
     return true
+  }
+
+  private func centeredBaselineOffset() -> CGFloat {
+    guard let font else {
+      return fixedLineHeight * 0.68
+    }
+
+    let glyphHeight = font.ascender - font.descender
+    let topInset = max(0, (fixedLineHeight - glyphHeight) / 2)
+    return topInset + font.ascender
   }
 
   private func fixedParagraphStyle() -> NSParagraphStyle {
