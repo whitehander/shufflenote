@@ -9,7 +9,11 @@ ENTITLEMENTS="$ROOT_DIR/ShuffleNoteMac.entitlements"
 BUNDLE_IDENTIFIER="${BUNDLE_IDENTIFIER:-com.whitehander.shufflenote}"
 CLOUDKIT_CONTAINER_IDENTIFIER="${CLOUDKIT_CONTAINER_IDENTIFIER:-iCloud.com.whitehander.shufflenote}"
 DEVELOPMENT_TEAM="${DEVELOPMENT_TEAM:-52S49Y5M5W}"
-MAC_HARDWARE_UUID="${MAC_HARDWARE_UUID:-$(
+MAC_PROVISIONING_UDID="${MAC_PROVISIONING_UDID:-$(
+  system_profiler SPHardwareDataType 2>/dev/null |
+    awk -F ': ' '/Provisioning UDID/ { print $2; exit }'
+)}"
+MAC_PROVISIONING_UDID="${MAC_PROVISIONING_UDID:-$(
   ioreg -rd1 -c IOPlatformExpertDevice 2>/dev/null | awk -F '"' '/IOPlatformUUID/ { print $4; exit }'
 )}"
 MARKETING_VERSION="${MARKETING_VERSION:-$(
@@ -47,7 +51,7 @@ profile_matches() {
   [[ "$platforms" == *"OSX"* ]] || return 1
 
   devices="$(/usr/libexec/PlistBuddy -c "Print :ProvisionedDevices" "$profile_plist" 2>/dev/null || true)"
-  [[ -z "$MAC_HARDWARE_UUID" || "$devices" == *"$MAC_HARDWARE_UUID"* ]] || return 1
+  [[ -z "$MAC_PROVISIONING_UDID" || "$devices" == *"$MAC_PROVISIONING_UDID"* ]] || return 1
 
   containers="$(
     /usr/libexec/PlistBuddy -c "Print :Entitlements:com.apple.developer.icloud-container-identifiers" "$profile_plist" 2>/dev/null || true
