@@ -21,8 +21,9 @@ struct CurrentLineTextEditor: NSViewRepresentable {
 
     let textView = CurrentLineTextView()
     textView.delegate = context.coordinator
+    textView.layoutManager?.delegate = textView
     textView.string = text
-    textView.font = .systemFont(ofSize: fontSize)
+    textView.configureFont(size: fontSize)
     textView.isRichText = false
     textView.isAutomaticQuoteSubstitutionEnabled = false
     textView.isAutomaticDashSubstitutionEnabled = false
@@ -58,7 +59,7 @@ struct CurrentLineTextEditor: NSViewRepresentable {
       textView.setSelectedRange(NSRange(location: selectedLocation, length: 0))
       textView.undoManager?.removeAllActions()
     }
-    textView.font = .systemFont(ofSize: fontSize)
+    textView.configureFont(size: fontSize)
     textView.textContainerInset = contentInsets
     textView.needsDisplay = true
 
@@ -98,8 +99,55 @@ struct CurrentLineTextEditor: NSViewRepresentable {
   }
 }
 
-final class CurrentLineTextView: NSTextView {
+final class CurrentLineTextView: NSTextView, @preconcurrency NSLayoutManagerDelegate {
   private let currentLineColor = NSColor.controlAccentColor.withAlphaComponent(0.10)
+  private var isApplyingFixedLineStyle = false
+  private var fixedLineHeight: CGFloat = 24
+
+  func configureFont(size: CGFloat) {
+    let fixedFont = NSFont.systemFont(ofSize: size)
+    let nextLineHeight = max(24, ceil(fixedFont.ascender - fixedFont.descender + fixedFont.leading) + 6)
+    if font != fixedFont {
+      font = fixedFont
+    }
+    fixedLineHeight = nextLineHeight
+    defaultParagraphStyle = fixedParagraphStyle()
+    typingAttributes = [
+      .font: fixedFont,
+      .paragraphStyle: fixedParagraphStyle(),
+      .foregroundColor: NSColor.textColor,
+    ]
+    if !hasMarkedText() {
+      applyFixedLineStyle()
+    }
+  }
+
+  func applyFixedLineStyle() {
+    guard !isApplyingFixedLineStyle, let textStorage else {
+      return
+    }
+
+    isApplyingFixedLineStyle = true
+    defer {
+      isApplyingFixedLineStyle = false
+    }
+
+    let selectedRange = selectedRange()
+    let fullRange = NSRange(location: 0, length: (string as NSString).length)
+    if fullRange.length > 0, let font {
+      textStorage.addAttributes(
+        [
+          .font: font,
+          .paragraphStyle: fixedParagraphStyle(),
+        ],
+        range: fullRange
+      )
+    }
+    setSelectedRange(NSRange(
+      location: min(selectedRange.location, fullRange.length),
+      length: min(selectedRange.length, max(0, fullRange.length - min(selectedRange.location, fullRange.length)))
+    ))
+  }
 
   override func drawBackground(in rect: NSRect) {
     super.drawBackground(in: rect)
@@ -159,9 +207,32 @@ final class CurrentLineTextView: NSTextView {
   }
 
   private func currentLineHeight(layoutManager: NSLayoutManager) -> CGFloat {
-    guard let font else {
-      return ceil(layoutManager.defaultLineHeight(for: .systemFont(ofSize: 15))) + 4
-    }
-    return ceil(layoutManager.defaultLineHeight(for: font)) + 4
+    fixedLineHeight
+  }
+
+  func layoutManager(
+    _ layoutManager: NSLayoutManager,
+    shouldSetLineFragmentRect lineFragmentRect: UnsafeMutablePointer<NSRect>,
+    lineFragmentUsedRect: UnsafeMutablePointer<NSRect>,
+    baselineOffset: UnsafeMutablePointer<CGFloat>,
+    in textContainer: NSTextContainer,
+    forGlyphRange glyphRange: NSRange
+  ) -> Bool {
+    let originalHeight = lineFragmentRect.pointee.height
+    let delta = fixedLineHeight - originalHeight
+    lineFragmentRect.pointee.size.height = fixedLineHeight
+    lineFragmentUsedRect.pointee.size.height = min(lineFragmentUsedRect.pointee.height, fixedLineHeight)
+    baselineOffset.pointee += delta / 2
+    return true
+  }
+
+  private func fixedParagraphStyle() -> NSParagraphStyle {
+    let style = NSMutableParagraphStyle()
+    style.minimumLineHeight = fixedLineHeight
+    style.maximumLineHeight = fixedLineHeight
+    style.lineSpacing = 0
+    style.paragraphSpacing = 0
+    style.paragraphSpacingBefore = 0
+    return style
   }
 }

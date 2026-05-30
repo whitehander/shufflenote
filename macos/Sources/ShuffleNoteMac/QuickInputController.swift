@@ -102,7 +102,7 @@ final class QuickInputController {
     let panel = ensurePanel()
     position(panel)
     panel.orderFrontRegardless()
-    NSApp.activate(ignoringOtherApps: true)
+    panel.makeKeyAndOrderFront(nil)
     panel.makeKey()
     draft.focus()
   }
@@ -182,8 +182,8 @@ final class QuickInputController {
       backing: .buffered,
       defer: false
     )
-    panel.title = "빠른 입력"
-    panel.titleVisibility = .visible
+    panel.title = ""
+    panel.titleVisibility = .hidden
     panel.titlebarAppearsTransparent = true
     panel.isMovableByWindowBackground = true
     panel.hidesOnDeactivate = false
