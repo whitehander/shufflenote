@@ -2,9 +2,82 @@
 set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
+PROJECT_DIR="$(cd "$ROOT_DIR/.." && pwd)"
 APP_DIR="$ROOT_DIR/build/ShuffleNoteMac.app"
 EXECUTABLE="$ROOT_DIR/.build/release/ShuffleNoteMac"
 ENTITLEMENTS="$ROOT_DIR/ShuffleNoteMac.entitlements"
+BUNDLE_IDENTIFIER="${BUNDLE_IDENTIFIER:-com.whitehander.shufflenote}"
+CLOUDKIT_CONTAINER_IDENTIFIER="${CLOUDKIT_CONTAINER_IDENTIFIER:-iCloud.com.whitehander.shufflenote}"
+DEVELOPMENT_TEAM="${DEVELOPMENT_TEAM:-52S49Y5M5W}"
+MAC_HARDWARE_UUID="${MAC_HARDWARE_UUID:-$(
+  ioreg -rd1 -c IOPlatformExpertDevice 2>/dev/null | awk -F '"' '/IOPlatformUUID/ { print $4; exit }'
+)}"
+MARKETING_VERSION="${MARKETING_VERSION:-$(
+  /usr/bin/python3 -c 'import json, sys; print(json.load(open(sys.argv[1]))["expo"]["version"])' "$PROJECT_DIR/app.json" 2>/dev/null || printf "1.0.0"
+)}"
+BUNDLE_VERSION="${BUNDLE_VERSION:-$(
+  /usr/bin/python3 -c 'import json, sys; print(json.load(open(sys.argv[1]))["expo"]["ios"]["buildNumber"])' "$PROJECT_DIR/app.json" 2>/dev/null || printf "2"
+)}"
+SHUFFLENOTE_ENABLE_ICLOUD_SIGNING="${SHUFFLENOTE_ENABLE_ICLOUD_SIGNING:-0}"
+PROVISIONING_PROFILE="${PROVISIONING_PROFILE:-}"
+CODESIGN_IDENTITY="${CODESIGN_IDENTITY:-}"
+
+first_apple_development_identity() {
+  security find-identity -p codesigning -v 2>/dev/null |
+    awk -F '"' '/"Apple Development:/ { print $2; exit }'
+}
+
+profile_matches() {
+  local profile_plist="$1"
+  local application_identifier
+  local platforms
+  local containers
+  local name
+  local devices
+
+  application_identifier="$(
+    /usr/libexec/PlistBuddy -c "Print :Entitlements:com.apple.application-identifier" "$profile_plist" 2>/dev/null || true
+  )"
+  [[ "$application_identifier" == "$DEVELOPMENT_TEAM.$BUNDLE_IDENTIFIER" ]] || return 1
+
+  name="$(/usr/libexec/PlistBuddy -c "Print :Name" "$profile_plist" 2>/dev/null || true)"
+  [[ "$name" != *"CATALYST"* && "$name" != *"App Store"* ]] || return 1
+
+  platforms="$(/usr/libexec/PlistBuddy -c "Print :Platform" "$profile_plist" 2>/dev/null || true)"
+  [[ "$platforms" == *"OSX"* ]] || return 1
+
+  devices="$(/usr/libexec/PlistBuddy -c "Print :ProvisionedDevices" "$profile_plist" 2>/dev/null || true)"
+  [[ -z "$MAC_HARDWARE_UUID" || "$devices" == *"$MAC_HARDWARE_UUID"* ]] || return 1
+
+  containers="$(
+    /usr/libexec/PlistBuddy -c "Print :Entitlements:com.apple.developer.icloud-container-identifiers" "$profile_plist" 2>/dev/null || true
+  )"
+  [[ "$containers" == *"$CLOUDKIT_CONTAINER_IDENTIFIER"* ]]
+}
+
+find_matching_profile() {
+  local profile_dir="$HOME/Library/MobileDevice/Provisioning Profiles"
+  local profile
+  local plist
+
+  for profile in "$profile_dir"/*.provisionprofile "$profile_dir"/*.mobileprovision; do
+    [[ -f "$profile" ]] || continue
+
+    plist="$(mktemp)"
+    if security cms -D -i "$profile" > "$plist" 2>/dev/null && profile_matches "$plist"; then
+      rm -f "$plist"
+      printf "%s\n" "$profile"
+      return 0
+    fi
+    rm -f "$plist"
+  done
+
+  return 1
+}
+
+if [[ -z "$CODESIGN_IDENTITY" && "$SHUFFLENOTE_ENABLE_ICLOUD_SIGNING" == "1" ]]; then
+  CODESIGN_IDENTITY="$(first_apple_development_identity)"
+fi
 CODESIGN_IDENTITY="${CODESIGN_IDENTITY:--}"
 
 cd "$ROOT_DIR"
@@ -16,7 +89,7 @@ mkdir -p "$APP_DIR/Contents/Resources"
 
 cp "$EXECUTABLE" "$APP_DIR/Contents/MacOS/ShuffleNoteMac"
 cp "$ROOT_DIR/Resources/AppIcon.icns" "$APP_DIR/Contents/Resources/AppIcon.icns"
-cat > "$APP_DIR/Contents/Info.plist" <<'PLIST'
+cat > "$APP_DIR/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
@@ -24,7 +97,7 @@ cat > "$APP_DIR/Contents/Info.plist" <<'PLIST'
   <key>CFBundleExecutable</key>
   <string>ShuffleNoteMac</string>
   <key>CFBundleIdentifier</key>
-  <string>com.whitehander.shufflenote.mac</string>
+  <string>$BUNDLE_IDENTIFIER</string>
   <key>CFBundleName</key>
   <string>ShuffleNote</string>
   <key>CFBundleDisplayName</key>
@@ -34,23 +107,45 @@ cat > "$APP_DIR/Contents/Info.plist" <<'PLIST'
   <key>CFBundlePackageType</key>
   <string>APPL</string>
   <key>CFBundleShortVersionString</key>
-  <string>1.0.0</string>
+  <string>$MARKETING_VERSION</string>
+  <key>CFBundleSupportedPlatforms</key>
+  <array>
+    <string>MacOSX</string>
+  </array>
   <key>CFBundleVersion</key>
-  <string>1</string>
+  <string>$BUNDLE_VERSION</string>
+  <key>ITSAppUsesNonExemptEncryption</key>
+  <false/>
+  <key>LSApplicationCategoryType</key>
+  <string>public.app-category.productivity</string>
   <key>LSMinimumSystemVersion</key>
   <string>13.0</string>
   <key>NSHighResolutionCapable</key>
   <true/>
   <key>SHUFFLENOTE_CLOUDKIT_CONTAINER_ID</key>
-  <string>iCloud.com.whitehander.shufflenote</string>
+  <string>$CLOUDKIT_CONTAINER_IDENTIFIER</string>
 </dict>
 </plist>
 PLIST
 
-if [[ "$CODESIGN_IDENTITY" == "-" ]]; then
+if [[ "$CODESIGN_IDENTITY" == "-" || "$SHUFFLENOTE_ENABLE_ICLOUD_SIGNING" != "1" ]]; then
   codesign --force --deep --sign "$CODESIGN_IDENTITY" "$APP_DIR"
 else
-  codesign --force --deep --sign "$CODESIGN_IDENTITY" --entitlements "$ENTITLEMENTS" "$APP_DIR"
+  if [[ -z "$PROVISIONING_PROFILE" ]]; then
+    PROVISIONING_PROFILE="$(find_matching_profile || true)"
+  fi
+
+  if [[ -z "$PROVISIONING_PROFILE" || ! -f "$PROVISIONING_PROFILE" ]]; then
+    cat >&2 <<EOF
+No macOS iCloud provisioning profile found for $BUNDLE_IDENTIFIER.
+Download a MAC_APP_DEVELOPMENT profile for team $DEVELOPMENT_TEAM and container $CLOUDKIT_CONTAINER_IDENTIFIER,
+set PROVISIONING_PROFILE=/absolute/path/to/profile, or run with CODESIGN_IDENTITY=- SHUFFLENOTE_ENABLE_ICLOUD_SIGNING=0 for an ad-hoc local build.
+EOF
+    exit 1
+  fi
+
+  cp "$PROVISIONING_PROFILE" "$APP_DIR/Contents/embedded.provisionprofile"
+  codesign --force --deep --generate-entitlement-der --sign "$CODESIGN_IDENTITY" --entitlements "$ENTITLEMENTS" "$APP_DIR"
 fi
 
 echo "$APP_DIR"

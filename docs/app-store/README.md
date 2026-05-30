@@ -31,13 +31,50 @@ Apple 기준으로 iPhone 앱은 1-10장의 PNG/JPG 스크린샷을 업로드한
 
 - `expo.name`: `ShuffleNote`
 - `expo.version`: `1.0.0`
-- `ios.buildNumber`: `1`
+- `ios.buildNumber`: `2`
 - `ios.bundleIdentifier`: `com.whitehander.shufflenote`
-- `ios.supportsTablet`: `false`
+- `ios.supportsTablet`: `true`
+- `macOS CFBundleIdentifier`: `com.whitehander.shufflenote`
+- `macOS CFBundleVersion`: `2`
+- `macOS App Store version`: `1.0.0`
 - `ITSAppUsesNonExemptEncryption`: `false`
+- CloudKit 컨테이너: `iCloud.com.whitehander.shufflenote`
 - 지원 URL: `https://whitehander.kr/apps/shufflenote/support/`
 - 개인정보 처리방침 URL: `https://whitehander.kr/apps/shufflenote/privacy/`
 - 마케팅 URL: `https://whitehander.kr/apps/shufflenote/`
+
+## iPhone/macOS 동일 앱 레코드
+
+App Store Connect 앱 `ShuffleNote`는 앱 ID `6774368620`, SKU `shufflenote`, 번들 ID `com.whitehander.shufflenote`를 사용한다. iOS와 macOS는 같은 앱 레코드에 묶여 있으며, `1.0.0` 버전은 `IOS`와 `MAC_OS` 플랫폼 모두 `PREPARE_FOR_SUBMISSION` 상태다.
+
+macOS 빌드는 별도 `.mac` 번들 ID를 사용하지 않는다. `npm run macos:bundle`은 같은 번들 ID로 로컬 실행용 ad-hoc 앱을 만들고, `npm run macos:bundle:icloud`는 같은 번들 ID와 `iCloud.com.whitehander.shufflenote` 컨테이너로 로컬에 설치된 `MAC_APP_DEVELOPMENT` 프로비저닝 프로필을 찾아 `Contents/embedded.provisionprofile`에 포함한다.
+
+현재 로컬 macOS 개발 프로필:
+
+- 이름: `ShuffleNote Universal macOS Development iCloud`
+- UUID: `2db690d7-71c1-44bc-b8f6-154554c10b52`
+- 팀: `52S49Y5M5W`
+- 플랫폼: `OSX`
+- 만료: `2027-05-30`
+
+현재 macOS App Store 배포 프로필:
+
+- 이름: `ShuffleNote Universal macOS App Store`
+- UUID: `d0b249d8-c6a4-494d-a6d5-0c76daf80333`
+- 팀: `52S49Y5M5W`
+- 플랫폼: `OSX`
+- 만료: `2027-05-27`
+
+macOS 번들 검증:
+
+```bash
+npm run macos:bundle
+npm run macos:bundle:icloud
+codesign -dvvv --entitlements :- macos/build/ShuffleNoteMac.app
+security cms -D -i macos/build/ShuffleNoteMac.app/Contents/embedded.provisionprofile
+```
+
+주의: 현재 SwiftPM 수동 번들에 iCloud restricted entitlement를 직접 서명한 개발 빌드는 `launchd`가 실행을 거절한다. 로컬 실행은 ad-hoc 번들로 확인하고, iCloud entitlement가 필요한 Mac App Store 업로드 빌드는 동일 번들 ID를 쓰는 별도 Xcode macOS 타깃/archive 경로에서 생성한다.
 
 ## 생성 명령
 
@@ -53,6 +90,9 @@ fastlane 메타데이터/업로드 흐름:
 bundle install --path vendor/bundle
 npm run fastlane:doctor
 
+# 같은 App Store 앱 레코드에 iOS/macOS 플랫폼 버전이 모두 준비됐는지 확인
+SN_APP_STORE_CONNECT_API_KEY_PATH=~/.appstoreconnect/shufflenote-6QY6Z3HDZM.json npm run fastlane:universal-record
+
 # App Store Connect 인증 후 메타데이터와 스크린샷 업로드
 SN_APP_STORE_CONNECT_API_KEY_PATH=~/.appstoreconnect/shufflenote-6QY6Z3HDZM.json npm run fastlane:metadata
 
@@ -63,10 +103,10 @@ npm run fastlane:upload
 
 # 이미 App Store Connect에 올라간 빌드를 심사 제출할 때
 SN_APP_STORE_CONNECT_API_KEY_PATH=~/.appstoreconnect/shufflenote-6QY6Z3HDZM.json \
-npm run fastlane:submit-review -- build_number:1
+npm run fastlane:submit-review -- build_number:2
 ```
 
-`npm run fastlane:metadata`와 이후 업로드/제출 lane은 App Store Connect 앱 레코드와 인증이 있어야 실행된다. 기본 인증은 `~/.appstoreconnect/shufflenote-6QY6Z3HDZM.json` 또는 `~/Downloads/AuthKey_6QY6Z3HDZM.p8`를 사용한다. API 키로 Apple Developer Bundle ID는 만들 수 있지만, App Store Connect 앱 레코드 생성은 Apple이 API 키에 허용하지 않으므로 최초 1회는 App Store Connect에서 이름 `ShuffleNote`, SKU `shufflenote`, 기본 언어 `ko`, Bundle ID `com.whitehander.shufflenote`로 생성해야 한다.
+`npm run fastlane:metadata`와 이후 업로드/제출 lane은 App Store Connect 앱 레코드와 인증이 있어야 실행된다. 기본 인증은 `~/.appstoreconnect/shufflenote-6QY6Z3HDZM.json` 또는 `~/Downloads/AuthKey_6QY6Z3HDZM.p8`를 사용한다.
 
 릴리즈 전 기본 검증:
 

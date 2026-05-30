@@ -47,6 +47,14 @@ Upload App Store metadata and screenshots only
 
 Create or verify the App Store Connect app record
 
+### ios universal_record
+
+```sh
+[bundle exec] fastlane ios universal_record
+```
+
+Verify the same App Store app record has the macOS platform version
+
 ### ios pricing
 
 ```sh

@@ -361,6 +361,58 @@ def ensure_free_pricing!
   UI.success("App Store pricing set to free")
 end
 
+def app_store_versions(token, app_id)
+  status, body = app_store_connect_request(
+    :get,
+    "/v1/apps/#{app_id}/appStoreVersions",
+    token: token,
+    params: {
+      "fields[appStoreVersions]" => "platform,versionString,appStoreState",
+      "limit" => "200",
+    }
+  )
+  UI.user_error!("Unable to load App Store versions: #{JSON.generate(body["errors"] || body)}") unless status == 200
+
+  Array(body["data"])
+end
+
+def ensure_mac_app_store_version!
+  token = app_store_connect_token
+  app_id = app_store_connect_app_id(token)
+  config = store_config
+  version = app_version(config)
+  versions = app_store_versions(token, app_id)
+  mac_version = versions.find { |item| item.dig("attributes", "platform") == "MAC_OS" }
+
+  if mac_version
+    UI.success(
+      "macOS App Store version ready: " \
+      "#{mac_version["id"]} #{mac_version.dig("attributes", "versionString")} " \
+      "#{mac_version.dig("attributes", "appStoreState")}"
+    )
+    return mac_version
+  end
+
+  payload = {
+    data: {
+      type: "appStoreVersions",
+      attributes: {
+        platform: "MAC_OS",
+        versionString: version,
+      },
+      relationships: {
+        app: { data: { type: "apps", id: app_id } },
+      },
+    },
+  }
+
+  status, body = app_store_connect_request(:post, "/v1/appStoreVersions", token: token, body: payload)
+  UI.user_error!("Unable to create macOS App Store version: #{JSON.generate(body["errors"] || body)}") unless status == 201
+
+  UI.success("macOS App Store version created: #{body.dig("data", "id")} #{version}")
+  body["data"]
+end
+
 def review_information(config)
   review = config.dig("apple", "review") || {}
 
@@ -495,6 +547,14 @@ platform :ios do
     ensure_app_store_auth!
     app = ensure_app_record!
     UI.success("App Store Connect app record ready: #{app.id} #{APP_IDENTIFIER}")
+  end
+
+  desc "Verify the same App Store app record has the macOS platform version"
+  lane :universal_record do
+    ensure_app_store_auth!
+    app = ensure_app_record!
+    ensure_mac_app_store_version!
+    UI.success("Universal App Store record ready: #{app.id} #{APP_IDENTIFIER}")
   end
 
   desc "Ensure the App Store app has free pricing configured"

@@ -47,10 +47,24 @@ final class AppPreferences: ObservableObject {
     static let toggleQuickInputHotKeyCode = "toggleQuickInputHotKeyCode"
     static let toggleQuickInputHotKeyModifiers = "toggleQuickInputHotKeyModifiers"
     static let iCloudSyncEnabled = "iCloudSyncEnabled"
+    static let legacyMacBundleDefaultsMigrated = "legacyMacBundleDefaultsMigrated"
+
+    static let migratableKeys = [
+      quickCloseMode,
+      quickReopenDelaySeconds,
+      quickInputWindowX,
+      quickInputWindowY,
+      showMainWindowHotKeyCode,
+      showMainWindowHotKeyModifiers,
+      toggleQuickInputHotKeyCode,
+      toggleQuickInputHotKeyModifiers,
+      iCloudSyncEnabled
+    ]
   }
 
-  init(defaults: UserDefaults = .standard) {
+  init(defaults: UserDefaults = .standard, legacyDefaults: UserDefaults? = nil) {
     self.defaults = defaults
+    Self.migrateLegacyMacBundleDefaults(to: defaults, legacyDefaults: legacyDefaults)
 
     let storedMode = defaults.string(forKey: Keys.quickCloseMode)
     quickCloseMode = storedMode.flatMap(QuickCloseMode.init(rawValue:)) ?? .immediate
@@ -111,5 +125,31 @@ final class AppPreferences: ObservableObject {
     }
 
     return GlobalHotKey(keyCode: UInt32(keyCode), modifiers: UInt32(modifiers))
+  }
+
+  private static func migrateLegacyMacBundleDefaults(to defaults: UserDefaults, legacyDefaults: UserDefaults?) {
+    guard defaults.object(forKey: Keys.legacyMacBundleDefaultsMigrated) == nil else {
+      return
+    }
+
+    let legacy: UserDefaults?
+    if let legacyDefaults {
+      legacy = legacyDefaults
+    } else if defaults === UserDefaults.standard {
+      legacy = UserDefaults(suiteName: "com.whitehander.shufflenote.mac")
+    } else {
+      legacy = nil
+    }
+
+    guard let legacy else {
+      return
+    }
+
+    for key in Keys.migratableKeys where defaults.object(forKey: key) == nil {
+      if let value = legacy.object(forKey: key) {
+        defaults.set(value, forKey: key)
+      }
+    }
+    defaults.set(true, forKey: Keys.legacyMacBundleDefaultsMigrated)
   }
 }
