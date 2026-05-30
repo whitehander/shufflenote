@@ -39,6 +39,7 @@ struct OrganizerView: View {
   @State private var settingsVisible = false
   @State private var noteListWidth = DesktopLayout.noteListDefaultWidth
   @State private var noteListFocusNonce = 0
+  @State private var editorFocusNonce = 0
 
   private var filteredNotes: [Note] {
     let searched = searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
@@ -99,6 +100,7 @@ struct OrganizerView: View {
         note: selectedNote,
         draftContent: $draftContent,
         counts: draftCounts,
+        focusNonce: editorFocusNonce,
         deleteAction: deleteSelectedNote
       )
       .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -114,6 +116,9 @@ struct OrganizerView: View {
     .onReceive(NotificationCenter.default.publisher(for: .openSettings)) { _ in
       settingsVisible = true
     }
+    .onReceive(NotificationCenter.default.publisher(for: .createNewNote)) { _ in
+      createBlankNoteAndFocusEditor()
+    }
   }
 
   private func selectInitialNote() {
@@ -125,8 +130,10 @@ struct OrganizerView: View {
     }
   }
 
-  private func selectNote(_ note: Note) {
-    saveDraftNow()
+  private func selectNote(_ note: Note, savingCurrentDraft: Bool = true) {
+    if savingCurrentDraft {
+      saveDraftNow()
+    }
     selectedNoteID = note.id
     draftContent = note.content
   }
@@ -141,18 +148,28 @@ struct OrganizerView: View {
     guard let note = store.createBlankNote() else {
       return
     }
-    selectNote(note)
+    selectNote(note, savingCurrentDraft: false)
+    focusEditor()
+  }
+
+  private func createBlankNoteAndFocusEditor() {
+    createBlankNote()
   }
 
   private func deleteSelectedNote() {
     guard let note = selectedNote else {
       return
     }
-    deleteNote(note)
+    deleteNoteAndSelectReplacement(note)
   }
 
   private func deleteNote(_ note: Note) {
+    deleteNoteAndSelectReplacement(note)
+  }
+
+  private func deleteNoteAndSelectReplacement(_ note: Note) {
     let deletingSelectedNote = note.id == selectedNote?.id
+    let replacement = replacementAfterDeleting(note)
     if deletingSelectedNote {
       autosaveTask?.cancel()
     }
@@ -164,9 +181,42 @@ struct OrganizerView: View {
     }
 
     autosaveTask?.cancel()
+    if let replacement {
+      selectNoteAfterDeletion(replacement)
+      return
+    }
+
+    createBlankNoteFromDeletion()
+  }
+
+  private func replacementAfterDeleting(_ note: Note) -> Note? {
+    guard let deletedIndex = filteredNotes.firstIndex(where: { $0.id == note.id }) else {
+      return nil
+    }
+    let nextIndex = filteredNotes.index(after: deletedIndex)
+    guard nextIndex < filteredNotes.endIndex else {
+      return nil
+    }
+    return filteredNotes[nextIndex]
+  }
+
+  private func createBlankNoteFromDeletion() {
     selectedNoteID = nil
     draftContent = ""
-    selectInitialNote()
+    guard let note = store.createBlankNote() else {
+      return
+    }
+    selectNote(note, savingCurrentDraft: false)
+    noteListFocusNonce += 1
+  }
+
+  private func selectNoteAfterDeletion(_ note: Note) {
+    selectNote(note, savingCurrentDraft: false)
+    noteListFocusNonce += 1
+  }
+
+  private func focusEditor() {
+    editorFocusNonce += 1
   }
 
   private func scheduleAutosave() {
@@ -349,7 +399,11 @@ struct NoteListRow: View {
   private var title: String {
     let firstLine = textLines.first
 
-    return firstLine?.isEmpty == false ? firstLine! : "빈 노트"
+    return firstLine?.isEmpty == false ? firstLine! : ""
+  }
+
+  private var titleForLayout: String {
+    title.isEmpty ? " " : title
   }
 
   private var preview: String {
@@ -369,8 +423,9 @@ struct NoteListRow: View {
 
   var body: some View {
     VStack(alignment: .leading, spacing: 5) {
-      Text(title)
+      Text(titleForLayout)
         .font(.system(size: 14, weight: .semibold))
+        .foregroundStyle(title.isEmpty ? .clear : .primary)
         .lineLimit(1)
 
       Text(previewForLayout)
@@ -395,28 +450,38 @@ struct PaneResizeHandle: View {
   @Binding var width: CGFloat
   let range: ClosedRange<CGFloat>
   @State private var startingWidth: CGFloat?
+  @State private var isHovering = false
 
   var body: some View {
-    Rectangle()
-      .fill(Color(nsColor: .separatorColor))
-      .frame(width: 1)
-      .overlay {
-        Rectangle()
-          .fill(Color.clear)
-          .frame(width: 10)
-          .contentShape(Rectangle())
-          .gesture(
-            DragGesture(minimumDistance: 0)
-              .onChanged { value in
-                let baseWidth = startingWidth ?? width
-                startingWidth = baseWidth
-                width = min(max(baseWidth + value.translation.width, range.lowerBound), range.upperBound)
-              }
-              .onEnded { _ in
-                startingWidth = nil
-              }
-          )
+    ZStack {
+      Rectangle()
+        .fill(Color.clear)
+        .frame(width: 9)
+
+      Rectangle()
+        .fill(isHovering ? Color.accentColor.opacity(0.55) : Color(nsColor: .separatorColor))
+        .frame(width: isHovering ? 3 : 1)
+    }
+    .contentShape(Rectangle())
+    .onHover { hovering in
+      isHovering = hovering
+      if hovering {
+        NSCursor.resizeLeftRight.push()
+      } else {
+        NSCursor.pop()
       }
+    }
+    .gesture(
+      DragGesture(minimumDistance: 0)
+        .onChanged { value in
+          let baseWidth = startingWidth ?? width
+          startingWidth = baseWidth
+          width = min(max(baseWidth + value.translation.width, range.lowerBound), range.upperBound)
+        }
+        .onEnded { _ in
+          startingWidth = nil
+        }
+    )
   }
 }
 
@@ -490,6 +555,7 @@ struct EditorPane: View {
   let note: Note?
   @Binding var draftContent: String
   let counts: TextCounts
+  let focusNonce: Int
   let deleteAction: () -> Void
 
   var body: some View {
@@ -515,7 +581,8 @@ struct EditorPane: View {
           CurrentLineTextEditor(
             text: $draftContent,
             fontSize: 15,
-            contentInsets: NSSize(width: 22, height: 18)
+            contentInsets: NSSize(width: 22, height: 18),
+            focusTrigger: focusNonce
           )
             .frame(maxWidth: .infinity, maxHeight: .infinity)
 
@@ -782,43 +849,28 @@ struct ToolbarIconButtonStyle: ButtonStyle {
 struct QuickInputView: View {
   @ObservedObject var draft: QuickInputDraft
   @ObservedObject var preferences: AppPreferences
-  let saveAction: () -> Void
-  let closeAction: () -> Void
 
   private var counts: TextCounts {
     createCounts(for: draft.content)
   }
 
   var body: some View {
-    ZStack(alignment: .topTrailing) {
-      ZStack(alignment: .bottomTrailing) {
-        CurrentLineTextEditor(
-          text: $draft.content,
-          fontSize: 15,
-          contentInsets: NSSize(width: 18, height: 14),
-          focusTrigger: draft.focusNonce
-        )
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    ZStack(alignment: .bottomTrailing) {
+      CurrentLineTextEditor(
+        text: $draft.content,
+        fontSize: 15,
+        contentInsets: NSSize(width: 18, height: 14),
+        focusTrigger: draft.focusNonce
+      )
+      .frame(maxWidth: .infinity, maxHeight: .infinity)
 
-        Text("\(counts.characters)자 \(counts.words)단어")
-          .font(.caption2.weight(.semibold))
-          .foregroundStyle(.secondary)
-          .padding(.horizontal, 10)
-          .padding(.vertical, 7)
-          .background(.thinMaterial, in: Capsule())
-          .padding(12)
-      }
-
-      HStack {
-        Button(action: closeAction) {
-          Image(systemName: "xmark")
-            .font(.system(size: 12, weight: .bold))
-        }
-        .buttonStyle(ToolbarIconButtonStyle())
-        .help("닫기")
-      }
-      .padding(.top, 4)
-      .padding(.trailing, 8)
+      Text("\(counts.characters)자 \(counts.words)단어")
+        .font(.caption2.weight(.semibold))
+        .foregroundStyle(.secondary)
+        .padding(.horizontal, 10)
+        .padding(.vertical, 7)
+        .background(.thinMaterial, in: Capsule())
+        .padding(12)
     }
     .background(Color(nsColor: .textBackgroundColor))
   }

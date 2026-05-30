@@ -178,12 +178,12 @@ final class QuickInputController {
 
     let panel = QuickInputPanel(
       contentRect: NSRect(x: 0, y: 0, width: 560, height: 420),
-      styleMask: [.titled, .fullSizeContentView, .nonactivatingPanel],
+      styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView, .nonactivatingPanel],
       backing: .buffered,
       defer: false
     )
     panel.title = "빠른 입력"
-    panel.titleVisibility = .hidden
+    panel.titleVisibility = .visible
     panel.titlebarAppearsTransparent = true
     panel.isMovableByWindowBackground = true
     panel.hidesOnDeactivate = false
@@ -203,13 +203,7 @@ final class QuickInputController {
     panel.contentView = NSHostingView(
       rootView: QuickInputView(
         draft: draft,
-        preferences: preferences,
-        saveAction: { [weak self] in
-          self?.saveAndClear()
-        },
-        closeAction: { [weak self] in
-          self?.closeUsingPreference()
-        }
+        preferences: preferences
       )
     )
     self.panel = panel

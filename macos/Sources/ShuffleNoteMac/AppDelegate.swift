@@ -84,6 +84,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     quickInputController?.showAndFocus()
   }
 
+  @objc private func createNewNote() {
+    showMainWindow()
+    NotificationCenter.default.post(name: .createNewNote, object: nil)
+  }
+
   @objc private func showSettings() {
     showMainWindow()
     NotificationCenter.default.post(name: .openSettings, object: nil)
@@ -136,6 +141,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     let fileMenu = NSMenu(title: "File")
     fileItem.submenu = fileMenu
     fileMenu.addItem(
+      withTitle: "새 노트",
+      action: #selector(createNewNote),
+      keyEquivalent: "n"
+    )
+    fileMenu.addItem(NSMenuItem.separator())
+    fileMenu.addItem(
       withTitle: "윈도우 닫기",
       action: #selector(NSWindow.performClose(_:)),
       keyEquivalent: "w"
@@ -144,7 +155,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     fileMenu.addItem(
       withTitle: "빠른 입력",
       action: #selector(openQuickInput),
-      keyEquivalent: "n"
+      keyEquivalent: ""
     )
 
     let editItem = NSMenuItem()
@@ -169,4 +180,5 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
 extension Notification.Name {
   static let openSettings = Notification.Name("ShuffleNoteOpenSettings")
+  static let createNewNote = Notification.Name("ShuffleNoteCreateNewNote")
 }
