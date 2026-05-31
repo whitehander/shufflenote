@@ -927,7 +927,8 @@ struct QuickInputView: View {
         text: $draft.content,
         fontSize: 15,
         contentInsets: NSSize(width: 18, height: 14),
-        focusTrigger: draft.focusNonce
+        focusTrigger: draft.focusNonce,
+        moveCursorToEndOnFocus: true
       )
       .frame(maxWidth: .infinity, maxHeight: .infinity)
 

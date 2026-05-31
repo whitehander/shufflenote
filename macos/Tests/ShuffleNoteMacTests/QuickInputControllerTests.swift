@@ -35,7 +35,12 @@ final class QuickInputControllerTests: XCTestCase {
     controller.toggle()
 
     XCTAssertTrue(controller.isVisible)
-    XCTAssertEqual(quickInputDraft(from: controller).content, "")
+    XCTAssertEqual(quickInputDraft(from: controller).content, "Reopen by shortcut")
+
+    controller.toggle()
+
+    XCTAssertFalse(controller.isVisible)
+    XCTAssertEqual(store.notes.count, 1)
   }
 
   func testCloudSyncWillBeginDoesNotSaveNewQuickInputDraft() {

@@ -29,6 +29,11 @@ private enum QuickInputPositionScope {
   case note(String)
 }
 
+private struct QuickInputSaveResult {
+  let didChange: Bool
+  let note: Note?
+}
+
 @MainActor
 private final class QuickInputPanelDelegate: NSObject, NSWindowDelegate {
   var didMove: ((NSPanel) -> Void)?
@@ -53,6 +58,7 @@ final class QuickInputController {
   private var cancellables: Set<AnyCancellable> = []
   private var editingNoteID: String?
   private var editingOriginalContent: String?
+  private var delayedReopenNoteID: String?
   private var positionScope: QuickInputPositionScope = .general
   private var preferredPosition: WindowPosition?
 
@@ -81,28 +87,30 @@ final class QuickInputController {
   }
 
   func showAndFocus() {
-    reopenWorkItem?.cancel()
-    reopenWorkItem = nil
+    if let delayedNote = consumeDelayedReopenNote() {
+      prepareToEdit(delayedNote)
+      presentAndFocus()
+      return
+    }
+
+    cancelDelayedReopen()
     persistPanelPosition()
-    let saved = saveCurrentDraft()
+    let saveResult = saveCurrentDraft()
     editingNoteID = nil
     editingOriginalContent = nil
     draft.content = ""
     positionScope = .general
     preferredPosition = preferences.quickInputWindowPosition()
-    requestCloudSyncIfNeeded(saved)
+    requestCloudSyncIfNeeded(saveResult.didChange)
     presentAndFocus()
   }
 
   func show(note: Note) {
+    cancelDelayedReopen()
     persistPanelPosition()
-    let saved = saveCurrentDraft()
-    editingNoteID = note.id
-    editingOriginalContent = note.content
-    draft.content = note.content
-    positionScope = .note(note.id)
-    preferredPosition = note.quickInputPosition
-    requestCloudSyncIfNeeded(saved)
+    let saveResult = saveCurrentDraft()
+    prepareToEdit(note)
+    requestCloudSyncIfNeeded(saveResult.didChange)
     presentAndFocus()
   }
 
@@ -118,14 +126,13 @@ final class QuickInputController {
   }
 
   func hide() {
-    reopenWorkItem?.cancel()
-    reopenWorkItem = nil
+    cancelDelayedReopen()
     persistPanelPosition()
-    let saved = saveCurrentDraft()
+    let saveResult = saveCurrentDraft()
     editingNoteID = nil
     editingOriginalContent = nil
     draft.content = ""
-    requestCloudSyncIfNeeded(saved)
+    requestCloudSyncIfNeeded(saveResult.didChange)
     panel?.orderOut(nil)
   }
 
@@ -133,14 +140,15 @@ final class QuickInputController {
     closeFromShortcut()
   }
 
-  func saveAndClear() {
+  private func saveAndClear() -> QuickInputSaveResult {
     persistPanelPosition()
-    let saved = saveCurrentDraft()
+    let saveResult = saveCurrentDraft()
     editingNoteID = nil
     editingOriginalContent = nil
     draft.content = ""
     draft.focus()
-    requestCloudSyncIfNeeded(saved)
+    requestCloudSyncIfNeeded(saveResult.didChange)
+    return saveResult
   }
 
   private func closeFromShortcut() {
@@ -150,19 +158,22 @@ final class QuickInputController {
       return
     }
 
-    saveAndClear()
+    let saveResult = saveAndClear()
 
     switch preferences.quickCloseMode {
     case .immediate:
+      delayedReopenNoteID = nil
       panel?.orderOut(nil)
       DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { [weak self] in
         self?.showAndFocus()
       }
     case .delayed:
       panel?.orderOut(nil)
+      delayedReopenNoteID = saveResult.note?.id
       let delay = max(0.5, preferences.quickReopenDelaySeconds)
       let workItem = DispatchWorkItem { [weak self] in
         self?.reopenWorkItem = nil
+        self?.delayedReopenNoteID = nil
         self?.showAndFocus()
       }
       reopenWorkItem = workItem
@@ -170,24 +181,56 @@ final class QuickInputController {
     }
   }
 
-  private func saveCurrentDraft() -> Bool {
+  private func saveCurrentDraft() -> QuickInputSaveResult {
     if let editingNoteID {
       guard draft.content != editingOriginalContent else {
-        return false
+        return QuickInputSaveResult(
+          didChange: false,
+          note: store.notes.first { $0.id == editingNoteID }
+        )
       }
       store.updateNote(id: editingNoteID, content: draft.content)
       editingOriginalContent = draft.content
-      return true
+      return QuickInputSaveResult(
+        didChange: true,
+        note: store.notes.first { $0.id == editingNoteID }
+      )
     }
 
-    return store.addNote(content: draft.content) != nil
+    guard let note = store.addNote(content: draft.content) else {
+      return QuickInputSaveResult(didChange: false, note: nil)
+    }
+    return QuickInputSaveResult(didChange: true, note: note)
   }
 
   private func saveExistingDraftForCloudSync() -> Bool {
     guard editingNoteID != nil else {
       return false
     }
-    return saveCurrentDraft()
+    return saveCurrentDraft().didChange
+  }
+
+  private func prepareToEdit(_ note: Note) {
+    editingNoteID = note.id
+    editingOriginalContent = note.content
+    draft.content = note.content
+    positionScope = .note(note.id)
+    preferredPosition = note.quickInputPosition
+  }
+
+  private func consumeDelayedReopenNote() -> Note? {
+    guard let noteID = delayedReopenNoteID else {
+      return nil
+    }
+
+    cancelDelayedReopen()
+    return store.notes.first { $0.id == noteID }
+  }
+
+  private func cancelDelayedReopen() {
+    reopenWorkItem?.cancel()
+    reopenWorkItem = nil
+    delayedReopenNoteID = nil
   }
 
   private func requestCloudSyncIfNeeded(_ saved: Bool) {

@@ -6,6 +6,7 @@ struct CurrentLineTextEditor: NSViewRepresentable {
   var fontSize: CGFloat
   var contentInsets = NSSize(width: 18, height: 16)
   var focusTrigger: Int?
+  var moveCursorToEndOnFocus = false
 
   func makeCoordinator() -> Coordinator {
     Coordinator(self)
@@ -66,6 +67,11 @@ struct CurrentLineTextEditor: NSViewRepresentable {
     if let focusTrigger, focusTrigger != context.coordinator.lastFocusTrigger {
       context.coordinator.lastFocusTrigger = focusTrigger
       DispatchQueue.main.async {
+        if moveCursorToEndOnFocus {
+          let endLocation = (textView.string as NSString).length
+          textView.setSelectedRange(NSRange(location: endLocation, length: 0))
+          textView.scrollRangeToVisible(NSRange(location: endLocation, length: 0))
+        }
         textView.window?.makeFirstResponder(textView)
       }
     }
