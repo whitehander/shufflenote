@@ -96,10 +96,11 @@ export const ShuffleScreen = () => {
   }, [useProximity]);
 
   const filteredNotes = useMemo(() => {
+    const inboxNotes = notes.filter((note) => note.mailbox === 'inbox');
     if (!useProximity || !coords) {
-      return notes;
+      return inboxNotes;
     }
-    return notes.filter((note) => {
+    return inboxNotes.filter((note) => {
       if (note.latitude == null || note.longitude == null) {
         return false;
       }

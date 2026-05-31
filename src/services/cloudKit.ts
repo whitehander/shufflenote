@@ -8,12 +8,14 @@ import type {
   CloudKitSyncResult,
 } from '../../modules/shufflenote-cloud-kit/src/ShuffleNoteCloudKitModule';
 import type { DeletedNote, Note } from '@/types/note';
+import { DEFAULT_NOTE_MAILBOX, NOTE_MAILBOXES } from '@/constants';
 
 const unavailableStatus: CloudKitAccountStatus = 'unavailable';
 
 const normalizeNote = (note: Note): CloudKitNoteRecord => ({
   ...note,
   updatedAt: note.updatedAt ?? note.createdAt,
+  mailbox: normalizeMailbox(note.mailbox),
   latitude: note.latitude ?? null,
   longitude: note.longitude ?? null,
 });
@@ -21,6 +23,7 @@ const normalizeNote = (note: Note): CloudKitNoteRecord => ({
 const normalizeCloudNote = (note: CloudKitNoteRecord): Note => ({
   ...note,
   updatedAt: note.updatedAt ?? note.createdAt,
+  mailbox: normalizeMailbox(note.mailbox),
   latitude: note.latitude ?? null,
   longitude: note.longitude ?? null,
 });
@@ -29,6 +32,10 @@ const normalizeDeletedNote = (note: DeletedNote): CloudKitDeletedNoteRecord => (
   id: note.id,
   deletedAt: note.deletedAt,
 });
+
+const normalizeMailbox = (mailbox: CloudKitNoteRecord['mailbox'] | null | undefined): Note['mailbox'] => (
+  NOTE_MAILBOXES.includes(mailbox as Note['mailbox']) ? mailbox as Note['mailbox'] : DEFAULT_NOTE_MAILBOX
+);
 
 export class CloudKitService {
   private static isAvailable(): boolean {

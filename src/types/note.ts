@@ -1,9 +1,12 @@
+export type NoteMailbox = 'inbox' | 'archive' | 'trash';
+
 export interface Note {
   id: string;
   content: string;
   createdAt: number;
   updatedAt: number;
   likeScore: number;
+  mailbox: NoteMailbox;
   latitude?: number | null;
   longitude?: number | null;
   characterCount: number;
