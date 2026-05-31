@@ -33,7 +33,11 @@ final class NoteStore: ObservableObject {
 
   @discardableResult
   func createBlankNote() -> Note? {
-    createNote(content: "")
+    if let existingBlankNote = notes.first(where: { $0.content.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }) {
+      return existingBlankNote
+    }
+
+    return createNote(content: "")
   }
 
   private func createNote(content: String) -> Note? {
