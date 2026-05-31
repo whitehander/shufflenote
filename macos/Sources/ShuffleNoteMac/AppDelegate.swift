@@ -60,7 +60,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     )
 
     let window = NSWindow(
-      contentRect: NSRect(x: 0, y: 0, width: 1180, height: 760),
+      contentRect: NSRect(x: 0, y: 0, width: 739, height: 593),
       styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
       backing: .buffered,
       defer: false
@@ -68,7 +68,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     window.title = "ShuffleNote"
     window.titlebarAppearsTransparent = true
     window.isReleasedWhenClosed = false
-    window.contentMinSize = NSSize(width: 980, height: 620)
+    window.contentMinSize = NSSize(width: 720, height: 520)
     window.contentView = NSHostingView(rootView: rootView)
     window.center()
     mainWindow = window

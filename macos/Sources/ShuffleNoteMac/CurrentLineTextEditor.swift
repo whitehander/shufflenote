@@ -54,15 +54,24 @@ struct CurrentLineTextEditor: NSViewRepresentable {
       return
     }
 
+    var needsDisplay = false
     if textView.string != text {
       let selectedLocation = min(textView.selectedRange().location, (text as NSString).length)
       textView.string = text
       textView.setSelectedRange(NSRange(location: selectedLocation, length: 0))
       textView.undoManager?.removeAllActions()
+      needsDisplay = true
     }
-    textView.configureFont(size: fontSize)
-    textView.textContainerInset = contentInsets
-    textView.needsDisplay = true
+    if textView.configureFont(size: fontSize) {
+      needsDisplay = true
+    }
+    if textView.textContainerInset != contentInsets {
+      textView.textContainerInset = contentInsets
+      needsDisplay = true
+    }
+    if needsDisplay {
+      textView.needsDisplay = true
+    }
 
     if let focusTrigger, focusTrigger != context.coordinator.lastFocusTrigger {
       context.coordinator.lastFocusTrigger = focusTrigger
@@ -121,14 +130,19 @@ struct CurrentLineTextEditor: NSViewRepresentable {
 final class CurrentLineTextView: NSTextView, @preconcurrency NSLayoutManagerDelegate {
   private let currentLineColor = NSColor.controlAccentColor.withAlphaComponent(0.10)
   private var isApplyingFixedLineStyle = false
+  private var configuredFontSize: CGFloat?
   private var fixedLineHeight: CGFloat = 24
 
-  func configureFont(size: CGFloat) {
+  @discardableResult
+  func configureFont(size: CGFloat) -> Bool {
     let fixedFont = NSFont.systemFont(ofSize: size)
     let nextLineHeight = max(24, ceil(fixedFont.ascender - fixedFont.descender + fixedFont.leading) + 6)
-    if font != fixedFont {
-      font = fixedFont
+    guard configuredFontSize != size || font != fixedFont || fixedLineHeight != nextLineHeight else {
+      return false
     }
+
+    configuredFontSize = size
+    font = fixedFont
     fixedLineHeight = nextLineHeight
     defaultParagraphStyle = fixedParagraphStyle()
     typingAttributes = [
@@ -139,6 +153,7 @@ final class CurrentLineTextView: NSTextView, @preconcurrency NSLayoutManagerDele
     if !hasMarkedText() {
       applyFixedLineStyle()
     }
+    return true
   }
 
   func applyFixedLineStyle() {

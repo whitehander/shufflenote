@@ -446,20 +446,20 @@ struct NoteListRow: View {
   var body: some View {
     VStack(alignment: .leading, spacing: 2) {
       Text(titleForLayout)
-        .font(.system(size: 10, weight: .semibold))
+        .font(.system(size: 12, weight: .semibold))
         .foregroundStyle(title.isEmpty ? .clear : .primary)
         .lineLimit(1)
 
       Text(previewForLayout)
-        .font(.system(size: 8.5))
+        .font(.system(size: 10))
         .foregroundStyle(preview.isEmpty ? .clear : .secondary)
         .lineLimit(2)
         .fixedSize(horizontal: false, vertical: true)
     }
-    .frame(height: 34, alignment: .topLeading)
+    .frame(height: 40, alignment: .topLeading)
     .frame(maxWidth: .infinity, alignment: .topLeading)
     .padding(.horizontal, 10)
-    .padding(.vertical, 4)
+    .padding(.vertical, 5)
     .background(selected ? Color.accentColor.opacity(0.18) : Color.clear)
     .overlay(alignment: .bottom) {
       Divider()
@@ -471,7 +471,6 @@ struct NoteListRow: View {
 struct PaneResizeHandle: View {
   @Binding var width: CGFloat
   let range: ClosedRange<CGFloat>
-  @State private var startingWidth: CGFloat?
   @State private var isHovering = false
 
   var body: some View {
@@ -484,26 +483,119 @@ struct PaneResizeHandle: View {
         .fill(isHovering ? Color.accentColor.opacity(0.55) : Color(nsColor: .separatorColor))
         .frame(width: isHovering ? 3 : 1)
     }
-    .contentShape(Rectangle())
-    .onHover { hovering in
-      isHovering = hovering
-      if hovering {
-        NSCursor.resizeLeftRight.push()
-      } else {
-        NSCursor.pop()
-      }
-    }
-    .gesture(
-      DragGesture(minimumDistance: 0)
-        .onChanged { value in
-          let baseWidth = startingWidth ?? width
-          startingWidth = baseWidth
-          width = min(max(baseWidth + value.translation.width, range.lowerBound), range.upperBound)
-        }
-        .onEnded { _ in
-          startingWidth = nil
-        }
+    .overlay(
+      PaneResizeHandleInteraction(
+        width: $width,
+        range: range,
+        isHovering: $isHovering
+      )
     )
+  }
+}
+
+struct PaneResizeHandleInteraction: NSViewRepresentable {
+  @Binding var width: CGFloat
+  let range: ClosedRange<CGFloat>
+  @Binding var isHovering: Bool
+
+  func makeCoordinator() -> Coordinator {
+    Coordinator()
+  }
+
+  func makeNSView(context: Context) -> PaneResizeHandleView {
+    PaneResizeHandleView()
+  }
+
+  func updateNSView(_ view: PaneResizeHandleView, context: Context) {
+    let widthBinding = $width
+    let hoveringBinding = $isHovering
+    let range = range
+
+    view.onHover = { hovering in
+      hoveringBinding.wrappedValue = hovering
+    }
+    view.onDragBegan = {
+      context.coordinator.startingWidth = widthBinding.wrappedValue
+    }
+    view.onDragChanged = { translation in
+      let baseWidth = context.coordinator.startingWidth ?? widthBinding.wrappedValue
+      let nextWidth = min(max(baseWidth + translation, range.lowerBound), range.upperBound)
+      context.coordinator.pendingWidth = nextWidth
+      let now = Date.timeIntervalSinceReferenceDate
+      guard now - context.coordinator.lastWidthUpdate >= 1.0 / 60.0 else {
+        return
+      }
+      context.coordinator.lastWidthUpdate = now
+      widthBinding.wrappedValue = nextWidth
+    }
+    view.onDragEnded = {
+      if let pendingWidth = context.coordinator.pendingWidth {
+        widthBinding.wrappedValue = pendingWidth
+      }
+      context.coordinator.pendingWidth = nil
+      context.coordinator.startingWidth = nil
+    }
+  }
+
+  final class Coordinator {
+    var startingWidth: CGFloat?
+    var pendingWidth: CGFloat?
+    var lastWidthUpdate = 0.0
+  }
+}
+
+final class PaneResizeHandleView: NSView {
+  var onHover: ((Bool) -> Void)?
+  var onDragBegan: (() -> Void)?
+  var onDragChanged: ((CGFloat) -> Void)?
+  var onDragEnded: (() -> Void)?
+  private var dragStartX: CGFloat?
+
+  override func updateTrackingAreas() {
+    super.updateTrackingAreas()
+    trackingAreas.forEach(removeTrackingArea)
+    addTrackingArea(
+      NSTrackingArea(
+        rect: bounds,
+        options: [.mouseEnteredAndExited, .cursorUpdate, .activeAlways, .inVisibleRect],
+        owner: self,
+        userInfo: nil
+      )
+    )
+  }
+
+  override func resetCursorRects() {
+    addCursorRect(bounds, cursor: .resizeLeftRight)
+  }
+
+  override func mouseEntered(with event: NSEvent) {
+    onHover?(true)
+    NSCursor.resizeLeftRight.set()
+  }
+
+  override func mouseExited(with event: NSEvent) {
+    onHover?(false)
+  }
+
+  override func cursorUpdate(with event: NSEvent) {
+    NSCursor.resizeLeftRight.set()
+  }
+
+  override func mouseDown(with event: NSEvent) {
+    dragStartX = event.locationInWindow.x
+    onDragBegan?()
+  }
+
+  override func mouseDragged(with event: NSEvent) {
+    guard let dragStartX else {
+      return
+    }
+    onDragChanged?(event.locationInWindow.x - dragStartX)
+  }
+
+  override func mouseUp(with event: NSEvent) {
+    dragStartX = nil
+    onDragEnded?()
   }
 }
 
