@@ -3,9 +3,9 @@ import Carbon.HIToolbox
 import SwiftUI
 
 private enum DesktopLayout {
-  static let noteListDefaultWidth: CGFloat = 320
-  static let noteListMinWidth: CGFloat = 260
-  static let noteListMaxWidth: CGFloat = 500
+  static let noteListDefaultWidth: CGFloat = 224
+  static let noteListMinWidth: CGFloat = 180
+  static let noteListMaxWidth: CGFloat = 350
   static let mainHeaderHeight: CGFloat = 54
 }
 
@@ -341,19 +341,19 @@ struct NoteListToolbar: View {
   let createNote: () -> Void
 
   var body: some View {
-    HStack(spacing: 10) {
+    HStack(spacing: 6) {
       Button(action: createNote) {
         Image(systemName: "plus")
-          .font(.system(size: 15, weight: .semibold))
+          .font(.system(size: 13, weight: .semibold))
       }
       .buttonStyle(ToolbarIconButtonStyle())
       .help("새 노트")
 
       TextField("검색", text: $searchText)
         .textFieldStyle(.plain)
-        .font(.system(size: 13))
-        .padding(.horizontal, 10)
-        .padding(.vertical, 6)
+        .font(.system(size: 11))
+        .padding(.horizontal, 8)
+        .padding(.vertical, 5)
         .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 8))
         .overlay(
           RoundedRectangle(cornerRadius: 8)
@@ -375,7 +375,7 @@ struct NoteListToolbar: View {
       }
       .help("설정")
     }
-    .padding(.horizontal, 16)
+    .padding(.horizontal, 10)
     .frame(height: DesktopLayout.mainHeaderHeight)
   }
 }
@@ -444,26 +444,26 @@ struct NoteListRow: View {
   }
 
   var body: some View {
-    VStack(alignment: .leading, spacing: 5) {
+    VStack(alignment: .leading, spacing: 2) {
       Text(titleForLayout)
-        .font(.system(size: 14, weight: .semibold))
+        .font(.system(size: 10, weight: .semibold))
         .foregroundStyle(title.isEmpty ? .clear : .primary)
         .lineLimit(1)
 
       Text(previewForLayout)
-        .font(.system(size: 12))
+        .font(.system(size: 8.5))
         .foregroundStyle(preview.isEmpty ? .clear : .secondary)
         .lineLimit(2)
         .fixedSize(horizontal: false, vertical: true)
     }
-    .frame(height: 61, alignment: .topLeading)
+    .frame(height: 34, alignment: .topLeading)
     .frame(maxWidth: .infinity, alignment: .topLeading)
-    .padding(.horizontal, 14)
-    .padding(.vertical, 10)
+    .padding(.horizontal, 10)
+    .padding(.vertical, 4)
     .background(selected ? Color.accentColor.opacity(0.18) : Color.clear)
     .overlay(alignment: .bottom) {
       Divider()
-        .padding(.leading, 14)
+        .padding(.leading, 10)
     }
   }
 }
