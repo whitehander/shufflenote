@@ -81,9 +81,8 @@ final class QuickInputController {
   }
 
   func showAndFocus() {
-    guard reopenWorkItem == nil else {
-      return
-    }
+    reopenWorkItem?.cancel()
+    reopenWorkItem = nil
     persistPanelPosition()
     let saved = saveCurrentDraft()
     editingNoteID = nil

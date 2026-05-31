@@ -3,6 +3,41 @@ import XCTest
 
 @MainActor
 final class QuickInputControllerTests: XCTestCase {
+  func testShortcutReopensQuickInputWhileDelayedReopenIsPending() {
+    let store = makeStore()
+    let defaultsName = "QuickInputControllerTests-\(UUID().uuidString)"
+    let defaults = UserDefaults(suiteName: defaultsName)!
+    defer {
+      defaults.removePersistentDomain(forName: defaultsName)
+    }
+
+    let preferences = AppPreferences(defaults: defaults)
+    preferences.quickCloseMode = .delayed
+    preferences.quickReopenDelaySeconds = 60
+    let cloudSyncController = CloudSyncController(
+      store: store,
+      preferences: preferences,
+      serviceFactory: { nil }
+    )
+    let controller = QuickInputController(
+      store: store,
+      preferences: preferences,
+      cloudSyncController: cloudSyncController
+    )
+
+    controller.showAndFocus()
+    quickInputDraft(from: controller).content = "Reopen by shortcut"
+    controller.toggle()
+
+    XCTAssertFalse(controller.isVisible)
+    XCTAssertEqual(store.notes.count, 1)
+
+    controller.toggle()
+
+    XCTAssertTrue(controller.isVisible)
+    XCTAssertEqual(quickInputDraft(from: controller).content, "")
+  }
+
   func testCloudSyncWillBeginDoesNotSaveNewQuickInputDraft() {
     let store = makeStore()
     let defaultsName = "QuickInputControllerTests-\(UUID().uuidString)"
