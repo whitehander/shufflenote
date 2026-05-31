@@ -31,6 +31,7 @@ final class QuickInputControllerTests: XCTestCase {
 
     XCTAssertFalse(controller.isVisible)
     XCTAssertEqual(store.notes.count, 1)
+    XCTAssertEqual(quickInputDraft(from: controller).content, "Reopen by shortcut")
 
     controller.toggle()
 

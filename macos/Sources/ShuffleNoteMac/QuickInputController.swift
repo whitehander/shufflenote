@@ -158,16 +158,16 @@ final class QuickInputController {
       return
     }
 
-    let saveResult = saveAndClear()
-
     switch preferences.quickCloseMode {
     case .immediate:
+      _ = saveAndClear()
       delayedReopenNoteID = nil
       panel?.orderOut(nil)
       DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { [weak self] in
         self?.showAndFocus()
       }
     case .delayed:
+      let saveResult = saveAndKeepRenderedDraft()
       panel?.orderOut(nil)
       delayedReopenNoteID = saveResult.note?.id
       let delay = max(0.5, preferences.quickReopenDelaySeconds)
@@ -179,6 +179,19 @@ final class QuickInputController {
       reopenWorkItem = workItem
       DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: workItem)
     }
+  }
+
+  private func saveAndKeepRenderedDraft() -> QuickInputSaveResult {
+    persistPanelPosition()
+    let saveResult = saveCurrentDraft()
+    if let note = saveResult.note {
+      editingNoteID = note.id
+      editingOriginalContent = note.content
+      positionScope = .note(note.id)
+      preferredPosition = note.quickInputPosition
+    }
+    requestCloudSyncIfNeeded(saveResult.didChange)
+    return saveResult
   }
 
   private func saveCurrentDraft() -> QuickInputSaveResult {
@@ -213,7 +226,9 @@ final class QuickInputController {
   private func prepareToEdit(_ note: Note) {
     editingNoteID = note.id
     editingOriginalContent = note.content
-    draft.content = note.content
+    if draft.content != note.content {
+      draft.content = note.content
+    }
     positionScope = .note(note.id)
     preferredPosition = note.quickInputPosition
   }
