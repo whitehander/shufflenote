@@ -73,11 +73,6 @@ struct OrganizerView: View {
     OrganizerSelection.noteForDraftPersistence(selectedNoteID: selectedNoteID, notes: store.notes)
   }
 
-  private var mailboxCounts: [NoteMailbox: Int] {
-    Dictionary(grouping: store.notes, by: \.mailbox)
-      .mapValues(\.count)
-  }
-
   private var draftCounts: TextCounts {
     createCounts(for: draftContent)
   }
@@ -88,7 +83,6 @@ struct OrganizerView: View {
         notes: filteredNotes,
         selectedNoteID: selectedNoteID,
         activeMailbox: $activeMailbox,
-        mailboxCounts: mailboxCounts,
         focusNonce: noteListFocusNonce,
         searchText: $searchText,
         sortKey: $sortKey,
@@ -341,7 +335,6 @@ struct NoteListPane: View {
   let notes: [Note]
   let selectedNoteID: String?
   @Binding var activeMailbox: NoteMailbox
-  let mailboxCounts: [NoteMailbox: Int]
   let focusNonce: Int
   @Binding var searchText: String
   @Binding var sortKey: NoteSortKey
@@ -361,7 +354,6 @@ struct NoteListPane: View {
     VStack(spacing: 0) {
       NoteListToolbar(
         searchText: $searchText,
-        sortKey: $sortKey,
         settingsVisible: $settingsVisible,
         preferences: preferences,
         cloudSyncController: cloudSyncController,
@@ -370,9 +362,10 @@ struct NoteListPane: View {
 
       Divider()
 
-      MailboxBar(
+      NoteListHeader(
         activeMailbox: $activeMailbox,
-        counts: mailboxCounts,
+        visibleNoteCount: notes.count,
+        sortKey: $sortKey,
         moveNoteID: moveNoteID
       )
 
@@ -455,33 +448,71 @@ struct NoteListPane: View {
   }
 }
 
-struct MailboxBar: View {
+struct NoteListHeader: View {
   @Binding var activeMailbox: NoteMailbox
-  let counts: [NoteMailbox: Int]
+  let visibleNoteCount: Int
+  @Binding var sortKey: NoteSortKey
   let moveNoteID: (String, NoteMailbox) -> Void
 
   var body: some View {
-    HStack(spacing: 8) {
-      ForEach(NoteMailbox.allCases) { mailbox in
+    VStack(alignment: .leading, spacing: 12) {
+      Text(activeMailbox.label)
+        .font(.system(size: 28, weight: .semibold))
+        .lineLimit(1)
+        .minimumScaleFactor(0.8)
+        .frame(maxWidth: .infinity, alignment: .leading)
+
+      MailboxBar(
+        activeMailbox: $activeMailbox,
+        moveNoteID: moveNoteID
+      )
+
+      HStack(alignment: .center) {
+        Text(NoteListPresentation.noteCountText(visibleNoteCount))
+          .font(.system(size: 12, weight: .semibold))
+          .foregroundStyle(.secondary)
+          .lineLimit(1)
+
+        Spacer(minLength: 8)
+
+        SortMenu(sortKey: $sortKey)
+      }
+    }
+    .padding(.horizontal, 12)
+    .padding(.top, 16)
+    .padding(.bottom, 10)
+  }
+}
+
+struct MailboxBar: View {
+  @Binding var activeMailbox: NoteMailbox
+  let moveNoteID: (String, NoteMailbox) -> Void
+
+  var body: some View {
+    HStack(spacing: 0) {
+      ForEach(Array(NoteMailbox.allCases.enumerated()), id: \.element.id) { index, mailbox in
         MailboxButton(
           mailbox: mailbox,
-          count: counts[mailbox, default: 0],
           active: activeMailbox == mailbox,
           select: {
             activeMailbox = mailbox
           },
           moveNoteID: moveNoteID
         )
+
+        if index < NoteMailbox.allCases.count - 1 {
+          Divider()
+            .frame(height: 18)
+        }
       }
     }
-    .padding(.horizontal, 10)
-    .padding(.vertical, 8)
+    .padding(4)
+    .background(Color(nsColor: .controlBackgroundColor), in: Capsule())
   }
 }
 
 struct MailboxButton: View {
   let mailbox: NoteMailbox
-  let count: Int
   let active: Bool
   let select: () -> Void
   let moveNoteID: (String, NoteMailbox) -> Void
@@ -489,23 +520,18 @@ struct MailboxButton: View {
 
   var body: some View {
     Button(action: select) {
-      HStack(spacing: 5) {
-        Image(systemName: mailbox.systemImage)
-          .font(.system(size: 13, weight: .semibold))
-        Text("\(count)")
-          .font(.system(size: 10, weight: .bold))
-          .monospacedDigit()
-      }
+      Image(systemName: mailbox.systemImage)
+        .font(.system(size: 15, weight: .semibold))
       .frame(maxWidth: .infinity)
-      .padding(.vertical, 7)
-      .foregroundStyle(active ? Color.white : Color.primary)
+      .frame(height: 28)
+      .foregroundStyle(active ? Color.primary : Color.secondary)
       .background(
-        RoundedRectangle(cornerRadius: 8)
-          .fill(active ? Color.accentColor : Color(nsColor: .controlBackgroundColor))
+        Capsule()
+          .fill(active ? Color.primary.opacity(0.12) : Color.clear)
       )
       .overlay(
-        RoundedRectangle(cornerRadius: 8)
-          .stroke(isDropTargeted ? Color.accentColor : Color(nsColor: .separatorColor), lineWidth: isDropTargeted ? 2 : 1)
+        Capsule()
+          .stroke(isDropTargeted ? Color.accentColor : Color.clear, lineWidth: 2)
       )
     }
     .buttonStyle(.plain)
@@ -535,7 +561,6 @@ struct MailboxButton: View {
 
 struct NoteListToolbar: View {
   @Binding var searchText: String
-  @Binding var sortKey: NoteSortKey
   @Binding var settingsVisible: Bool
   @ObservedObject var preferences: AppPreferences
   @ObservedObject var cloudSyncController: CloudSyncController
@@ -560,8 +585,6 @@ struct NoteListToolbar: View {
           RoundedRectangle(cornerRadius: 8)
             .stroke(Color(nsColor: .separatorColor), lineWidth: 1)
         )
-
-      SortMenu(sortKey: $sortKey)
 
       Button {
         settingsVisible.toggle()
@@ -599,15 +622,13 @@ struct SortMenu: View {
       }
     } label: {
       HStack(spacing: 5) {
-        Text(sortKey.label)
+        Text(NoteListPresentation.sortSummaryText(sortKey))
           .lineLimit(1)
         Image(systemName: "chevron.down")
           .font(.system(size: 10, weight: .bold))
       }
-      .font(.system(size: 11, weight: .bold))
-      .padding(.horizontal, 10)
-      .padding(.vertical, 7)
-      .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 8))
+      .font(.system(size: 12, weight: .semibold))
+      .foregroundStyle(.secondary)
     }
     .menuStyle(.button)
     .buttonStyle(.plain)
