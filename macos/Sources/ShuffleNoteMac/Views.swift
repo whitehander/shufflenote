@@ -66,10 +66,11 @@ struct OrganizerView: View {
   }
 
   private var selectedNote: Note? {
-    if let selectedNoteID, let note = filteredNotes.first(where: { $0.id == selectedNoteID }) {
-      return note
-    }
-    return filteredNotes.first
+    OrganizerSelection.noteForDisplay(selectedNoteID: selectedNoteID, filteredNotes: filteredNotes)
+  }
+
+  private var selectedDraftNote: Note? {
+    OrganizerSelection.noteForDraftPersistence(selectedNoteID: selectedNoteID, notes: store.notes)
   }
 
   private var mailboxCounts: [NoteMailbox: Int] {
@@ -289,7 +290,7 @@ struct OrganizerView: View {
   }
 
   private func scheduleAutosave() {
-    guard let note = selectedNote, note.content != draftContent else {
+    guard let note = selectedDraftNote, note.content != draftContent else {
       return
     }
 
@@ -307,18 +308,18 @@ struct OrganizerView: View {
   private func saveDraftNow() {
     autosaveTask?.cancel()
     autosaveTask = nil
-    guard let note = selectedNote, note.content != draftContent else {
+    guard let note = selectedDraftNote, note.content != draftContent else {
       return
     }
     store.updateNote(id: note.id, content: draftContent)
   }
 
   private func refreshDraftFromStoreIfSafe() {
-    if selectedNote == nil {
+    if selectedDraftNote == nil {
       selectFirstVisibleNote()
       return
     }
-    guard autosaveTask == nil, let note = selectedNote, note.content != draftContent else {
+    guard autosaveTask == nil, let note = selectedDraftNote, note.content != draftContent else {
       return
     }
     draftContent = note.content
