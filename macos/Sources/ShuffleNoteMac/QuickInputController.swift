@@ -63,7 +63,7 @@ final class QuickInputController {
 
     NotificationCenter.default.publisher(for: .cloudSyncWillBegin)
       .sink { [weak self] _ in
-        _ = self?.saveCurrentDraft()
+        _ = self?.saveExistingDraftForCloudSync()
       }
       .store(in: &cancellables)
   }
@@ -86,24 +86,24 @@ final class QuickInputController {
     }
     persistPanelPosition()
     let saved = saveCurrentDraft()
-    requestCloudSyncIfNeeded(saved)
     editingNoteID = nil
     editingOriginalContent = nil
     draft.content = ""
     positionScope = .general
     preferredPosition = preferences.quickInputWindowPosition()
+    requestCloudSyncIfNeeded(saved)
     presentAndFocus()
   }
 
   func show(note: Note) {
     persistPanelPosition()
     let saved = saveCurrentDraft()
-    requestCloudSyncIfNeeded(saved)
     editingNoteID = note.id
     editingOriginalContent = note.content
     draft.content = note.content
     positionScope = .note(note.id)
     preferredPosition = note.quickInputPosition
+    requestCloudSyncIfNeeded(saved)
     presentAndFocus()
   }
 
@@ -123,10 +123,10 @@ final class QuickInputController {
     reopenWorkItem = nil
     persistPanelPosition()
     let saved = saveCurrentDraft()
-    requestCloudSyncIfNeeded(saved)
     editingNoteID = nil
     editingOriginalContent = nil
     draft.content = ""
+    requestCloudSyncIfNeeded(saved)
     panel?.orderOut(nil)
   }
 
@@ -137,11 +137,11 @@ final class QuickInputController {
   func saveAndClear() {
     persistPanelPosition()
     let saved = saveCurrentDraft()
-    requestCloudSyncIfNeeded(saved)
     editingNoteID = nil
     editingOriginalContent = nil
     draft.content = ""
     draft.focus()
+    requestCloudSyncIfNeeded(saved)
   }
 
   private func closeFromShortcut() {
@@ -182,6 +182,13 @@ final class QuickInputController {
     }
 
     return store.addNote(content: draft.content) != nil
+  }
+
+  private func saveExistingDraftForCloudSync() -> Bool {
+    guard editingNoteID != nil else {
+      return false
+    }
+    return saveCurrentDraft()
   }
 
   private func requestCloudSyncIfNeeded(_ saved: Bool) {
