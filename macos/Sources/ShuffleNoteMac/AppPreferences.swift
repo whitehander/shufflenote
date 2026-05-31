@@ -35,6 +35,12 @@ final class AppPreferences: ObservableObject {
     }
   }
 
+  @Published var noteListTimestampMode: NoteListTimestampMode {
+    didSet {
+      defaults.set(noteListTimestampMode.rawValue, forKey: Keys.noteListTimestampMode)
+    }
+  }
+
   private let defaults: UserDefaults
 
   private enum Keys {
@@ -47,6 +53,7 @@ final class AppPreferences: ObservableObject {
     static let toggleQuickInputHotKeyCode = "toggleQuickInputHotKeyCode"
     static let toggleQuickInputHotKeyModifiers = "toggleQuickInputHotKeyModifiers"
     static let iCloudSyncEnabled = "iCloudSyncEnabled"
+    static let noteListTimestampMode = "noteListTimestampMode"
     static let legacyMacBundleDefaultsMigrated = "legacyMacBundleDefaultsMigrated"
 
     static let migratableKeys = [
@@ -58,7 +65,8 @@ final class AppPreferences: ObservableObject {
       showMainWindowHotKeyModifiers,
       toggleQuickInputHotKeyCode,
       toggleQuickInputHotKeyModifiers,
-      iCloudSyncEnabled
+      iCloudSyncEnabled,
+      noteListTimestampMode
     ]
   }
 
@@ -86,6 +94,9 @@ final class AppPreferences: ObservableObject {
     )
 
     iCloudSyncEnabled = defaults.bool(forKey: Keys.iCloudSyncEnabled)
+
+    let storedNoteListTimestampMode = defaults.string(forKey: Keys.noteListTimestampMode)
+    noteListTimestampMode = storedNoteListTimestampMode.flatMap(NoteListTimestampMode.init(rawValue:)) ?? .updatedAt
   }
 
   func quickInputWindowPosition() -> WindowPosition? {

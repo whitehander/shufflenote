@@ -82,6 +82,31 @@ enum NoteSortKey: String, CaseIterable, Identifiable {
   }
 }
 
+enum NoteListTimestampMode: String, CaseIterable, Identifiable {
+  case updatedAt
+  case createdAt
+
+  var id: String { rawValue }
+
+  var label: String {
+    switch self {
+    case .updatedAt:
+      "수정 시간"
+    case .createdAt:
+      "생성 시간"
+    }
+  }
+
+  func timestamp(for note: Note) -> Int64 {
+    switch self {
+    case .updatedAt:
+      note.updatedAt
+    case .createdAt:
+      note.createdAt
+    }
+  }
+}
+
 enum QuickCloseMode: String, CaseIterable, Identifiable {
   case immediate
   case delayed

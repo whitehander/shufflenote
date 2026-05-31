@@ -95,6 +95,7 @@ struct OrganizerView: View {
         settingsVisible: $settingsVisible,
         preferences: preferences,
         cloudSyncController: cloudSyncController,
+        timestampMode: preferences.noteListTimestampMode,
         createNote: createBlankNote,
         deleteSelectedNote: deleteSelectedNote,
         deleteNote: deleteNote,
@@ -347,6 +348,7 @@ struct NoteListPane: View {
   @Binding var settingsVisible: Bool
   @ObservedObject var preferences: AppPreferences
   @ObservedObject var cloudSyncController: CloudSyncController
+  let timestampMode: NoteListTimestampMode
   let createNote: () -> Void
   let deleteSelectedNote: () -> Void
   let deleteNote: (Note) -> Void
@@ -384,7 +386,8 @@ struct NoteListPane: View {
             ForEach(notes) { note in
               NoteListRow(
                 note: note,
-                selected: note.id == selectedNoteID
+                selected: note.id == selectedNoteID,
+                timestampMode: timestampMode
               )
               .contentShape(Rectangle())
               .onTapGesture {
@@ -615,6 +618,7 @@ struct SortMenu: View {
 struct NoteListRow: View {
   let note: Note
   let selected: Bool
+  let timestampMode: NoteListTimestampMode
 
   private var title: String {
     let firstLine = textLines.first
@@ -641,6 +645,10 @@ struct NoteListRow: View {
       .filter { !$0.isEmpty }
   }
 
+  private var timestampText: String {
+    formatTimestamp(timestampMode.timestamp(for: note))
+  }
+
   var body: some View {
     VStack(alignment: .leading, spacing: 2) {
       Text(titleForLayout)
@@ -653,11 +661,23 @@ struct NoteListRow: View {
         .foregroundStyle(preview.isEmpty ? .clear : .secondary)
         .lineLimit(2)
         .fixedSize(horizontal: false, vertical: true)
+
+      Spacer(minLength: 0)
+
+      HStack {
+        Spacer()
+        Text(timestampText)
+          .font(.system(size: 9, weight: .semibold))
+          .foregroundStyle(.tertiary)
+          .lineLimit(1)
+          .minimumScaleFactor(0.85)
+          .monospacedDigit()
+      }
     }
-    .frame(height: 40, alignment: .topLeading)
+    .frame(height: 54, alignment: .topLeading)
     .frame(maxWidth: .infinity, alignment: .topLeading)
     .padding(.horizontal, 10)
-    .padding(.vertical, 5)
+    .padding(.vertical, 6)
     .background(selected ? Color.accentColor.opacity(0.18) : Color.clear)
     .overlay(alignment: .bottom) {
       Divider()
@@ -1006,6 +1026,29 @@ struct SettingsModalView: View {
           title: "빠른 입력 창 토글 및 포커스",
           hotKey: $preferences.toggleQuickInputHotKey
         )
+      }
+
+      Divider()
+
+      VStack(alignment: .leading, spacing: 12) {
+        Text("노트 목록")
+          .font(.subheadline.weight(.semibold))
+
+        HStack(spacing: 12) {
+          Text("시간 표시")
+            .font(.callout.weight(.semibold))
+
+          Spacer()
+
+          Picker("", selection: $preferences.noteListTimestampMode) {
+            ForEach(NoteListTimestampMode.allCases) { mode in
+              Text(mode.label).tag(mode)
+            }
+          }
+          .labelsHidden()
+          .pickerStyle(.segmented)
+          .frame(width: 180)
+        }
       }
 
       Divider()
