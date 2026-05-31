@@ -66,17 +66,30 @@ struct CurrentLineTextEditor: NSViewRepresentable {
 
     if let focusTrigger, focusTrigger != context.coordinator.lastFocusTrigger {
       context.coordinator.lastFocusTrigger = focusTrigger
+      let shouldMoveCursorToEnd = moveCursorToEndOnFocus
       DispatchQueue.main.async {
-        if moveCursorToEndOnFocus {
-          let endLocation = (textView.string as NSString).length
-          textView.setSelectedRange(NSRange(location: endLocation, length: 0))
-          textView.scrollRangeToVisible(NSRange(location: endLocation, length: 0))
+        Self.focus(textView, moveCursorToEnd: shouldMoveCursorToEnd)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { [weak textView] in
+          guard let textView else {
+            return
+          }
+          Self.focus(textView, moveCursorToEnd: shouldMoveCursorToEnd)
         }
-        textView.window?.makeFirstResponder(textView)
       }
     }
 
     scrollView.drawsBackground = false
+  }
+
+  private static func focus(_ textView: CurrentLineTextView, moveCursorToEnd: Bool) {
+    if moveCursorToEnd {
+      let endLocation = (textView.string as NSString).length
+      textView.setSelectedRange(NSRange(location: endLocation, length: 0))
+      textView.scrollRangeToVisible(NSRange(location: endLocation, length: 0))
+    }
+    textView.window?.makeKey()
+    textView.window?.makeFirstResponder(textView)
+    textView.needsDisplay = true
   }
 
   final class Coordinator: NSObject, NSTextViewDelegate {

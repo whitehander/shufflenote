@@ -78,6 +78,44 @@ final class QuickInputControllerTests: XCTestCase {
     XCTAssertTrue(store.notes.isEmpty)
   }
 
+  func testScheduledDelayedReopenFocusesBlankQuickInput() {
+    let store = makeStore()
+    let defaultsName = "QuickInputControllerTests-\(UUID().uuidString)"
+    let defaults = UserDefaults(suiteName: defaultsName)!
+    defer {
+      defaults.removePersistentDomain(forName: defaultsName)
+    }
+
+    let preferences = AppPreferences(defaults: defaults)
+    preferences.quickCloseMode = .delayed
+    preferences.quickReopenDelaySeconds = 0.5
+    let cloudSyncController = CloudSyncController(
+      store: store,
+      preferences: preferences,
+      serviceFactory: { nil }
+    )
+    let controller = QuickInputController(
+      store: store,
+      preferences: preferences,
+      cloudSyncController: cloudSyncController
+    )
+
+    controller.showAndFocus()
+    RunLoop.main.run(until: Date().addingTimeInterval(0.1))
+    quickInputDraft(from: controller).content = "Wait for scheduled blank input"
+    controller.toggle()
+
+    XCTAssertFalse(controller.isVisible)
+
+    RunLoop.main.run(until: Date().addingTimeInterval(0.7))
+
+    let panel = quickInputPanel(from: controller)
+    let textView = quickInputTextView(in: panel)
+    XCTAssertTrue(controller.isVisible)
+    XCTAssertEqual(quickInputDraft(from: controller).content, "")
+    XCTAssertTrue(panel.firstResponder === textView)
+  }
+
   private func makeStore() -> NoteStore {
     let directory = FileManager.default.temporaryDirectory
       .appendingPathComponent(UUID().uuidString, isDirectory: true)
@@ -106,5 +144,24 @@ final class QuickInputControllerTests: XCTestCase {
       )
     }
     return panel
+  }
+
+  private func quickInputTextView(in panel: QuickInputPanel) -> CurrentLineTextView? {
+    findTextView(in: panel.contentView)
+  }
+
+  private func findTextView(in view: NSView?) -> CurrentLineTextView? {
+    guard let view else {
+      return nil
+    }
+    if let textView = view as? CurrentLineTextView {
+      return textView
+    }
+    for subview in view.subviews {
+      if let textView = findTextView(in: subview) {
+        return textView
+      }
+    }
+    return nil
   }
 }
