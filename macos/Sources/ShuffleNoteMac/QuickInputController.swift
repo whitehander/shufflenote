@@ -213,7 +213,8 @@ final class QuickInputController {
     guard let note = store.addNote(content: draft.content) else {
       return QuickInputSaveResult(didChange: false, note: nil)
     }
-    return QuickInputSaveResult(didChange: true, note: note)
+    let positionedNote = applyCurrentPanelPosition(to: note)
+    return QuickInputSaveResult(didChange: true, note: positionedNote)
   }
 
   private func saveExistingDraftForCloudSync() -> Bool {
@@ -246,6 +247,19 @@ final class QuickInputController {
     reopenWorkItem?.cancel()
     reopenWorkItem = nil
     delayedReopenNoteID = nil
+  }
+
+  private func applyCurrentPanelPosition(to note: Note) -> Note {
+    guard let panel, panel.isVisible else {
+      return note
+    }
+
+    let position = WindowPosition(
+      x: Double(panel.frame.origin.x),
+      y: Double(panel.frame.origin.y)
+    )
+    store.updateQuickInputPosition(id: note.id, position: position)
+    return store.notes.first { $0.id == note.id } ?? note
   }
 
   private func requestCloudSyncIfNeeded(_ saved: Bool) {

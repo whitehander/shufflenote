@@ -1,3 +1,4 @@
+import AppKit
 import XCTest
 @testable import ShuffleNoteMac
 
@@ -26,12 +27,19 @@ final class QuickInputControllerTests: XCTestCase {
     )
 
     controller.showAndFocus()
+    let origin = quickInputPanel(from: controller).frame.origin
     quickInputDraft(from: controller).content = "Reopen by shortcut"
     controller.toggle()
 
     XCTAssertFalse(controller.isVisible)
     XCTAssertEqual(store.notes.count, 1)
     XCTAssertEqual(quickInputDraft(from: controller).content, "Reopen by shortcut")
+    guard let savedNote = store.notes.first else {
+      XCTFail("Expected quick input to save one note")
+      return
+    }
+    XCTAssertEqual(savedNote.quickInputX ?? .nan, Double(origin.x), accuracy: 0.5)
+    XCTAssertEqual(savedNote.quickInputY ?? .nan, Double(origin.y), accuracy: 0.5)
 
     controller.toggle()
 
@@ -84,5 +92,19 @@ final class QuickInputControllerTests: XCTestCase {
       return QuickInputDraft()
     }
     return draft
+  }
+
+  private func quickInputPanel(from controller: QuickInputController) -> QuickInputPanel {
+    let mirror = Mirror(reflecting: controller)
+    guard let panel = mirror.children.first(where: { $0.label == "panel" })?.value as? QuickInputPanel else {
+      XCTFail("Expected QuickInputController to keep a QuickInputPanel")
+      return QuickInputPanel(
+        contentRect: .zero,
+        styleMask: [],
+        backing: .buffered,
+        defer: false
+      )
+    }
+    return panel
   }
 }
