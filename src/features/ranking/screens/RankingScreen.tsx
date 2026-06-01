@@ -13,7 +13,9 @@ export const RankingScreen = () => {
   const { colors } = useTheme();
 
   const ranked = useMemo(() => {
-    return [...notes].sort((a, b) => b.likeScore - a.likeScore || b.createdAt - a.createdAt);
+    return notes
+      .filter((note) => note.mailbox === 'inbox')
+      .sort((a, b) => b.likeScore - a.likeScore || b.createdAt - a.createdAt);
   }, [notes]);
 
   return (

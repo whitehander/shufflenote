@@ -1,6 +1,7 @@
 import AppKit
 import Carbon.HIToolbox
 import SwiftUI
+import UniformTypeIdentifiers
 
 private enum DesktopLayout {
   static let noteListDefaultWidth: CGFloat = 224
@@ -36,6 +37,7 @@ struct OrganizerView: View {
 
   @State private var searchText = ""
   @State private var sortKey: NoteSortKey = .recent
+  @State private var activeMailbox: NoteMailbox = .inbox
   @State private var selectedNoteID: String?
   @State private var draftContent = ""
   @State private var autosaveTask: DispatchWorkItem?
@@ -46,8 +48,8 @@ struct OrganizerView: View {
 
   private var filteredNotes: [Note] {
     let searched = searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-      ? store.notes
-      : store.notes.filter { $0.content.localizedCaseInsensitiveContains(searchText) }
+      ? store.notes.filter { $0.mailbox == activeMailbox }
+      : store.notes.filter { $0.mailbox == activeMailbox && $0.content.localizedCaseInsensitiveContains(searchText) }
 
     return searched.sorted { first, second in
       switch sortKey {
@@ -64,10 +66,11 @@ struct OrganizerView: View {
   }
 
   private var selectedNote: Note? {
-    if let selectedNoteID, let note = store.notes.first(where: { $0.id == selectedNoteID }) {
-      return note
-    }
-    return filteredNotes.first
+    OrganizerSelection.noteForDisplay(selectedNoteID: selectedNoteID, filteredNotes: filteredNotes)
+  }
+
+  private var selectedDraftNote: Note? {
+    OrganizerSelection.noteForDraftPersistence(selectedNoteID: selectedNoteID, notes: store.notes)
   }
 
   private var draftCounts: TextCounts {
@@ -79,15 +82,19 @@ struct OrganizerView: View {
       NoteListPane(
         notes: filteredNotes,
         selectedNoteID: selectedNoteID,
+        activeMailbox: $activeMailbox,
         focusNonce: noteListFocusNonce,
         searchText: $searchText,
         sortKey: $sortKey,
         settingsVisible: $settingsVisible,
         preferences: preferences,
         cloudSyncController: cloudSyncController,
+        timestampMode: preferences.noteListTimestampMode,
         createNote: createBlankNote,
         deleteSelectedNote: deleteSelectedNote,
         deleteNote: deleteNote,
+        moveNote: moveNote,
+        permanentlyDeleteNote: permanentlyDeleteNote,
         selectNote: selectNoteFromList,
         openQuickInput: { note in
           quickInputController.show(note: note)
@@ -105,13 +112,20 @@ struct OrganizerView: View {
         draftContent: $draftContent,
         counts: draftCounts,
         focusNonce: editorFocusNonce,
-        deleteAction: deleteSelectedNote
+        archiveAction: archiveSelectedNote,
+        restoreAction: restoreSelectedNote,
+        deleteAction: deleteSelectedNote,
+        permanentlyDeleteAction: permanentlyDeleteSelectedNote
       )
       .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
     .onAppear(perform: selectInitialNote)
     .onChange(of: draftContent) { _ in
       scheduleAutosave()
+    }
+    .onChange(of: activeMailbox) { _ in
+      saveDraftNow()
+      selectFirstVisibleNote()
     }
     .onReceive(NotificationCenter.default.publisher(for: .cloudSyncWillBegin)) { _ in
       saveDraftNow()
@@ -155,6 +169,7 @@ struct OrganizerView: View {
 
   private func createBlankNote() {
     saveDraftNow()
+    activeMailbox = .inbox
     guard let note = store.createBlankNote() else {
       return
     }
@@ -170,33 +185,72 @@ struct OrganizerView: View {
     guard let note = selectedNote else {
       return
     }
-    deleteNoteAndSelectReplacement(note)
+    deleteNote(note)
   }
 
   private func deleteNote(_ note: Note) {
-    deleteNoteAndSelectReplacement(note)
+    if note.mailbox == .trash {
+      permanentlyDeleteNote(note)
+      return
+    }
+    moveNote(note, to: .trash)
   }
 
-  private func deleteNoteAndSelectReplacement(_ note: Note) {
+  private func archiveSelectedNote() {
+    guard let note = selectedNote else {
+      return
+    }
+    moveNote(note, to: .archive)
+  }
+
+  private func restoreSelectedNote() {
+    guard let note = selectedNote else {
+      return
+    }
+    moveNote(note, to: .inbox)
+  }
+
+  private func permanentlyDeleteSelectedNote() {
+    guard let note = selectedNote else {
+      return
+    }
+    permanentlyDeleteNote(note)
+  }
+
+  private func moveNote(_ note: Note, to mailbox: NoteMailbox) {
+    guard note.mailbox != mailbox else {
+      return
+    }
+    let movingSelectedNote = note.id == selectedNote?.id
+    let replacement = replacementAfterDeleting(note)
+    if movingSelectedNote {
+      autosaveTask?.cancel()
+      saveDraftNow()
+    }
+
+    store.moveNote(id: note.id, to: mailbox)
+
+    guard movingSelectedNote else {
+      return
+    }
+
+    selectReplacementAfterCurrentMailboxChange(replacement)
+  }
+
+  private func permanentlyDeleteNote(_ note: Note) {
     let deletingSelectedNote = note.id == selectedNote?.id
     let replacement = replacementAfterDeleting(note)
     if deletingSelectedNote {
       autosaveTask?.cancel()
     }
 
-    store.deleteNote(id: note.id)
+    store.permanentlyDeleteNote(id: note.id)
 
     guard deletingSelectedNote else {
       return
     }
 
-    autosaveTask?.cancel()
-    if let replacement {
-      selectNoteAfterDeletion(replacement)
-      return
-    }
-
-    createBlankNoteFromDeletion()
+    selectReplacementAfterCurrentMailboxChange(replacement)
   }
 
   private func replacementAfterDeleting(_ note: Note) -> Note? {
@@ -210,14 +264,15 @@ struct OrganizerView: View {
     return filteredNotes[nextIndex]
   }
 
-  private func createBlankNoteFromDeletion() {
+  private func selectReplacementAfterCurrentMailboxChange(_ replacement: Note?) {
     selectedNoteID = nil
     draftContent = ""
-    guard let note = store.createBlankNote() else {
-      return
+    if let replacement {
+      selectNoteAfterDeletion(replacement)
+    } else if activeMailbox == .inbox, let note = store.createBlankNote() {
+      selectNote(note, savingCurrentDraft: false)
+      noteListFocusNonce += 1
     }
-    selectNote(note, savingCurrentDraft: false)
-    noteListFocusNonce += 1
   }
 
   private func selectNoteAfterDeletion(_ note: Note) {
@@ -230,7 +285,7 @@ struct OrganizerView: View {
   }
 
   private func scheduleAutosave() {
-    guard let note = selectedNote, note.content != draftContent else {
+    guard let note = selectedDraftNote, note.content != draftContent else {
       return
     }
 
@@ -248,32 +303,50 @@ struct OrganizerView: View {
   private func saveDraftNow() {
     autosaveTask?.cancel()
     autosaveTask = nil
-    guard let note = selectedNote, note.content != draftContent else {
+    guard let note = selectedDraftNote, note.content != draftContent else {
       return
     }
     store.updateNote(id: note.id, content: draftContent)
   }
 
   private func refreshDraftFromStoreIfSafe() {
-    guard autosaveTask == nil, let note = selectedNote, note.content != draftContent else {
+    if selectedDraftNote == nil {
+      selectFirstVisibleNote()
+      return
+    }
+    guard autosaveTask == nil, let note = selectedDraftNote, note.content != draftContent else {
       return
     }
     draftContent = note.content
+  }
+
+  private func selectFirstVisibleNote() {
+    if let first = filteredNotes.first {
+      selectNote(first, savingCurrentDraft: false)
+      noteListFocusNonce += 1
+      return
+    }
+    selectedNoteID = nil
+    draftContent = ""
   }
 }
 
 struct NoteListPane: View {
   let notes: [Note]
   let selectedNoteID: String?
+  @Binding var activeMailbox: NoteMailbox
   let focusNonce: Int
   @Binding var searchText: String
   @Binding var sortKey: NoteSortKey
   @Binding var settingsVisible: Bool
   @ObservedObject var preferences: AppPreferences
   @ObservedObject var cloudSyncController: CloudSyncController
+  let timestampMode: NoteListTimestampMode
   let createNote: () -> Void
   let deleteSelectedNote: () -> Void
   let deleteNote: (Note) -> Void
+  let moveNote: (Note, NoteMailbox) -> Void
+  let permanentlyDeleteNote: (Note) -> Void
   let selectNote: (Note) -> Void
   let openQuickInput: (Note) -> Void
 
@@ -281,11 +354,19 @@ struct NoteListPane: View {
     VStack(spacing: 0) {
       NoteListToolbar(
         searchText: $searchText,
-        sortKey: $sortKey,
         settingsVisible: $settingsVisible,
         preferences: preferences,
         cloudSyncController: cloudSyncController,
         createNote: createNote
+      )
+
+      Divider()
+
+      NoteListHeader(
+        activeMailbox: $activeMailbox,
+        visibleNoteCount: notes.count,
+        sortKey: $sortKey,
+        moveNoteID: moveNoteID
       )
 
       Divider()
@@ -298,7 +379,8 @@ struct NoteListPane: View {
             ForEach(notes) { note in
               NoteListRow(
                 note: note,
-                selected: note.id == selectedNoteID
+                selected: note.id == selectedNoteID,
+                timestampMode: timestampMode
               )
               .contentShape(Rectangle())
               .onTapGesture {
@@ -310,11 +392,38 @@ struct NoteListPane: View {
                   openQuickInput(note)
                 }
               )
+              .onDrag {
+                NSItemProvider(object: note.id as NSString)
+              }
               .contextMenu {
-                Button(role: .destructive) {
-                  deleteNote(note)
-                } label: {
-                  Label("삭제", systemImage: "trash")
+                if note.mailbox == .inbox {
+                  Button {
+                    moveNote(note, .archive)
+                  } label: {
+                    Label("보관", systemImage: NoteMailbox.archive.systemImage)
+                  }
+                }
+
+                if note.mailbox != .inbox {
+                  Button {
+                    moveNote(note, .inbox)
+                  } label: {
+                    Label("Inbox로 복원", systemImage: NoteMailbox.inbox.systemImage)
+                  }
+                }
+
+                if note.mailbox != .trash {
+                  Button(role: .destructive) {
+                    deleteNote(note)
+                  } label: {
+                    Label("휴지통으로 이동", systemImage: NoteMailbox.trash.systemImage)
+                  }
+                } else {
+                  Button(role: .destructive) {
+                    permanentlyDeleteNote(note)
+                  } label: {
+                    Label("영구 삭제", systemImage: "trash.slash")
+                  }
                 }
               }
             }
@@ -330,11 +439,128 @@ struct NoteListPane: View {
       )
     )
   }
+
+  private func moveNoteID(_ id: String, to mailbox: NoteMailbox) {
+    guard let note = notes.first(where: { $0.id == id }) else {
+      return
+    }
+    moveNote(note, mailbox)
+  }
+}
+
+struct NoteListHeader: View {
+  @Binding var activeMailbox: NoteMailbox
+  let visibleNoteCount: Int
+  @Binding var sortKey: NoteSortKey
+  let moveNoteID: (String, NoteMailbox) -> Void
+
+  var body: some View {
+    VStack(alignment: .leading, spacing: 12) {
+      Text(activeMailbox.label)
+        .font(.system(size: 28, weight: .semibold))
+        .lineLimit(1)
+        .minimumScaleFactor(0.8)
+        .frame(maxWidth: .infinity, alignment: .leading)
+
+      MailboxBar(
+        activeMailbox: $activeMailbox,
+        moveNoteID: moveNoteID
+      )
+
+      HStack(alignment: .center) {
+        Text(NoteListPresentation.noteCountText(visibleNoteCount))
+          .font(.system(size: 12, weight: .semibold))
+          .foregroundStyle(.secondary)
+          .lineLimit(1)
+
+        Spacer(minLength: 8)
+
+        SortMenu(sortKey: $sortKey)
+      }
+    }
+    .padding(.horizontal, 12)
+    .padding(.top, 16)
+    .padding(.bottom, 10)
+  }
+}
+
+struct MailboxBar: View {
+  @Binding var activeMailbox: NoteMailbox
+  let moveNoteID: (String, NoteMailbox) -> Void
+
+  var body: some View {
+    HStack(spacing: 0) {
+      ForEach(Array(NoteMailbox.allCases.enumerated()), id: \.element.id) { index, mailbox in
+        MailboxButton(
+          mailbox: mailbox,
+          active: activeMailbox == mailbox,
+          select: {
+            activeMailbox = mailbox
+          },
+          moveNoteID: moveNoteID
+        )
+
+        if index < NoteMailbox.allCases.count - 1 {
+          Divider()
+            .frame(height: 18)
+        }
+      }
+    }
+    .padding(4)
+    .background(Color(nsColor: .controlBackgroundColor), in: Capsule())
+  }
+}
+
+struct MailboxButton: View {
+  let mailbox: NoteMailbox
+  let active: Bool
+  let select: () -> Void
+  let moveNoteID: (String, NoteMailbox) -> Void
+  @State private var isDropTargeted = false
+
+  var body: some View {
+    Button(action: select) {
+      Image(systemName: mailbox.systemImage)
+        .font(.system(size: 15, weight: .semibold))
+      .frame(maxWidth: .infinity)
+      .frame(height: 28)
+      .foregroundStyle(active ? Color.primary : Color.secondary)
+      .background(
+        Capsule()
+          .fill(active ? Color.primary.opacity(0.12) : Color.clear)
+      )
+      .overlay(
+        Capsule()
+          .stroke(isDropTargeted ? Color.accentColor : Color.clear, lineWidth: 2)
+      )
+    }
+    .buttonStyle(.plain)
+    .help(mailbox.label)
+    .onDrop(of: [UTType.plainText], isTargeted: $isDropTargeted) { providers in
+      guard let provider = providers.first else {
+        return false
+      }
+      provider.loadItem(forTypeIdentifier: UTType.plainText.identifier, options: nil) { item, _ in
+        let id: String?
+        if let data = item as? Data {
+          id = String(data: data, encoding: .utf8)
+        } else {
+          id = item as? String
+        }
+        guard let id else {
+          return
+        }
+        DispatchQueue.main.async {
+          moveNoteID(id, mailbox)
+        }
+      }
+      return true
+    }
+  }
 }
 
 struct NoteListToolbar: View {
   @Binding var searchText: String
-  @Binding var sortKey: NoteSortKey
   @Binding var settingsVisible: Bool
   @ObservedObject var preferences: AppPreferences
   @ObservedObject var cloudSyncController: CloudSyncController
@@ -359,8 +585,6 @@ struct NoteListToolbar: View {
           RoundedRectangle(cornerRadius: 8)
             .stroke(Color(nsColor: .separatorColor), lineWidth: 1)
         )
-
-      SortMenu(sortKey: $sortKey)
 
       Button {
         settingsVisible.toggle()
@@ -398,15 +622,13 @@ struct SortMenu: View {
       }
     } label: {
       HStack(spacing: 5) {
-        Text(sortKey.label)
+        Text(NoteListPresentation.sortSummaryText(sortKey))
           .lineLimit(1)
         Image(systemName: "chevron.down")
           .font(.system(size: 10, weight: .bold))
       }
-      .font(.system(size: 11, weight: .bold))
-      .padding(.horizontal, 10)
-      .padding(.vertical, 7)
-      .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 8))
+      .font(.system(size: 12, weight: .semibold))
+      .foregroundStyle(.secondary)
     }
     .menuStyle(.button)
     .buttonStyle(.plain)
@@ -417,6 +639,7 @@ struct SortMenu: View {
 struct NoteListRow: View {
   let note: Note
   let selected: Bool
+  let timestampMode: NoteListTimestampMode
 
   private var title: String {
     let firstLine = textLines.first
@@ -443,6 +666,10 @@ struct NoteListRow: View {
       .filter { !$0.isEmpty }
   }
 
+  private var timestampText: String {
+    formatTimestamp(timestampMode.timestamp(for: note))
+  }
+
   var body: some View {
     VStack(alignment: .leading, spacing: 2) {
       Text(titleForLayout)
@@ -455,11 +682,23 @@ struct NoteListRow: View {
         .foregroundStyle(preview.isEmpty ? .clear : .secondary)
         .lineLimit(2)
         .fixedSize(horizontal: false, vertical: true)
+
+      Spacer(minLength: 0)
+
+      HStack {
+        Spacer()
+        Text(timestampText)
+          .font(.system(size: 9, weight: .semibold))
+          .foregroundStyle(.tertiary)
+          .lineLimit(1)
+          .minimumScaleFactor(0.85)
+          .monospacedDigit()
+      }
     }
-    .frame(height: 40, alignment: .topLeading)
+    .frame(height: 54, alignment: .topLeading)
     .frame(maxWidth: .infinity, alignment: .topLeading)
     .padding(.horizontal, 10)
-    .padding(.vertical, 5)
+    .padding(.vertical, 6)
     .background(selected ? Color.accentColor.opacity(0.18) : Color.clear)
     .overlay(alignment: .bottom) {
       Divider()
@@ -670,20 +909,49 @@ struct EditorPane: View {
   @Binding var draftContent: String
   let counts: TextCounts
   let focusNonce: Int
+  let archiveAction: () -> Void
+  let restoreAction: () -> Void
   let deleteAction: () -> Void
+  let permanentlyDeleteAction: () -> Void
 
   var body: some View {
     VStack(spacing: 0) {
       HStack {
         Spacer()
 
-        Button(role: .destructive, action: deleteAction) {
-          Image(systemName: "trash")
-            .font(.system(size: 14, weight: .semibold))
+        if let note {
+          if note.mailbox == .inbox {
+            Button(action: archiveAction) {
+              Image(systemName: NoteMailbox.archive.systemImage)
+                .font(.system(size: 14, weight: .semibold))
+            }
+            .buttonStyle(ToolbarIconButtonStyle())
+            .help("보관")
+          } else {
+            Button(action: restoreAction) {
+              Image(systemName: NoteMailbox.inbox.systemImage)
+                .font(.system(size: 14, weight: .semibold))
+            }
+            .buttonStyle(ToolbarIconButtonStyle())
+            .help("Inbox로 복원")
+          }
+
+          if note.mailbox == .trash {
+            Button(role: .destructive, action: permanentlyDeleteAction) {
+              Image(systemName: "trash.slash")
+                .font(.system(size: 14, weight: .semibold))
+            }
+            .buttonStyle(ToolbarIconButtonStyle())
+            .help("영구 삭제")
+          } else {
+            Button(role: .destructive, action: deleteAction) {
+              Image(systemName: NoteMailbox.trash.systemImage)
+                .font(.system(size: 14, weight: .semibold))
+            }
+            .buttonStyle(ToolbarIconButtonStyle())
+            .help("휴지통으로 이동")
+          }
         }
-        .buttonStyle(ToolbarIconButtonStyle())
-        .disabled(note == nil)
-        .help("노트 삭제")
       }
       .padding(.horizontal, 18)
       .frame(height: DesktopLayout.mainHeaderHeight)
@@ -779,6 +1047,29 @@ struct SettingsModalView: View {
           title: "빠른 입력 창 토글 및 포커스",
           hotKey: $preferences.toggleQuickInputHotKey
         )
+      }
+
+      Divider()
+
+      VStack(alignment: .leading, spacing: 12) {
+        Text("노트 목록")
+          .font(.subheadline.weight(.semibold))
+
+        HStack(spacing: 12) {
+          Text("시간 표시")
+            .font(.callout.weight(.semibold))
+
+          Spacer()
+
+          Picker("", selection: $preferences.noteListTimestampMode) {
+            ForEach(NoteListTimestampMode.allCases) { mode in
+              Text(mode.label).tag(mode)
+            }
+          }
+          .labelsHidden()
+          .pickerStyle(.segmented)
+          .frame(width: 180)
+        }
       }
 
       Divider()

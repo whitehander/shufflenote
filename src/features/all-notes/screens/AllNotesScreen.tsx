@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   Alert,
   FlatList,
+  PanResponder,
   Platform,
   Pressable,
   ScrollView,
@@ -19,21 +20,30 @@ import { useNotesStore } from '@/store/useNotesStore';
 import { useTheme } from '@/theme';
 import { useTranslation } from '@/i18n';
 import { triggerButtonHaptic } from '@/utils/haptics';
-import type { Note } from '@/types/note';
+import type { Note, NoteMailbox } from '@/types/note';
 
 const SORT_OPTIONS = ['recent', 'oldest', 'likes', 'length'] as const;
 const DESKTOP_BREAKPOINT = 900;
+const MAILBOX_OPTIONS: Array<{ key: NoteMailbox; icon: keyof typeof Ionicons.glyphMap }> = [
+  { key: 'inbox', icon: 'mail-outline' },
+  { key: 'archive', icon: 'archive-outline' },
+  { key: 'trash', icon: 'trash-outline' },
+];
 
 type SortKey = typeof SORT_OPTIONS[number];
 
 export const AllNotesScreen = () => {
   const notes = useNotesStore((state) => state.notes);
   const deleteNote = useNotesStore((state) => state.deleteNote);
+  const permanentlyDeleteNote = useNotesStore((state) => state.permanentlyDeleteNote);
+  const moveNote = useNotesStore((state) => state.moveNote);
   const setLikeScore = useNotesStore((state) => state.setLikeScore);
   const updateNote = useNotesStore((state) => state.updateNote);
   const dateFormat = useNotesStore((state) => state.preferences.dateFormat);
   const [query, setQuery] = useState('');
   const [sortKey, setSortKey] = useState<SortKey>('recent');
+  const [activeMailbox, setActiveMailbox] = useState<NoteMailbox>('inbox');
+  const [draggingNoteId, setDraggingNoteId] = useState<string | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [draftContent, setDraftContent] = useState('');
   const { width } = useWindowDimensions();
@@ -41,11 +51,20 @@ export const AllNotesScreen = () => {
   const { t } = useTranslation();
   const isDesktopLayout = width >= DESKTOP_BREAKPOINT;
 
+  const mailboxCounts = useMemo(
+    () => notes.reduce<Record<NoteMailbox, number>>((counts, note) => {
+      counts[note.mailbox] += 1;
+      return counts;
+    }, { inbox: 0, archive: 0, trash: 0 }),
+    [notes],
+  );
+
   const filtered = useMemo(() => {
     const lower = query.trim().toLowerCase();
+    const mailboxNotes = notes.filter((note) => note.mailbox === activeMailbox);
     const next = lower
-      ? notes.filter((note) => note.content.toLowerCase().includes(lower))
-      : notes;
+      ? mailboxNotes.filter((note) => note.content.toLowerCase().includes(lower))
+      : mailboxNotes;
 
     return [...next].sort((a, b) => {
       switch (sortKey) {
@@ -61,22 +80,22 @@ export const AllNotesScreen = () => {
           return 0;
       }
     });
-  }, [notes, query, sortKey]);
+  }, [activeMailbox, notes, query, sortKey]);
 
   const selectedNote = useMemo(
-    () => notes.find((note) => note.id === selectedId) ?? filtered[0] ?? null,
-    [filtered, notes, selectedId],
+    () => filtered.find((note) => note.id === selectedId) ?? filtered[0] ?? null,
+    [filtered, selectedId],
   );
 
   const draftCounts = useMemo(() => createCounts(draftContent), [draftContent]);
   const hasUnsavedChanges = Boolean(selectedNote && draftContent !== selectedNote.content);
 
   useEffect(() => {
-    if (selectedId && notes.some((note) => note.id === selectedId)) {
+    if (selectedId && filtered.some((note) => note.id === selectedId)) {
       return;
     }
     setSelectedId(filtered[0]?.id ?? null);
-  }, [filtered, notes, selectedId]);
+  }, [filtered, selectedId]);
 
   useEffect(() => {
     setDraftContent(selectedNote?.content ?? '');
@@ -105,21 +124,67 @@ export const AllNotesScreen = () => {
 
     const remove = () => {
       triggerButtonHaptic();
-      deleteNote(selectedNote.id);
+      if (selectedNote.mailbox === 'trash') {
+        permanentlyDeleteNote(selectedNote.id);
+      } else {
+        deleteNote(selectedNote.id);
+      }
     };
 
     if (Platform.OS === 'web' && typeof globalThis.confirm === 'function') {
-      if (globalThis.confirm(t('allNotes.detail.deleteMessage'))) {
+      if (globalThis.confirm(t(selectedNote.mailbox === 'trash' ? 'allNotes.detail.permanentDeleteMessage' : 'allNotes.detail.deleteMessage'))) {
         remove();
       }
       return;
     }
 
-    Alert.alert(t('allNotes.detail.deleteTitle'), t('allNotes.detail.deleteMessage'), [
+    Alert.alert(
+      t(selectedNote.mailbox === 'trash' ? 'allNotes.detail.permanentDeleteTitle' : 'allNotes.detail.deleteTitle'),
+      t(selectedNote.mailbox === 'trash' ? 'allNotes.detail.permanentDeleteMessage' : 'allNotes.detail.deleteMessage'),
+      [
       { text: t('common.cancel'), style: 'cancel' },
-      { text: t('allNotes.detail.delete'), style: 'destructive', onPress: remove },
+      {
+        text: t(selectedNote.mailbox === 'trash' ? 'allNotes.detail.permanentDelete' : 'allNotes.detail.delete'),
+        style: 'destructive',
+        onPress: remove,
+      },
     ]);
-  }, [deleteNote, selectedNote, t]);
+  }, [deleteNote, permanentlyDeleteNote, selectedNote, t]);
+
+  const handleMoveSelected = useCallback(
+    (mailbox: NoteMailbox) => {
+      if (!selectedNote || selectedNote.mailbox === mailbox) {
+        return;
+      }
+      triggerButtonHaptic();
+      moveNote(selectedNote.id, mailbox);
+    },
+    [moveNote, selectedNote],
+  );
+
+  const handleDropNote = useCallback(
+    (id: string, mailbox: NoteMailbox) => {
+      const note = notes.find((candidate) => candidate.id === id);
+      if (!note || note.mailbox === mailbox) {
+        return;
+      }
+      triggerButtonHaptic();
+      moveNote(id, mailbox);
+    },
+    [moveNote, notes],
+  );
+
+  const mailboxFromDropPoint = useCallback(
+    (moveX: number, moveY: number): NoteMailbox | null => {
+      if (moveY > 170) {
+        return null;
+      }
+      const third = width / MAILBOX_OPTIONS.length;
+      const index = Math.min(MAILBOX_OPTIONS.length - 1, Math.max(0, Math.floor(moveX / third)));
+      return MAILBOX_OPTIONS[index]?.key ?? null;
+    },
+    [width],
+  );
 
   const handleLikeDelta = useCallback(
     (delta: number) => {
@@ -130,6 +195,40 @@ export const AllNotesScreen = () => {
       setLikeScore(selectedNote.id, delta);
     },
     [selectedNote, setLikeScore],
+  );
+
+  const renderMailboxControls = () => (
+    <View style={styles.mailboxRow}>
+      {MAILBOX_OPTIONS.map((mailbox) => {
+        const active = activeMailbox === mailbox.key;
+        const count = mailboxCounts[mailbox.key];
+        return (
+          <Pressable
+            key={mailbox.key}
+            style={[
+              styles.mailboxButton,
+              {
+                backgroundColor: active ? colors.sidebarItemActiveBackground : colors.card,
+                borderColor: draggingNoteId ? colors.sidebarItemActiveBackground : active ? colors.sidebarItemActiveBackground : colors.border,
+              },
+            ]}
+            onPress={() => {
+              triggerButtonHaptic();
+              setActiveMailbox(mailbox.key);
+            }}
+          >
+            <Ionicons
+              name={mailbox.icon}
+              size={20}
+              color={active ? colors.sidebarTextActive : colors.text}
+            />
+            <Text style={[styles.mailboxCount, { color: active ? colors.sidebarTextActive : colors.mutedText }]}>
+              {count}
+            </Text>
+          </Pressable>
+        );
+      })}
+    </View>
   );
 
   const renderSortControls = () => (
@@ -169,17 +268,51 @@ export const AllNotesScreen = () => {
     </View>
   );
 
-  const renderMobileNote = ({ item }: { item: Note }) => (
-    <View style={[styles.card, { backgroundColor: colors.card, shadowColor: colors.iconShadow }]}>
-      <Text style={[styles.content, { color: colors.text }]} numberOfLines={3}>
-        {item.content}
-      </Text>
-      <View style={styles.metaRow}>
-        <Text style={[styles.meta, { color: colors.mutedText }]}>{formatDateTime(item.createdAt, dateFormat)}</Text>
-        <Text style={[styles.meta, { color: colors.mutedText }]}>{formatLikeScore(item.likeScore)}</Text>
+  const renderMobileNote = ({ item }: { item: Note }) => {
+    const dragging = draggingNoteId === item.id;
+    const panResponder = PanResponder.create({
+      onMoveShouldSetPanResponder: () => dragging,
+      onPanResponderRelease: (_, gesture) => {
+        const targetMailbox = mailboxFromDropPoint(gesture.moveX, gesture.moveY);
+        if (targetMailbox) {
+          handleDropNote(item.id, targetMailbox);
+        }
+        setDraggingNoteId(null);
+      },
+      onPanResponderTerminate: () => {
+        setDraggingNoteId(null);
+      },
+    });
+
+    return (
+      <View {...panResponder.panHandlers}>
+        <Pressable
+          style={[
+            styles.card,
+            {
+              backgroundColor: colors.card,
+              shadowColor: colors.iconShadow,
+              borderColor: dragging ? colors.sidebarItemActiveBackground : 'transparent',
+              opacity: dragging ? 0.82 : 1,
+            },
+          ]}
+          onLongPress={() => {
+            triggerButtonHaptic();
+            setDraggingNoteId(item.id);
+          }}
+          delayLongPress={220}
+        >
+          <Text style={[styles.content, { color: colors.text }]} numberOfLines={3}>
+            {item.content || t('allNotes.detail.emptyContent')}
+          </Text>
+          <View style={styles.metaRow}>
+            <Text style={[styles.meta, { color: colors.mutedText }]}>{formatDateTime(item.createdAt, dateFormat)}</Text>
+            <Text style={[styles.meta, { color: colors.mutedText }]}>{formatLikeScore(item.likeScore)}</Text>
+          </View>
+        </Pressable>
       </View>
-    </View>
-  );
+    );
+  };
 
   const renderDesktopNote = ({ item }: { item: Note }) => {
     const selected = selectedNote?.id === item.id;
@@ -219,25 +352,25 @@ export const AllNotesScreen = () => {
           <View>
             <Text style={[styles.desktopTitle, { color: colors.text }]}>{t('allNotes.organizer.title')}</Text>
             <Text style={[styles.desktopSubtitle, { color: colors.mutedText }]}>
-              {t('allNotes.organizer.subtitle', { count: notes.length })}
+              {t('allNotes.organizer.subtitle', { count: filtered.length })}
             </Text>
           </View>
           <View style={styles.summaryRow}>
             <SummaryItem
               label={t('allNotes.organizer.total')}
-              value={notes.length}
+              value={filtered.length}
               color={colors.text}
               mutedColor={colors.mutedText}
             />
             <SummaryItem
               label={t('allNotes.organizer.liked')}
-              value={notes.filter((note) => note.likeScore > 0).length}
+              value={filtered.filter((note) => note.likeScore > 0).length}
               color={colors.text}
               mutedColor={colors.mutedText}
             />
             <SummaryItem
               label={t('allNotes.organizer.words')}
-              value={notes.reduce((total, note) => total + note.wordCount, 0)}
+              value={filtered.reduce((total, note) => total + note.wordCount, 0)}
               color={colors.text}
               mutedColor={colors.mutedText}
             />
@@ -247,6 +380,7 @@ export const AllNotesScreen = () => {
         <View style={styles.desktopBody}>
           <View style={[styles.desktopListPane, { borderColor: colors.border, backgroundColor: colors.surface }]}>
             <View style={styles.desktopSearchBlock}>
+              {renderMailboxControls()}
               <TextInput
                 placeholder={t('allNotes.searchPlaceholder')}
                 placeholderTextColor={colors.mutedText}
@@ -303,6 +437,23 @@ export const AllNotesScreen = () => {
                       backgroundColor={colors.card}
                       iconColor={colors.text}
                     />
+                    {selectedNote.mailbox === 'inbox' ? (
+                      <IconAction
+                        icon="archive-outline"
+                        onPress={() => handleMoveSelected('archive')}
+                        borderColor={colors.border}
+                        backgroundColor={colors.card}
+                        iconColor={colors.text}
+                      />
+                    ) : (
+                      <IconAction
+                        icon="mail-outline"
+                        onPress={() => handleMoveSelected('inbox')}
+                        borderColor={colors.border}
+                        backgroundColor={colors.card}
+                        iconColor={colors.text}
+                      />
+                    )}
                     <IconAction
                       icon="trash-outline"
                       onPress={handleDeleteSelected}
@@ -395,6 +546,7 @@ export const AllNotesScreen = () => {
   return (
     <View style={[styles.container, { backgroundColor: colors.background }]}>
       <View style={styles.searchRow}>
+        {renderMailboxControls()}
         <TextInput
           placeholder={t('allNotes.searchPlaceholder')}
           placeholderTextColor={colors.mutedText}
@@ -505,11 +657,30 @@ const styles = StyleSheet.create({
   sortChipText: {
     fontWeight: '600',
   },
+  mailboxRow: {
+    flexDirection: 'row',
+    gap: 8,
+  },
+  mailboxButton: {
+    flex: 1,
+    minHeight: 44,
+    borderRadius: 12,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    flexDirection: 'row',
+    gap: 6,
+  },
+  mailboxCount: {
+    fontSize: 12,
+    fontWeight: '800',
+  },
   list: {
     gap: 12,
   },
   card: {
     borderRadius: 16,
+    borderWidth: 1,
     padding: 18,
     shadowColor: '#000',
     shadowOpacity: 0.04,

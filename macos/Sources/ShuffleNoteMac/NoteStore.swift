@@ -33,7 +33,9 @@ final class NoteStore: ObservableObject {
 
   @discardableResult
   func createBlankNote() -> Note? {
-    if let existingBlankNote = notes.first(where: { $0.content.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }) {
+    if let existingBlankNote = notes.first(where: {
+      $0.mailbox == .inbox && $0.content.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }) {
       return existingBlankNote
     }
 
@@ -49,6 +51,7 @@ final class NoteStore: ObservableObject {
       createdAt: now,
       updatedAt: now,
       likeScore: 0,
+      mailbox: .inbox,
       characterCount: counts.characters,
       wordCount: counts.words,
       quickInputX: nil,
@@ -58,8 +61,8 @@ final class NoteStore: ObservableObject {
     execute(
       """
       INSERT OR REPLACE INTO notes
-      (id, content, createdAt, updatedAt, likeScore, characterCount, wordCount)
-      VALUES (?, ?, ?, ?, ?, ?, ?)
+      (id, content, createdAt, updatedAt, likeScore, mailbox, characterCount, wordCount)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?)
       """,
       bindings: [
         .text(note.id),
@@ -67,6 +70,7 @@ final class NoteStore: ObservableObject {
         .int64(note.createdAt),
         .int64(note.updatedAt),
         .int(note.likeScore),
+        .text(note.mailbox.rawValue),
         .int(note.characterCount),
         .int(note.wordCount)
       ]
@@ -100,6 +104,28 @@ final class NoteStore: ObservableObject {
   }
 
   func deleteNote(id: String) {
+    moveNote(id: id, to: .trash)
+  }
+
+  func moveNote(id: String, to mailbox: NoteMailbox) {
+    execute(
+      """
+      UPDATE notes
+      SET mailbox = ?,
+          updatedAt = ?
+      WHERE id = ?
+      """,
+      bindings: [
+        .text(mailbox.rawValue),
+        .int64(currentTimestamp()),
+        .text(id)
+      ]
+    )
+    reload()
+    notifyLocalNotesChanged()
+  }
+
+  func permanentlyDeleteNote(id: String) {
     let deletedAt = currentTimestamp()
     execute("DELETE FROM notes WHERE id = ?", bindings: [.text(id)])
     execute(
@@ -190,13 +216,14 @@ final class NoteStore: ObservableObject {
       execute(
         """
         INSERT INTO notes
-        (id, content, createdAt, updatedAt, likeScore, characterCount, wordCount)
-        VALUES (?, ?, ?, ?, ?, ?, ?)
+        (id, content, createdAt, updatedAt, likeScore, mailbox, characterCount, wordCount)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?)
         ON CONFLICT(id) DO UPDATE SET
           content = excluded.content,
           createdAt = excluded.createdAt,
           updatedAt = excluded.updatedAt,
           likeScore = excluded.likeScore,
+          mailbox = excluded.mailbox,
           characterCount = excluded.characterCount,
           wordCount = excluded.wordCount
         WHERE excluded.updatedAt >= notes.updatedAt
@@ -207,6 +234,7 @@ final class NoteStore: ObservableObject {
           .int64(snapshot.createdAt),
           .int64(snapshot.updatedAt),
           .int(snapshot.likeScore),
+          .text(snapshot.mailbox.rawValue),
           .int(snapshot.characterCount),
           .int(snapshot.wordCount)
         ]
@@ -261,6 +289,7 @@ final class NoteStore: ObservableObject {
         createdAt INTEGER NOT NULL,
         updatedAt INTEGER NOT NULL DEFAULT 0,
         likeScore INTEGER DEFAULT 0,
+        mailbox TEXT NOT NULL DEFAULT 'inbox',
         latitude REAL,
         longitude REAL,
         characterCount INTEGER DEFAULT 0,
@@ -284,6 +313,18 @@ final class NoteStore: ObservableObject {
     if !columns.contains("quickInputY") {
       exec("ALTER TABLE notes ADD COLUMN quickInputY REAL;")
     }
+
+    if !columns.contains("mailbox") {
+      exec("ALTER TABLE notes ADD COLUMN mailbox TEXT NOT NULL DEFAULT 'inbox';")
+    }
+
+    execute(
+      """
+      UPDATE notes
+      SET mailbox = 'inbox'
+      WHERE mailbox IS NULL OR mailbox NOT IN ('inbox', 'archive', 'trash')
+      """
+    )
   }
 
   private func noteTableColumns() -> Set<String> {
@@ -303,7 +344,7 @@ final class NoteStore: ObservableObject {
   private func fetchNotes() -> [Note] {
     var statement: OpaquePointer?
     let sql = """
-    SELECT id, content, createdAt, updatedAt, likeScore, characterCount, wordCount, quickInputX, quickInputY
+    SELECT id, content, createdAt, updatedAt, likeScore, mailbox, characterCount, wordCount, quickInputX, quickInputY
     FROM notes
     ORDER BY createdAt DESC
     """
@@ -320,10 +361,11 @@ final class NoteStore: ObservableObject {
       let createdAt = sqlite3_column_int64(statement, 2)
       let updatedAt = sqlite3_column_int64(statement, 3)
       let likeScore = Int(sqlite3_column_int(statement, 4))
-      let characterCount = Int(sqlite3_column_int(statement, 5))
-      let wordCount = Int(sqlite3_column_int(statement, 6))
-      let quickInputX = columnDouble(statement, 7)
-      let quickInputY = columnDouble(statement, 8)
+      let mailbox = NoteMailbox.normalized(columnText(statement, 5))
+      let characterCount = Int(sqlite3_column_int(statement, 6))
+      let wordCount = Int(sqlite3_column_int(statement, 7))
+      let quickInputX = columnDouble(statement, 8)
+      let quickInputY = columnDouble(statement, 9)
 
       result.append(
         Note(
@@ -332,6 +374,7 @@ final class NoteStore: ObservableObject {
           createdAt: createdAt,
           updatedAt: updatedAt,
           likeScore: likeScore,
+          mailbox: mailbox,
           characterCount: characterCount,
           wordCount: wordCount,
           quickInputX: quickInputX,
@@ -366,6 +409,10 @@ final class NoteStore: ObservableObject {
     if sqlite3_step(statement) != SQLITE_DONE {
       assertionFailure(lastErrorMessage)
     }
+  }
+
+  private func execute(_ sql: String) {
+    execute(sql, bindings: [])
   }
 
   private func bind(_ binding: SQLiteBinding, to statement: OpaquePointer?, at index: Int32) {
