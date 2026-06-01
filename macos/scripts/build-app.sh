@@ -5,7 +5,8 @@ ROOT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 PROJECT_DIR="$(cd "$ROOT_DIR/.." && pwd)"
 APP_DIR="$ROOT_DIR/build/ShuffleNoteMac.app"
 EXECUTABLE="$ROOT_DIR/.build/release/ShuffleNoteMac"
-ENTITLEMENTS="$ROOT_DIR/ShuffleNoteMac.entitlements"
+DEVELOPMENT_ENTITLEMENTS="$ROOT_DIR/ShuffleNoteMac.entitlements"
+APP_STORE_ENTITLEMENTS="$ROOT_DIR/ShuffleNoteMac.AppStore.entitlements"
 BUNDLE_IDENTIFIER="${BUNDLE_IDENTIFIER:-com.whitehander.shufflenote}"
 CLOUDKIT_CONTAINER_IDENTIFIER="${CLOUDKIT_CONTAINER_IDENTIFIER:-iCloud.com.whitehander.shufflenote}"
 DEVELOPMENT_TEAM="${DEVELOPMENT_TEAM:-52S49Y5M5W}"
@@ -23,6 +24,7 @@ BUNDLE_VERSION="${BUNDLE_VERSION:-$(
   /usr/bin/python3 -c 'import json, sys; print(json.load(open(sys.argv[1]))["expo"]["ios"]["buildNumber"])' "$PROJECT_DIR/app.json" 2>/dev/null || printf "2"
 )}"
 SHUFFLENOTE_ENABLE_ICLOUD_SIGNING="${SHUFFLENOTE_ENABLE_ICLOUD_SIGNING:-0}"
+SHUFFLENOTE_SIGNING_MODE="${SHUFFLENOTE_SIGNING_MODE:-development}"
 PROVISIONING_PROFILE="${PROVISIONING_PROFILE:-}"
 CODESIGN_IDENTITY="${CODESIGN_IDENTITY:-}"
 
@@ -31,11 +33,17 @@ first_apple_development_identity() {
     awk -F '"' '/"Apple Development:/ { print $2; exit }'
 }
 
+first_apple_distribution_identity() {
+  security find-identity -p codesigning -v 2>/dev/null |
+    awk -F '"' '/"Apple Distribution:/ { print $2; exit }'
+}
+
 profile_matches() {
   local profile_plist="$1"
   local application_identifier
   local platforms
   local containers
+  local cloudkit_environments
   local name
   local devices
 
@@ -46,19 +54,32 @@ profile_matches() {
   )"
   [[ "$application_identifier" == "$DEVELOPMENT_TEAM.$BUNDLE_IDENTIFIER" ]] || return 1
 
-  name="$(/usr/libexec/PlistBuddy -c "Print :Name" "$profile_plist" 2>/dev/null || true)"
-  [[ "$name" != *"CATALYST"* && "$name" != *"App Store"* ]] || return 1
-
   platforms="$(/usr/libexec/PlistBuddy -c "Print :Platform" "$profile_plist" 2>/dev/null || true)"
   [[ "$platforms" == *"OSX"* ]] || return 1
 
+  name="$(/usr/libexec/PlistBuddy -c "Print :Name" "$profile_plist" 2>/dev/null || true)"
   devices="$(/usr/libexec/PlistBuddy -c "Print :ProvisionedDevices" "$profile_plist" 2>/dev/null || true)"
-  [[ -z "$MAC_PROVISIONING_UDID" || "$devices" == *"$MAC_PROVISIONING_UDID"* ]] || return 1
+
+  if [[ "$SHUFFLENOTE_SIGNING_MODE" == "app-store" ]]; then
+    [[ -z "$devices" ]] || return 1
+  else
+    [[ "$name" != *"CATALYST"* && "$name" != *"App Store"* ]] || return 1
+    [[ -z "$MAC_PROVISIONING_UDID" || "$devices" == *"$MAC_PROVISIONING_UDID"* ]] || return 1
+  fi
 
   containers="$(
     /usr/libexec/PlistBuddy -c "Print :Entitlements:com.apple.developer.icloud-container-identifiers" "$profile_plist" 2>/dev/null || true
   )"
-  [[ "$containers" == *"$CLOUDKIT_CONTAINER_IDENTIFIER"* ]]
+  [[ "$containers" == *"$CLOUDKIT_CONTAINER_IDENTIFIER"* ]] || return 1
+
+  cloudkit_environments="$(
+    /usr/libexec/PlistBuddy -c "Print :Entitlements:com.apple.developer.icloud-container-environment" "$profile_plist" 2>/dev/null || true
+  )"
+  if [[ "$SHUFFLENOTE_SIGNING_MODE" == "app-store" ]]; then
+    [[ "$cloudkit_environments" == *"Production"* ]]
+  else
+    [[ "$cloudkit_environments" == *"Development"* ]]
+  fi
 }
 
 find_matching_profile() {
@@ -107,9 +128,18 @@ validate_profile() {
 }
 
 if [[ -z "$CODESIGN_IDENTITY" && "$SHUFFLENOTE_ENABLE_ICLOUD_SIGNING" == "1" ]]; then
-  CODESIGN_IDENTITY="$(first_apple_development_identity)"
+  if [[ "$SHUFFLENOTE_SIGNING_MODE" == "app-store" ]]; then
+    CODESIGN_IDENTITY="$(first_apple_distribution_identity)"
+  else
+    CODESIGN_IDENTITY="$(first_apple_development_identity)"
+  fi
 fi
 CODESIGN_IDENTITY="${CODESIGN_IDENTITY:--}"
+if [[ "$SHUFFLENOTE_SIGNING_MODE" == "app-store" ]]; then
+  ENTITLEMENTS="${ENTITLEMENTS:-$APP_STORE_ENTITLEMENTS}"
+else
+  ENTITLEMENTS="${ENTITLEMENTS:-$DEVELOPMENT_ENTITLEMENTS}"
+fi
 
 cd "$ROOT_DIR"
 swift build -c release
@@ -170,7 +200,7 @@ The provisioning profile does not match this Mac build:
 $PROVISIONING_PROFILE
 
 Expected team $DEVELOPMENT_TEAM, bundle $BUNDLE_IDENTIFIER, platform OSX,
-container $CLOUDKIT_CONTAINER_IDENTIFIER, and Mac UDID $MAC_PROVISIONING_UDID.
+container $CLOUDKIT_CONTAINER_IDENTIFIER, and signing mode $SHUFFLENOTE_SIGNING_MODE.
 EOF
     exit 1
   fi
@@ -178,7 +208,7 @@ EOF
   if [[ -z "$PROVISIONING_PROFILE" || ! -f "$PROVISIONING_PROFILE" ]]; then
     cat >&2 <<EOF
 No macOS iCloud provisioning profile found for $BUNDLE_IDENTIFIER.
-Download a MAC_APP_DEVELOPMENT profile for team $DEVELOPMENT_TEAM and container $CLOUDKIT_CONTAINER_IDENTIFIER,
+Download a matching macOS profile for team $DEVELOPMENT_TEAM and container $CLOUDKIT_CONTAINER_IDENTIFIER,
 set PROVISIONING_PROFILE=/absolute/path/to/profile, or run with CODESIGN_IDENTITY=- SHUFFLENOTE_ENABLE_ICLOUD_SIGNING=0 for an ad-hoc local build.
 EOF
     exit 1

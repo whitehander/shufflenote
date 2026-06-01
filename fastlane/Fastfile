@@ -12,6 +12,8 @@ PROJECT_ROOT = File.expand_path("..", __dir__)
 STORE_CONFIG_PATH = File.join(PROJECT_ROOT, "store.config.json")
 APP_CONFIG_PATH = File.join(PROJECT_ROOT, "app.json")
 FASTLANE_SCREENSHOTS_PATH = File.expand_path("screenshots", __dir__)
+FASTLANE_MAC_SCREENSHOTS_PATH = File.expand_path("screenshots-macos", __dir__)
+APP_PRIVACY_DETAILS_PATH = File.join(PROJECT_ROOT, "fastlane", "app_privacy_details.json")
 APP_IDENTIFIER = "com.whitehander.shufflenote"
 APP_LOCALE = ENV.fetch("SN_FASTLANE_LOCALE", "ko")
 APP_PRICE_BASE_TERRITORY = ENV.fetch("SN_PRICE_BASE_TERRITORY", "USA")
@@ -361,6 +363,30 @@ def ensure_free_pricing!
   UI.success("App Store pricing set to free")
 end
 
+def app_privacy_details_config
+  UI.user_error!("Missing app privacy details JSON: #{APP_PRIVACY_DETAILS_PATH}") unless File.exist?(APP_PRIVACY_DETAILS_PATH)
+
+  JSON.parse(File.read(APP_PRIVACY_DETAILS_PATH))
+end
+
+def ensure_app_privacy_details!
+  app_privacy_details_config
+
+  username = first_env("FASTLANE_USER", "FASTLANE_APPLE_ID")
+  unless present?(username)
+    UI.important("Skipping App Privacy Details upload; FASTLANE_USER or FASTLANE_APPLE_ID is required for this App Store Connect endpoint")
+    return
+  end
+
+  upload_app_privacy_details_to_app_store(
+    username: username,
+    app_identifier: APP_IDENTIFIER,
+    team_id: first_env("FASTLANE_ITC_TEAM_ID"),
+    team_name: first_env("FASTLANE_ITC_TEAM_NAME"),
+    json_path: APP_PRIVACY_DETAILS_PATH
+  )
+end
+
 def app_store_versions(token, app_id)
   status, body = app_store_connect_request(
     :get,
@@ -425,14 +451,14 @@ def review_information(config)
   }.delete_if { |_key, value| !present?(value) }
 end
 
-def deliver_base_options
+def deliver_base_options(platform: "ios")
   config, _info = configured_store_info
   categories = Array(config.dig("apple", "categories"))
 
   {
     app_identifier: APP_IDENTIFIER,
     app_version: app_version(config),
-    platform: "ios",
+    platform: platform,
     name: localized_values("title"),
     subtitle: localized_values("subtitle"),
     promotional_text: localized_values("promoText"),
@@ -446,8 +472,10 @@ def deliver_base_options
     primary_category: categories[0],
     secondary_category: categories[1],
     app_review_information: review_information(config),
+    app_rating_config_path: File.join(PROJECT_ROOT, "fastlane", "age_rating.json"),
     submission_information: {
       export_compliance_uses_encryption: false,
+      content_rights_contains_third_party_content: false,
     },
     automatic_release: config.dig("apple", "release", "automaticRelease") == true,
     force: true,
@@ -457,12 +485,15 @@ def deliver_base_options
   }.merge(auth_options).delete_if { |_key, value| value.nil? }
 end
 
-def prepare_screenshots!(required: false)
+IOS_SCREENSHOT_DEVICES = ["APP_IPHONE_67", "APP_IPAD_PRO_3GEN_129"].freeze
+
+def prepare_screenshots!(required: false, device: IOS_SCREENSHOT_DEVICES, target_path: FASTLANE_SCREENSHOTS_PATH)
   _config, info = configured_store_info
-  screenshot_paths = Array(info.dig("screenshots", "APP_IPHONE_67"))
+  devices = Array(device)
+  screenshot_paths = devices.flat_map { |device_name| Array(info.dig("screenshots", device_name)) }
 
   if screenshot_paths.empty?
-    message = "No APP_IPHONE_67 screenshots configured in store.config.json"
+    message = "No #{devices.join(", ")} screenshots configured in store.config.json"
     required ? UI.user_error!(message) : UI.important("#{message}; skipping screenshot upload")
     return nil
   end
@@ -474,7 +505,7 @@ def prepare_screenshots!(required: false)
     return nil
   end
 
-  locale_dir = File.join(FASTLANE_SCREENSHOTS_PATH, APP_LOCALE)
+  locale_dir = File.join(target_path, APP_LOCALE)
   FileUtils.rm_rf(locale_dir)
   FileUtils.mkdir_p(locale_dir)
 
@@ -484,11 +515,11 @@ def prepare_screenshots!(required: false)
     FileUtils.cp(source, target)
   end
 
-  FASTLANE_SCREENSHOTS_PATH
+  target_path
 end
 
-def with_screenshots(options, required: false)
-  screenshots_path = prepare_screenshots!(required: required)
+def with_screenshots(options, required: false, device: IOS_SCREENSHOT_DEVICES, target_path: FASTLANE_SCREENSHOTS_PATH)
+  screenshots_path = prepare_screenshots!(required: required, device: device, target_path: target_path)
 
   if screenshots_path
     options.merge(
@@ -515,6 +546,20 @@ def resolve_ipa(lane_options, required: false)
   ipa_path
 end
 
+def resolve_pkg(lane_options, required: false)
+  pkg = lane_options[:pkg] || ENV["SN_PKG_PATH"]
+
+  if !present?(pkg)
+    UI.user_error!("Pass pkg:/absolute/path/to/app.pkg or set SN_PKG_PATH") if required
+    return nil
+  end
+
+  pkg_path = project_path(pkg)
+  UI.user_error!("PKG does not exist: #{pkg_path}") unless File.exist?(pkg_path)
+
+  pkg_path
+end
+
 platform :ios do
   desc "Capture simulator screenshots and generate App Store promotional images"
   lane :screenshots do
@@ -538,6 +583,7 @@ platform :ios do
   lane :metadata do
     ensure_app_store_auth!
     ensure_app_record!
+    ensure_app_privacy_details!
     options = with_screenshots(deliver_base_options, required: false)
     deliver(options.merge(skip_binary_upload: true, submit_for_review: false))
   end
@@ -563,6 +609,13 @@ platform :ios do
     ensure_free_pricing!
   end
 
+  desc "Publish App Store app privacy details"
+  lane :privacy do
+    ensure_app_store_auth!
+    ensure_app_record!
+    ensure_app_privacy_details!
+  end
+
   desc "Upload a locally archived IPA to App Store Connect without submitting for review"
   lane :upload do |lane_options|
     ensure_app_store_auth!
@@ -577,12 +630,71 @@ platform :ios do
     ensure_app_store_auth!
     ensure_app_record!
     ensure_free_pricing!
+    ensure_app_privacy_details!
 
     ipa = resolve_ipa(lane_options, required: false)
     options = with_screenshots(deliver_base_options, required: false)
 
     if ipa
       deliver(options.merge(ipa: ipa, submit_for_review: true))
+    else
+      build_number = lane_options[:build_number] || ENV["SN_BUILD_NUMBER"]
+      review_options = options.merge(skip_binary_upload: true, submit_for_review: true)
+      review_options[:build_number] = build_number if present?(build_number)
+      deliver(review_options)
+    end
+  end
+end
+
+platform :mac do
+  desc "Upload macOS App Store metadata and screenshots only"
+  lane :metadata do
+    ensure_app_store_auth!
+    ensure_app_record!
+    ensure_mac_app_store_version!
+    ensure_app_privacy_details!
+    options = with_screenshots(
+      deliver_base_options(platform: "osx"),
+      required: false,
+      device: "APP_DESKTOP",
+      target_path: FASTLANE_MAC_SCREENSHOTS_PATH
+    )
+    deliver(options.merge(skip_binary_upload: true, submit_for_review: false))
+  end
+
+  desc "Upload a locally packaged macOS PKG to App Store Connect without submitting for review"
+  lane :upload do |lane_options|
+    ensure_app_store_auth!
+    ensure_app_record!
+    ensure_mac_app_store_version!
+    pkg = resolve_pkg(lane_options, required: true)
+    options = with_screenshots(
+      deliver_base_options(platform: "osx"),
+      required: false,
+      device: "APP_DESKTOP",
+      target_path: FASTLANE_MAC_SCREENSHOTS_PATH
+    )
+    deliver(options.merge(pkg: pkg, submit_for_review: false))
+  end
+
+  desc "Submit an uploaded macOS build, or upload a PKG and submit it, for App Review"
+  lane :submit_review do |lane_options|
+    ensure_app_store_auth!
+    ensure_app_record!
+    ensure_mac_app_store_version!
+    ensure_free_pricing!
+    ensure_app_privacy_details!
+
+    pkg = resolve_pkg(lane_options, required: false)
+    options = with_screenshots(
+      deliver_base_options(platform: "osx"),
+      required: false,
+      device: "APP_DESKTOP",
+      target_path: FASTLANE_MAC_SCREENSHOTS_PATH
+    )
+
+    if pkg
+      deliver(options.merge(pkg: pkg, submit_for_review: true))
     else
       build_number = lane_options[:build_number] || ENV["SN_BUILD_NUMBER"]
       review_options = options.merge(skip_binary_upload: true, submit_for_review: true)

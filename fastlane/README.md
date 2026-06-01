@@ -63,6 +63,14 @@ Verify the same App Store app record has the macOS platform version
 
 Ensure the App Store app has free pricing configured
 
+### ios privacy
+
+```sh
+[bundle exec] fastlane ios privacy
+```
+
+Publish App Store app privacy details
+
 ### ios upload
 
 ```sh
@@ -78,6 +86,35 @@ Upload a locally archived IPA to App Store Connect without submitting for review
 ```
 
 Submit an uploaded build, or upload an IPA and submit it, for App Review
+
+----
+
+
+## Mac
+
+### mac metadata
+
+```sh
+[bundle exec] fastlane mac metadata
+```
+
+Upload macOS App Store metadata and screenshots only
+
+### mac upload
+
+```sh
+[bundle exec] fastlane mac upload
+```
+
+Upload a locally packaged macOS PKG to App Store Connect without submitting for review
+
+### mac submit_review
+
+```sh
+[bundle exec] fastlane mac submit_review
+```
+
+Submit an uploaded macOS build, or upload a PKG and submit it, for App Review
 
 ----
 

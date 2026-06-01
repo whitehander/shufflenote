@@ -18,9 +18,9 @@
     },
     "ios": {
       "supportsTablet": true,
-      "buildNumber": "2",
+      "buildNumber": "3",
       "entitlements": {
-        "aps-environment": "development",
+        "aps-environment": "production",
         "com.apple.developer.icloud-container-identifiers": [
           "iCloud.com.whitehander.shufflenote"
         ],
