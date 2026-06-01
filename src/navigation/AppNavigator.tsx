@@ -37,6 +37,7 @@ type MainRouteKey = typeof MAIN_ROUTES[number]['key'];
 type RouteKey = MainRouteKey | 'settings';
 
 type NewNoteHandler = (() => void) | null;
+type DeleteNoteHandler = (() => void) | null;
 
 const SIDEBAR_WIDTH = 180;
 const DESKTOP_SIDEBAR_WIDTH = 220;
@@ -50,9 +51,11 @@ export const AppNavigator = () => {
     const initialWidth = Dimensions.get('window').width;
     return initialWidth >= DESKTOP_BREAKPOINT ? 'all' : 'writing';
   });
+  const [editingNoteId, setEditingNoteId] = useState<string | null>(null);
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const translateX = useRef(new Animated.Value(-SIDEBAR_WIDTH)).current;
   const newNoteHandler = useRef<NewNoteHandler>(null);
+  const deleteNoteHandler = useRef<DeleteNoteHandler>(null);
   const lastBackgroundTime = useRef<number | null>(null);
 
   const hydrate = useNotesStore((state) => state.hydrate);
@@ -94,6 +97,25 @@ export const AppNavigator = () => {
     newNoteHandler.current = handler;
   }, []);
 
+  const registerDeleteNoteHandler = useCallback((handler: DeleteNoteHandler) => {
+    deleteNoteHandler.current = handler;
+  }, []);
+
+  const clearEditingNote = useCallback(() => {
+    setEditingNoteId(null);
+  }, []);
+
+  const handleEditNote = useCallback(
+    (noteId: string) => {
+      setEditingNoteId(noteId);
+      setActiveRoute('writing');
+      if (!isDesktopLayout) {
+        closeSidebar();
+      }
+    },
+    [closeSidebar, isDesktopLayout],
+  );
+
   const handleRouteChange = useCallback(
     (route: RouteKey) => {
       setActiveRoute(route);
@@ -105,6 +127,7 @@ export const AppNavigator = () => {
   );
 
   const triggerNewNote = useCallback(() => {
+    setEditingNoteId(null);
     if (activeRoute !== 'writing') {
       setActiveRoute('writing');
       if (!isDesktopLayout) {
@@ -118,6 +141,13 @@ export const AppNavigator = () => {
     }
     newNoteHandler.current?.();
   }, [activeRoute, closeSidebar, isDesktopLayout]);
+
+  const triggerDeleteNote = useCallback(() => {
+    if (activeRoute !== 'writing') {
+      return;
+    }
+    deleteNoteHandler.current?.();
+  }, [activeRoute]);
 
   const panResponder = useMemo(
     () =>
@@ -179,19 +209,40 @@ export const AppNavigator = () => {
   const renderActiveRoute = useCallback(() => {
     switch (activeRoute) {
       case 'writing':
-        return <WritingScreen registerNewNoteHandler={registerNewNoteHandler} />;
+        return (
+          <WritingScreen
+            editingNoteId={editingNoteId}
+            onEditingNoteCleared={clearEditingNote}
+            registerDeleteNoteHandler={registerDeleteNoteHandler}
+            registerNewNoteHandler={registerNewNoteHandler}
+          />
+        );
       case 'shuffle':
         return <ShuffleScreen />;
       case 'ranking':
         return <RankingScreen />;
       case 'all':
-        return <AllNotesScreen />;
+        return <AllNotesScreen onEditNote={handleEditNote} />;
       case 'settings':
         return <SettingsScreen />;
       default:
-        return <WritingScreen registerNewNoteHandler={registerNewNoteHandler} />;
+        return (
+          <WritingScreen
+            editingNoteId={editingNoteId}
+            onEditingNoteCleared={clearEditingNote}
+            registerDeleteNoteHandler={registerDeleteNoteHandler}
+            registerNewNoteHandler={registerNewNoteHandler}
+          />
+        );
     }
-  }, [activeRoute, registerNewNoteHandler]);
+  }, [
+    activeRoute,
+    clearEditingNote,
+    editingNoteId,
+    handleEditNote,
+    registerDeleteNoteHandler,
+    registerNewNoteHandler,
+  ]);
 
   useEffect(() => {
     const subscription = AppState.addEventListener('change', (nextState) => {
@@ -478,28 +529,54 @@ export const AppNavigator = () => {
           </GlassSurface>
           <View style={styles.topBarTitleWrapper} />
           {showNewNote ? (
-            <GlassSurface
-              colorScheme={mode}
-              fallbackStyle={{
-                backgroundColor: colors.glassControlFallback,
-                borderColor: colors.glassBorder,
-              }}
-              glassEffectStyle="regular"
-              isInteractive
-              style={[styles.iconGlass, { borderColor: colors.glassBorder }]}
-              tintColor={colors.glassTint}
-            >
-              <TouchableOpacity
-                onPress={() => {
-                  triggerButtonHaptic();
-                  triggerNewNote();
+            <View style={styles.topBarActions}>
+              {activeRoute === 'writing' && (
+                <GlassSurface
+                  colorScheme={mode}
+                  fallbackStyle={{
+                    backgroundColor: colors.glassControlFallback,
+                    borderColor: colors.glassBorder,
+                  }}
+                  glassEffectStyle="regular"
+                  isInteractive
+                  style={[styles.iconGlass, { borderColor: colors.glassBorder }]}
+                  tintColor={colors.glassTint}
+                >
+                  <TouchableOpacity
+                    onPress={() => {
+                      triggerButtonHaptic();
+                      triggerDeleteNote();
+                    }}
+                    style={styles.iconButton}
+                    hitSlop={16}
+                  >
+                    <Ionicons name="trash-outline" size={24} color="#dc2626" />
+                  </TouchableOpacity>
+                </GlassSurface>
+              )}
+              <GlassSurface
+                colorScheme={mode}
+                fallbackStyle={{
+                  backgroundColor: colors.glassControlFallback,
+                  borderColor: colors.glassBorder,
                 }}
-                style={styles.iconButton}
-                hitSlop={16}
+                glassEffectStyle="regular"
+                isInteractive
+                style={[styles.iconGlass, { borderColor: colors.glassBorder }]}
+                tintColor={colors.glassTint}
               >
-                <Ionicons name="add-circle" size={28} color={colors.text} />
-              </TouchableOpacity>
-            </GlassSurface>
+                <TouchableOpacity
+                  onPress={() => {
+                    triggerButtonHaptic();
+                    triggerNewNote();
+                  }}
+                  style={styles.iconButton}
+                  hitSlop={16}
+                >
+                  <Ionicons name="add-circle" size={28} color={colors.text} />
+                </TouchableOpacity>
+              </GlassSurface>
+            </View>
           ) : (
             <View style={styles.iconButtonPlaceholder} />
           )}
@@ -621,6 +698,11 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     paddingHorizontal: 12,
+  },
+  topBarActions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
   },
   topBarTitle: {
     fontSize: 16,

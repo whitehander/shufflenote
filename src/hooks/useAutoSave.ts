@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { AppState } from 'react-native';
 import { DEFAULT_AUTO_SAVE_INTERVAL } from '@/constants';
 
@@ -11,28 +11,36 @@ interface AutoSaveOptions {
 export const useAutoSave = ({ interval = DEFAULT_AUTO_SAVE_INTERVAL, enabled = true, onSave }: AutoSaveOptions) => {
   const [remaining, setRemaining] = useState(interval);
   const timerRef = useRef<ReturnType<typeof setInterval> | undefined>(undefined);
+  const onSaveRef = useRef(onSave);
   const appState = useRef(AppState.currentState);
 
-  const clearTimer = () => {
+  useEffect(() => {
+    onSaveRef.current = onSave;
+  }, [onSave]);
+
+  const clearTimer = useCallback(() => {
     if (timerRef.current) {
       clearInterval(timerRef.current);
       timerRef.current = undefined;
     }
-  };
+  }, []);
 
-  const restart = () => {
+  const restart = useCallback(() => {
     clearTimer();
     setRemaining(interval);
+    if (!enabled) {
+      return;
+    }
     timerRef.current = setInterval(async () => {
       setRemaining((prev) => {
         if (prev <= 1) {
-          void onSave();
+          void onSaveRef.current();
           return interval;
         }
         return prev - 1;
       });
     }, 1000);
-  };
+  }, [clearTimer, enabled, interval]);
 
   useEffect(() => {
     const subscription = AppState.addEventListener('change', (nextState) => {
@@ -43,7 +51,7 @@ export const useAutoSave = ({ interval = DEFAULT_AUTO_SAVE_INTERVAL, enabled = t
     });
 
     return () => subscription.remove();
-  }, []);
+  }, [restart]);
 
   useEffect(() => {
     if (!enabled) {
@@ -53,7 +61,7 @@ export const useAutoSave = ({ interval = DEFAULT_AUTO_SAVE_INTERVAL, enabled = t
 
     restart();
     return clearTimer;
-  }, [interval, enabled]);
+  }, [clearTimer, enabled, restart]);
 
   return {
     remaining,

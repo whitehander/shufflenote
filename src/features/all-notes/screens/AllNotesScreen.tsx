@@ -1,7 +1,9 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Alert,
+  Animated,
   FlatList,
+  PanResponder,
   Platform,
   Pressable,
   ScrollView,
@@ -13,20 +15,27 @@ import {
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { GlassSurface } from '@/components/GlassSurface';
+import { NoteContentText } from '@/components/NoteContentText';
 import { formatDateTime } from '@/utils/datetime';
 import { formatLikeScore } from '@/utils/likes';
 import { useNotesStore } from '@/store/useNotesStore';
-import { useTheme } from '@/theme';
+import { useTheme, type ThemeColors } from '@/theme';
 import { useTranslation } from '@/i18n';
 import { triggerButtonHaptic } from '@/utils/haptics';
-import type { Note } from '@/types/note';
+import type { DateFormatOption, Note } from '@/types/note';
 
 const SORT_OPTIONS = ['recent', 'oldest', 'likes', 'length'] as const;
 const DESKTOP_BREAKPOINT = 900;
+const SWIPE_DELETE_WIDTH = 92;
+const SWIPE_REVEAL_THRESHOLD = 46;
 
 type SortKey = typeof SORT_OPTIONS[number];
 
-export const AllNotesScreen = () => {
+interface AllNotesScreenProps {
+  onEditNote: (id: string) => void;
+}
+
+export const AllNotesScreen = ({ onEditNote }: AllNotesScreenProps) => {
   const notes = useNotesStore((state) => state.notes);
   const deleteNote = useNotesStore((state) => state.deleteNote);
   const setLikeScore = useNotesStore((state) => state.setLikeScore);
@@ -89,13 +98,21 @@ export const AllNotesScreen = () => {
     updateNote(selectedNote.id, draftContent, draftCounts);
   }, [draftContent, draftCounts, selectedNote, updateNote]);
 
-  const handleSelectNote = useCallback(
+  const handleOpenNote = useCallback(
     (id: string) => {
       saveDraft();
       triggerButtonHaptic();
-      setSelectedId(id);
+      onEditNote(id);
     },
-    [saveDraft],
+    [onEditNote, saveDraft],
+  );
+
+  const handleDeleteNote = useCallback(
+    (id: string) => {
+      triggerButtonHaptic();
+      deleteNote(id);
+    },
+    [deleteNote],
   );
 
   const handleDeleteSelected = useCallback(() => {
@@ -170,15 +187,14 @@ export const AllNotesScreen = () => {
   );
 
   const renderMobileNote = ({ item }: { item: Note }) => (
-    <View style={[styles.card, { backgroundColor: colors.card, shadowColor: colors.iconShadow }]}>
-      <Text style={[styles.content, { color: colors.text }]} numberOfLines={3}>
-        {item.content}
-      </Text>
-      <View style={styles.metaRow}>
-        <Text style={[styles.meta, { color: colors.mutedText }]}>{formatDateTime(item.createdAt, dateFormat)}</Text>
-        <Text style={[styles.meta, { color: colors.mutedText }]}>{formatLikeScore(item.likeScore)}</Text>
-      </View>
-    </View>
+    <SwipeableNoteCard
+      colors={colors}
+      dateFormat={dateFormat}
+      note={item}
+      onDelete={() => handleDeleteNote(item.id)}
+      onPress={() => handleOpenNote(item.id)}
+      t={t}
+    />
   );
 
   const renderDesktopNote = ({ item }: { item: Note }) => {
@@ -192,14 +208,17 @@ export const AllNotesScreen = () => {
             borderColor: selected ? colors.sidebarItemActiveBackground : colors.border,
           },
         ]}
-        onPress={() => handleSelectNote(item.id)}
+        onLongPress={() => handleDeleteNote(item.id)}
+        onPress={() => handleOpenNote(item.id)}
       >
-        <Text
+        <NoteContentText
+          content={item.content}
+          fallback={t('allNotes.detail.emptyContent')}
+          firstLineStyle={styles.previewFirstLine}
+          restStyle={styles.previewRest}
           style={[styles.desktopNoteText, { color: selected ? colors.sidebarTextActive : colors.text }]}
           numberOfLines={2}
-        >
-          {item.content || t('allNotes.detail.emptyContent')}
-        </Text>
+        />
         <View style={styles.desktopNoteMetaRow}>
           <Text style={[styles.desktopNoteMeta, { color: selected ? colors.sidebarTextActive : colors.mutedText }]}>
             {formatDateTime(item.createdAt, dateFormat)}
@@ -435,6 +454,106 @@ const SummaryItem = ({ label, value, color, mutedColor }: SummaryItemProps) => (
   </View>
 );
 
+interface SwipeableNoteCardProps {
+  colors: ThemeColors;
+  dateFormat: DateFormatOption;
+  note: Note;
+  onDelete: () => void;
+  onPress: () => void;
+  t: ReturnType<typeof useTranslation>['t'];
+}
+
+const SwipeableNoteCard = ({ colors, dateFormat, note, onDelete, onPress, t }: SwipeableNoteCardProps) => {
+  const translateX = useRef(new Animated.Value(0)).current;
+  const openRef = useRef(false);
+  const startXRef = useRef(0);
+
+  const animateTo = useCallback(
+    (value: number) => {
+      openRef.current = value < 0;
+      Animated.spring(translateX, {
+        toValue: value,
+        tension: 180,
+        friction: 18,
+        useNativeDriver: true,
+      }).start();
+    },
+    [translateX],
+  );
+
+  const handleDelete = useCallback(() => {
+    animateTo(0);
+    onDelete();
+  }, [animateTo, onDelete]);
+
+  const handlePress = useCallback(() => {
+    if (openRef.current) {
+      animateTo(0);
+      return;
+    }
+    onPress();
+  }, [animateTo, onPress]);
+
+  const panResponder = useMemo(
+    () =>
+      PanResponder.create({
+        onMoveShouldSetPanResponder: (_, gesture) => {
+          const isHorizontal = Math.abs(gesture.dx) > Math.abs(gesture.dy) * 1.2;
+          return isHorizontal && (gesture.dx < -12 || (openRef.current && gesture.dx > 12));
+        },
+        onPanResponderGrant: () => {
+          startXRef.current = openRef.current ? -SWIPE_DELETE_WIDTH : 0;
+          translateX.stopAnimation();
+        },
+        onPanResponderMove: (_, gesture) => {
+          const next = Math.max(-SWIPE_DELETE_WIDTH, Math.min(0, startXRef.current + gesture.dx));
+          translateX.setValue(next);
+        },
+        onPanResponderRelease: (_, gesture) => {
+          const next = startXRef.current + gesture.dx;
+          animateTo(next <= -SWIPE_REVEAL_THRESHOLD ? -SWIPE_DELETE_WIDTH : 0);
+        },
+        onPanResponderTerminate: () => {
+          animateTo(openRef.current ? -SWIPE_DELETE_WIDTH : 0);
+        },
+      }),
+    [animateTo, translateX],
+  );
+
+  return (
+    <View style={styles.swipeRow}>
+      <View style={styles.swipeActionPane}>
+        <Pressable style={styles.swipeDeleteButton} onPress={handleDelete}>
+          <Ionicons name="trash-outline" size={20} color="#fff" />
+          <Text style={styles.swipeDeleteText}>{t('allNotes.detail.delete')}</Text>
+        </Pressable>
+      </View>
+
+      <Animated.View style={{ transform: [{ translateX }] }} {...panResponder.panHandlers}>
+        <Pressable
+          delayLongPress={450}
+          onLongPress={handleDelete}
+          onPress={handlePress}
+          style={[styles.card, { backgroundColor: colors.card, shadowColor: colors.iconShadow }]}
+        >
+          <NoteContentText
+            content={note.content}
+            fallback={t('allNotes.detail.emptyContent')}
+            firstLineStyle={styles.previewFirstLine}
+            numberOfLines={3}
+            restStyle={styles.previewRest}
+            style={[styles.content, { color: colors.text }]}
+          />
+          <View style={styles.metaRow}>
+            <Text style={[styles.meta, { color: colors.mutedText }]}>{formatDateTime(note.createdAt, dateFormat)}</Text>
+            <Text style={[styles.meta, { color: colors.mutedText }]}>{formatLikeScore(note.likeScore)}</Text>
+          </View>
+        </Pressable>
+      </Animated.View>
+    </View>
+  );
+};
+
 interface MetaChipProps {
   label: string;
   value: string | number;
@@ -508,6 +627,30 @@ const styles = StyleSheet.create({
   list: {
     gap: 12,
   },
+  swipeRow: {
+    position: 'relative',
+    borderRadius: 16,
+    overflow: 'hidden',
+  },
+  swipeActionPane: {
+    position: 'absolute',
+    top: 0,
+    right: 0,
+    bottom: 0,
+    width: SWIPE_DELETE_WIDTH,
+    backgroundColor: '#dc2626',
+  },
+  swipeDeleteButton: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 4,
+  },
+  swipeDeleteText: {
+    color: '#fff',
+    fontSize: 12,
+    fontWeight: '800',
+  },
   card: {
     borderRadius: 16,
     padding: 18,
@@ -519,7 +662,18 @@ const styles = StyleSheet.create({
   },
   content: {
     fontSize: 16,
+    lineHeight: 23,
     marginBottom: 12,
+  },
+  previewFirstLine: {
+    fontSize: 18,
+    lineHeight: 25,
+    fontWeight: '800',
+  },
+  previewRest: {
+    fontSize: 16,
+    lineHeight: 23,
+    fontWeight: '400',
   },
   metaRow: {
     flexDirection: 'row',

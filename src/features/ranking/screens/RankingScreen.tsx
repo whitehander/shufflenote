@@ -1,5 +1,6 @@
 import { useMemo } from 'react';
 import { FlatList, StyleSheet, Text, View } from 'react-native';
+import { NoteContentText } from '@/components/NoteContentText';
 import { formatDateTime } from '@/utils/datetime';
 import { formatLikeScore } from '@/utils/likes';
 import { useNotesStore } from '@/store/useNotesStore';
@@ -31,9 +32,13 @@ export const RankingScreen = () => {
               {formatLikeScore(item.likeScore)}
             </Text>
           </View>
-          <Text style={[styles.content, { color: colors.text }]} numberOfLines={4}>
-            {item.content}
-          </Text>
+          <NoteContentText
+            content={item.content}
+            firstLineStyle={styles.previewFirstLine}
+            numberOfLines={4}
+            restStyle={styles.previewRest}
+            style={[styles.content, { color: colors.text }]}
+          />
           <Text style={[styles.meta, { color: colors.mutedText }]}>{formatDateTime(item.createdAt, dateFormat)}</Text>
         </View>
       )}
@@ -74,7 +79,18 @@ const styles = StyleSheet.create({
   },
   content: {
     fontSize: 16,
+    lineHeight: 23,
     marginBottom: 10,
+  },
+  previewFirstLine: {
+    fontSize: 18,
+    lineHeight: 25,
+    fontWeight: '800',
+  },
+  previewRest: {
+    fontSize: 16,
+    lineHeight: 23,
+    fontWeight: '400',
   },
   meta: {
     fontSize: 12,

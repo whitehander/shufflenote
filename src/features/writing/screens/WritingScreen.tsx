@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   KeyboardAvoidingView,
   Keyboard,
@@ -19,17 +19,30 @@ import { useTranslation } from '@/i18n';
 
 interface WritingScreenProps {
   registerNewNoteHandler: (handler: (() => void) | null) => void;
+  registerDeleteNoteHandler: (handler: (() => void) | null) => void;
+  editingNoteId: string | null;
+  onEditingNoteCleared: () => void;
 }
 
-export const WritingScreen = ({ registerNewNoteHandler }: WritingScreenProps) => {
+export const WritingScreen = ({
+  registerNewNoteHandler,
+  registerDeleteNoteHandler,
+  editingNoteId,
+  onEditingNoteCleared,
+}: WritingScreenProps) => {
+  const notes = useNotesStore((state) => state.notes);
   const addNote = useNotesStore((state) => state.addNote);
+  const deleteNote = useNotesStore((state) => state.deleteNote);
+  const updateNote = useNotesStore((state) => state.updateNote);
   const preferences = useNotesStore((state) => state.preferences);
   const { colors, mode } = useTheme();
   const { height: windowHeight } = useWindowDimensions();
   const { t, language } = useTranslation();
   const writingBackgroundColor = colors.background;
+  const loadedEditingNoteIdRef = useRef<string | null | undefined>(undefined);
 
   const [content, setContent] = useState('');
+  const [persistedNoteId, setPersistedNoteId] = useState<string | null>(null);
   const [coords, setCoords] = useState<{ latitude: number; longitude: number } | undefined>();
   const [locationLabel, setLocationLabel] = useState(t('writing.location.none'));
 
@@ -43,11 +56,27 @@ export const WritingScreen = ({ registerNewNoteHandler }: WritingScreenProps) =>
   }, [content]);
 
   const handlePersist = useCallback(async () => {
-    if (content.trim()) {
-      addNote(content, counts, coords);
+    const persistedNote = persistedNoteId ? notes.find((note) => note.id === persistedNoteId) : null;
+
+    if (persistedNote) {
+      if (
+        persistedNote.content !== content ||
+        persistedNote.characterCount !== counts.characters ||
+        persistedNote.wordCount !== counts.words
+      ) {
+        updateNote(persistedNote.id, content, counts);
+      }
+      return persistedNote.id;
     }
-    setContent('');
-  }, [addNote, content, counts, coords]);
+
+    if (!content.trim()) {
+      return null;
+    }
+
+    const noteId = addNote(content, counts, coords);
+    setPersistedNoteId(noteId);
+    return noteId;
+  }, [addNote, content, counts, coords, notes, persistedNoteId, updateNote]);
 
   const { restart } = useAutoSave({
     interval: preferences.autoSaveInterval,
@@ -57,14 +86,64 @@ export const WritingScreen = ({ registerNewNoteHandler }: WritingScreenProps) =>
     },
   });
 
+  const clearDraft = useCallback(() => {
+    loadedEditingNoteIdRef.current = null;
+    setPersistedNoteId(null);
+    setContent('');
+    onEditingNoteCleared();
+  }, [onEditingNoteCleared]);
+
+  const handleStartNewNote = useCallback(() => {
+    void handlePersist();
+    clearDraft();
+    restart();
+  }, [clearDraft, handlePersist, restart]);
+
+  const handleDeleteDraft = useCallback(() => {
+    const noteId = persistedNoteId;
+    if (noteId && notes.some((note) => note.id === noteId)) {
+      deleteNote(noteId);
+    }
+    clearDraft();
+    restart();
+  }, [clearDraft, deleteNote, notes, persistedNoteId, restart]);
+
   useEffect(() => {
-    registerNewNoteHandler(() => {
-      void handlePersist();
-      restart();
-    });
+    registerNewNoteHandler(handleStartNewNote);
 
     return () => registerNewNoteHandler(null);
-  }, [handlePersist, registerNewNoteHandler, restart]);
+  }, [handleStartNewNote, registerNewNoteHandler]);
+
+  useEffect(() => {
+    registerDeleteNoteHandler(handleDeleteDraft);
+
+    return () => registerDeleteNoteHandler(null);
+  }, [handleDeleteDraft, registerDeleteNoteHandler]);
+
+  useEffect(() => {
+    if (editingNoteId == null) {
+      if (loadedEditingNoteIdRef.current !== null) {
+        loadedEditingNoteIdRef.current = null;
+        setPersistedNoteId(null);
+        setContent('');
+      }
+      return;
+    }
+
+    if (loadedEditingNoteIdRef.current === editingNoteId) {
+      return;
+    }
+
+    const note = notes.find((candidate) => candidate.id === editingNoteId);
+    if (!note) {
+      return;
+    }
+
+    loadedEditingNoteIdRef.current = editingNoteId;
+    setPersistedNoteId(note.id);
+    setContent(note.content);
+    restart();
+  }, [editingNoteId, notes, restart]);
 
   useEffect(() => {
     if (!preferences.isLocationEnabled) {

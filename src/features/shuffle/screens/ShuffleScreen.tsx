@@ -10,6 +10,7 @@ import {
 } from 'react-native';
 import * as Haptics from 'expo-haptics';
 import { GlassSurface } from '@/components/GlassSurface';
+import { NoteContentText } from '@/components/NoteContentText';
 import { useNotesStore } from '@/store/useNotesStore';
 import { distanceInMeters, getCurrentPosition, reverseGeocodeShort, UNKNOWN_LOCATION_TOKEN, LOCATION_FAILED_TOKEN } from '@/services/location';
 import { useTheme } from '@/theme';
@@ -571,7 +572,12 @@ export const ShuffleScreen = () => {
             )}
 
             <View style={styles.cardBody}>
-              <Text style={[styles.noteContent, { color: colors.text }]}>{currentNote.content}</Text>
+              <NoteContentText
+                content={currentNote.content}
+                firstLineStyle={styles.noteFirstLine}
+                restStyle={styles.noteRest}
+                style={[styles.noteContent, { color: colors.text }]}
+              />
             </View>
             <Text style={[styles.cardFooter, { color: colors.mutedText }]}>
               {t('shuffle.recordedAt', { datetime: formatDateTime(currentNote.createdAt, preferences.dateFormat) })}
@@ -769,6 +775,16 @@ const styles = StyleSheet.create({
     fontSize: 18,
     lineHeight: 26,
     flexShrink: 1,
+  },
+  noteFirstLine: {
+    fontSize: 21,
+    lineHeight: 29,
+    fontWeight: '800',
+  },
+  noteRest: {
+    fontSize: 18,
+    lineHeight: 26,
+    fontWeight: '400',
   },
   cardFooter: {
     fontSize: 12,

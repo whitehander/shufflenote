@@ -49,7 +49,7 @@ interface NotesState {
   cloudSync: CloudSyncState;
   preferences: UserPreferences;
   hydrate: () => void;
-  addNote: (content: string, counts: { characters: number; words: number }, coords?: { latitude: number; longitude: number }) => void;
+  addNote: (content: string, counts: { characters: number; words: number }, coords?: { latitude: number; longitude: number }) => string;
   deleteNote: (id: string) => void;
   updateNote: (id: string, content: string, counts: { characters: number; words: number }) => void;
   setLikeScore: (id: string, delta: number) => void;
@@ -111,6 +111,7 @@ export const useNotesStore = create<NotesState>((set, get) => ({
     if (get().preferences.iCloudSyncEnabled) {
       void get().syncWithCloud();
     }
+    return note.id;
   },
   deleteNote: (id) => {
     removeLocalNote(id);
