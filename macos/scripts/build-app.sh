@@ -40,7 +40,9 @@ profile_matches() {
   local devices
 
   application_identifier="$(
-    /usr/libexec/PlistBuddy -c "Print :Entitlements:com.apple.application-identifier" "$profile_plist" 2>/dev/null || true
+    /usr/libexec/PlistBuddy -c "Print :Entitlements:com.apple.application-identifier" "$profile_plist" 2>/dev/null ||
+      /usr/libexec/PlistBuddy -c "Print :Entitlements:application-identifier" "$profile_plist" 2>/dev/null ||
+      true
   )"
   [[ "$application_identifier" == "$DEVELOPMENT_TEAM.$BUNDLE_IDENTIFIER" ]] || return 1
 
@@ -60,22 +62,47 @@ profile_matches() {
 }
 
 find_matching_profile() {
-  local profile_dir="$HOME/Library/MobileDevice/Provisioning Profiles"
+  local profile_dirs=(
+    "$ROOT_DIR/build/profiles"
+    "$HOME/Library/Developer/Xcode/UserData/Provisioning Profiles"
+    "$HOME/Library/MobileDevice/Provisioning Profiles"
+  )
+  local profile_dir
   local profile
   local plist
 
-  for profile in "$profile_dir"/*.provisionprofile "$profile_dir"/*.mobileprovision; do
-    [[ -f "$profile" ]] || continue
+  for profile_dir in "${profile_dirs[@]}"; do
+    [[ -d "$profile_dir" ]] || continue
 
-    plist="$(mktemp)"
-    if security cms -D -i "$profile" > "$plist" 2>/dev/null && profile_matches "$plist"; then
+    for profile in "$profile_dir"/*.provisionprofile "$profile_dir"/*.mobileprovision; do
+      [[ -f "$profile" ]] || continue
+
+      plist="$(mktemp)"
+      if security cms -D -i "$profile" > "$plist" 2>/dev/null && profile_matches "$plist"; then
+        rm -f "$plist"
+        printf "%s\n" "$profile"
+        return 0
+      fi
       rm -f "$plist"
-      printf "%s\n" "$profile"
-      return 0
-    fi
-    rm -f "$plist"
+    done
   done
 
+  return 1
+}
+
+validate_profile() {
+  local profile="$1"
+  local plist
+
+  [[ -f "$profile" ]] || return 1
+
+  plist="$(mktemp)"
+  if security cms -D -i "$profile" > "$plist" 2>/dev/null && profile_matches "$plist"; then
+    rm -f "$plist"
+    return 0
+  fi
+
+  rm -f "$plist"
   return 1
 }
 
@@ -137,6 +164,15 @@ if [[ "$CODESIGN_IDENTITY" == "-" || "$SHUFFLENOTE_ENABLE_ICLOUD_SIGNING" != "1"
 else
   if [[ -z "$PROVISIONING_PROFILE" ]]; then
     PROVISIONING_PROFILE="$(find_matching_profile || true)"
+  elif ! validate_profile "$PROVISIONING_PROFILE"; then
+    cat >&2 <<EOF
+The provisioning profile does not match this Mac build:
+$PROVISIONING_PROFILE
+
+Expected team $DEVELOPMENT_TEAM, bundle $BUNDLE_IDENTIFIER, platform OSX,
+container $CLOUDKIT_CONTAINER_IDENTIFIER, and Mac UDID $MAC_PROVISIONING_UDID.
+EOF
+    exit 1
   fi
 
   if [[ -z "$PROVISIONING_PROFILE" || ! -f "$PROVISIONING_PROFILE" ]]; then
