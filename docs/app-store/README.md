@@ -1,16 +1,17 @@
-# ShuffleNote 1.0.0 App Store 제출 패키지
+# ShuffleNote 1.1.0 App Store 제출 패키지
 
-이 폴더는 App Store Connect에서 1.0.0 심사 제출 직전까지 필요한 자료를 모은다.
+이 폴더는 App Store Connect에서 iOS 1.1.0 심사 제출 직전까지 필요한 자료를 모은다.
 
 ## 제출 에셋
 
 - 앱 아이콘 1024px: `docs/app-store/assets/app-icon-1024.png`
 - iPhone 6.9인치 설명형 스크린샷: `docs/app-store/assets/screenshots/iphone-6.9`
 - iPhone 6.7인치 설명형 스크린샷: `docs/app-store/assets/screenshots/iphone-6.7`
+- iPad Pro 12.9/13인치 설명형 스크린샷: `docs/app-store/assets/screenshots/ipad-12.9`
 - 시뮬레이터 원본 캡처: `docs/app-store/assets/screenshots/raw`
 - imagegen 홍보 배경: `docs/app-store/assets/source/marketing-background.png`
 
-Apple 기준으로 iPhone 앱은 1-10장의 PNG/JPG 스크린샷을 업로드한다. 6.9인치용으로 1320 x 2868px, fastlane 업로드용 `APP_IPHONE_67` 세트로 1290 x 2796px 이미지를 생성한다. 2026년 5월 28일 기준 Apple 문서는 최고 해상도 스크린샷을 제공하면 작은 크기는 자동 스케일될 수 있다고 설명한다.
+Apple 기준으로 iPhone/iPad 앱은 디스플레이 규격별 1-10장의 PNG/JPG 스크린샷을 업로드한다. 6.9인치용으로 1320 x 2868px, fastlane 업로드용 `APP_IPHONE_67` 세트로 1290 x 2796px, `APP_IPAD_PRO_3GEN_129` 세트로 2048 x 2732px 이미지를 생성한다. 2026년 5월 28일 기준 Apple 문서는 최고 해상도 스크린샷을 제공하면 작은 크기는 자동 스케일될 수 있다고 설명한다.
 
 참고:
 
@@ -25,13 +26,13 @@ Apple 기준으로 iPhone 앱은 1-10장의 PNG/JPG 스크린샷을 업로드한
 - 심사 메모: `review-notes-ko.md`
 - 등록 체크리스트: `submission-checklist.md`
 - 테스트 데이터 설명: `test-data.md`
-- 1.0.0 릴리즈 노트: `release-notes-1.0.0.md`
+- 1.1.0 릴리즈 노트: `release-notes-1.1.0.md`
 
 ## 앱 설정 반영
 
 - `expo.name`: `ShuffleNote`
-- `expo.version`: `1.0.0`
-- `ios.buildNumber`: `2`
+- `expo.version`: `1.1.0`
+- `ios.buildNumber`: `5`
 - `ios.bundleIdentifier`: `com.whitehander.shufflenote`
 - `ios.supportsTablet`: `true`
 - `macOS CFBundleIdentifier`: `com.whitehander.shufflenote`
@@ -45,7 +46,18 @@ Apple 기준으로 iPhone 앱은 1-10장의 PNG/JPG 스크린샷을 업로드한
 
 ## iPhone/macOS 동일 앱 레코드
 
-App Store Connect 앱 `ShuffleNote`는 앱 ID `6774368620`, SKU `shufflenote`, 번들 ID `com.whitehander.shufflenote`를 사용한다. iOS와 macOS는 같은 앱 레코드에 묶여 있으며, `1.0.0` 버전은 `IOS`와 `MAC_OS` 플랫폼 모두 `PREPARE_FOR_SUBMISSION` 상태다.
+App Store Connect 앱 `ShuffleNote`는 앱 ID `6774368620`, SKU `shufflenote`, 번들 ID `com.whitehander.shufflenote`를 사용한다. iOS와 macOS는 같은 앱 레코드에 묶여 있다. 이번 iOS 제출 준비 버전은 `1.1.0`이고, macOS는 별도 릴리즈를 준비하기 전까지 기존 `1.0.0` 플랫폼 버전을 유지한다.
+
+2026-06-02 기준 App Store Connect 상태:
+
+- iOS App Store version `1.0.0`: `READY_FOR_SALE`
+- macOS App Store version `1.0.0`: `WAITING_FOR_REVIEW`
+- iOS App Store version `1.1.0`: `PREPARE_FOR_SUBMISSION`
+- iOS pre-release build `1.1.0 (4)`: `VALID`, iPad 지원 빌드
+- iOS pre-release build `1.1.0 (5)`: `VALID`, iPhone/iPad 지원 빌드, iOS App Store version `1.1.0`에 선택 완료
+- `1.1.0 (5)` TestFlight `What to Test` 노트는 `ko`, `en-US` 모두 등록 완료.
+- iOS `1.1.0` App Store 메타데이터, 릴리즈노트, 심사 정보, 연령 등급, 한국어 iPhone/iPad 스크린샷 8장은 App Store Connect에 업로드 완료.
+- 2026-06-02 19:54 기준 스크린샷 처리 상태는 `APP_IPHONE_67` 4장 `UPLOAD_COMPLETE`, `APP_IPAD_PRO_3GEN_129` 1장 `COMPLETE`/3장 `UPLOAD_COMPLETE`다. 파일은 존재하지만 Apple의 비동기 처리 완료까지 Media Manager에서 상태가 갱신될 수 있다.
 
 macOS 빌드는 별도 `.mac` 번들 ID를 사용하지 않는다. `npm run macos:bundle`은 같은 번들 ID로 로컬 실행용 ad-hoc 앱을 만들고, `npm run macos:bundle:icloud`는 같은 번들 ID와 `iCloud.com.whitehander.shufflenote` 컨테이너로 로컬에 설치된 `MAC_APP_DEVELOPMENT` 프로비저닝 프로필을 찾아 `Contents/embedded.provisionprofile`에 포함한다.
 
@@ -91,22 +103,24 @@ bundle install --path vendor/bundle
 npm run fastlane:doctor
 
 # 같은 App Store 앱 레코드에 iOS/macOS 플랫폼 버전이 모두 준비됐는지 확인
-SN_APP_STORE_CONNECT_API_KEY_PATH=~/.appstoreconnect/shufflenote-6QY6Z3HDZM.json npm run fastlane:universal-record
+SN_APP_STORE_CONNECT_API_KEY_PATH=~/.appstoreconnect/whenwherewhat-6QY6Z3HDZM.json npm run fastlane:universal-record
 
 # App Store Connect 인증 후 메타데이터와 스크린샷 업로드
-SN_APP_STORE_CONNECT_API_KEY_PATH=~/.appstoreconnect/shufflenote-6QY6Z3HDZM.json npm run fastlane:metadata
+SN_APP_STORE_CONNECT_API_KEY_PATH=~/.appstoreconnect/whenwherewhat-6QY6Z3HDZM.json npm run fastlane:metadata
 
 # 로컬 archive/export로 만든 .ipa를 업로드만 할 때
-SN_APP_STORE_CONNECT_API_KEY_PATH=~/.appstoreconnect/shufflenote-6QY6Z3HDZM.json \
+SN_APP_STORE_CONNECT_API_KEY_PATH=~/.appstoreconnect/whenwherewhat-6QY6Z3HDZM.json \
 SN_IPA_PATH=/absolute/path/to/ShuffleNote.ipa \
 npm run fastlane:upload
 
 # 이미 App Store Connect에 올라간 빌드를 심사 제출할 때
-SN_APP_STORE_CONNECT_API_KEY_PATH=~/.appstoreconnect/shufflenote-6QY6Z3HDZM.json \
-npm run fastlane:submit-review -- build_number:2
+SN_APP_STORE_CONNECT_API_KEY_PATH=~/.appstoreconnect/whenwherewhat-6QY6Z3HDZM.json \
+npm run fastlane:submit-review -- build_number:<uploaded-build-number>
 ```
 
-`npm run fastlane:metadata`와 이후 업로드/제출 lane은 App Store Connect 앱 레코드와 인증이 있어야 실행된다. 기본 인증은 `~/.appstoreconnect/shufflenote-6QY6Z3HDZM.json` 또는 `~/Downloads/AuthKey_6QY6Z3HDZM.p8`를 사용한다.
+`npm run fastlane:metadata`와 이후 업로드/제출 lane은 App Store Connect 앱 레코드와 인증이 있어야 실행된다. 현재 로컬 인증은 `~/.appstoreconnect/whenwherewhat-6QY6Z3HDZM.json` 또는 `~/.appstoreconnect/private_keys/AuthKey_6QY6Z3HDZM.p8`를 사용한다.
+
+주의: iOS `1.0.0`이 `PENDING_DEVELOPER_RELEASE`인 동안 `deliver`는 iOS `1.1.0` App Store version 생성을 실패시킨다. 이 경우 먼저 App Store Connect에서 `1.0.0`을 릴리즈한 뒤 `1.1.0` App Store version을 만들고, `store.config.json`의 릴리즈노트를 업로드한다.
 
 릴리즈 전 기본 검증:
 

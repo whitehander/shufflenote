@@ -2,23 +2,23 @@
   "expo": {
     "name": "ShuffleNote",
     "slug": "shufflenote",
-    "version": "1.0.0",
+    "version": "1.1.0",
     "orientation": "default",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "automatic",
     "splash": {
       "image": "./assets/splash-icon-light.png",
       "resizeMode": "contain",
-      "backgroundColor": "#fbf6ea",
+      "backgroundColor": "#FDF6E7",
       "dark": {
         "image": "./assets/splash-icon-dark.png",
         "resizeMode": "contain",
-        "backgroundColor": "#071729"
+        "backgroundColor": "#040E22"
       }
     },
     "ios": {
       "supportsTablet": true,
-      "buildNumber": "3",
+      "buildNumber": "5",
       "entitlements": {
         "aps-environment": "production",
         "com.apple.developer.icloud-container-identifiers": [
@@ -65,10 +65,10 @@
           "image": "./assets/splash-icon-light.png",
           "imageWidth": 300,
           "resizeMode": "contain",
-          "backgroundColor": "#fbf6ea",
+          "backgroundColor": "#FDF6E7",
           "dark": {
             "image": "./assets/splash-icon-dark.png",
-            "backgroundColor": "#071729"
+            "backgroundColor": "#040E22"
           }
         }
       ]

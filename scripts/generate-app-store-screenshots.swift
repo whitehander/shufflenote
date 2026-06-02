@@ -46,16 +46,7 @@ let shots: [Shot] = [
     background: NSColor(calibratedRed: 0.10, green: 0.08, blue: 0.04, alpha: 1)
   ),
   Shot(
-    file: "04-all-notes.png",
-    eyebrow: "전체 보기",
-    title: "검색하고 정렬해\n바로 찾기",
-    subtitle: "최신순, 좋아요순, 길이순으로 쌓인 노트를 다시 정리합니다.",
-    chips: ["검색", "정렬", "전체 기록"],
-    accent: NSColor(calibratedRed: 0.13, green: 0.67, blue: 0.50, alpha: 1),
-    background: NSColor(calibratedRed: 0.04, green: 0.09, blue: 0.08, alpha: 1)
-  ),
-  Shot(
-    file: "05-settings.png",
+    file: "04-settings.png",
     eyebrow: "개인 설정",
     title: "쓰는 방식에 맞춰\n노트 환경 조정",
     subtitle: "언어, 날짜, 테마, 작성 배경과 내보내기를 한곳에서 관리합니다.",
@@ -71,6 +62,7 @@ let marketingBackground = NSImage(contentsOf: repo.appendingPathComponent("docs/
 let targetGroups = [
   TargetGroup(directory: "iphone-6.9", rawDirectory: "raw/iphone-17-pro-max", size: CGSize(width: 1320, height: 2868)),
   TargetGroup(directory: "iphone-6.7", rawDirectory: "raw/iphone-14-pro-max", size: CGSize(width: 1290, height: 2796)),
+  TargetGroup(directory: "ipad-12.9", rawDirectory: "raw/ipad-pro-13", size: CGSize(width: 2048, height: 2732)),
 ]
 
 func font(_ size: CGFloat, weight: NSFont.Weight) -> NSFont {
@@ -191,9 +183,10 @@ func drawChips(_ chips: [String], canvas: CGSize, accent: NSColor) {
 
 func drawDeviceScreenshot(_ image: NSImage, canvas: CGSize, accent: NSColor) {
   let scale = canvas.width / 1320
-  let screenshotWidth = canvas.width * 0.64
+  let isTabletCanvas = canvas.width >= 1800
+  let screenshotWidth = canvas.width * (isTabletCanvas ? 0.48 : 0.64)
   let screenshotHeight = screenshotWidth * image.size.height / image.size.width
-  let top = 790 * scale
+  let top = (isTabletCanvas ? 720 : 790) * scale
   let screenRect = CGRect(
     x: (canvas.width - screenshotWidth) / 2,
     y: canvas.height - top - screenshotHeight,
@@ -246,7 +239,8 @@ func drawDeviceScreenshot(_ image: NSImage, canvas: CGSize, accent: NSColor) {
 
 func drawAppBadge(canvas: CGSize, accent: NSColor) {
   let scale = canvas.width / 1320
-  let panel = CGRect(x: 88 * scale, y: 104 * scale, width: canvas.width - 176 * scale, height: 126 * scale)
+  let isTabletCanvas = canvas.width >= 1800
+  let panel = CGRect(x: 88 * scale, y: (isTabletCanvas ? 42 : 104) * scale, width: canvas.width - 176 * scale, height: 126 * scale)
   roundedRect(panel, radius: 32 * scale, color: NSColor.black.withAlphaComponent(0.23))
   let dot = CGRect(x: panel.minX + 28 * scale, y: panel.midY - 16 * scale, width: 32 * scale, height: 32 * scale)
   roundedRect(dot, radius: 16 * scale, color: accent)

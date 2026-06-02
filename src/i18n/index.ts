@@ -15,14 +15,12 @@ const translations: Record<LanguageOption, TranslationTree> = {
         writing: '작성',
         shuffle: '셔플',
         ranking: '랭킹',
-        all: '전체보기',
         settings: '설정',
       },
       titles: {
         writing: '작성 모드',
         shuffle: '셔플 노트',
         ranking: '랭킹',
-        all: '전체 노트',
         settings: '설정',
       },
       actions: {
@@ -66,22 +64,18 @@ const translations: Record<LanguageOption, TranslationTree> = {
         error: '위치 확인 실패',
       },
     },
-    ranking: {
-      likes: '좋아요 {{count}}',
-      empty: '아직 좋아요를 받은 노트가 없습니다.',
-    },
     allNotes: {
       searchPlaceholder: '검색',
       sort: {
         recent: '최신순',
         oldest: '오래된순',
-        likes: '좋아요순',
+        likes: '랭킹',
         length: '길이순',
       },
       empty: '저장된 노트가 없습니다.',
       likes: '좋아요 {{count}}',
       organizer: {
-        title: '노트 정리',
+        title: '랭킹',
         subtitle: '저장된 노트 {{count}}개',
         total: '전체',
         liked: '좋아요',
@@ -174,6 +168,7 @@ const translations: Record<LanguageOption, TranslationTree> = {
     common: {
       likes: '좋아요 {{count}}',
       cancel: '취소',
+      done: '완료',
       export: '내보내기',
       success: '성공',
       error: '오류',
@@ -185,14 +180,12 @@ const translations: Record<LanguageOption, TranslationTree> = {
         writing: 'Writing',
         shuffle: 'Shuffle',
         ranking: 'Ranking',
-        all: 'All Notes',
         settings: 'Settings',
       },
       titles: {
         writing: 'Writing Mode',
         shuffle: 'Shuffle Notes',
         ranking: 'Ranking',
-        all: 'All Notes',
         settings: 'Settings',
       },
       actions: {
@@ -236,22 +229,18 @@ const translations: Record<LanguageOption, TranslationTree> = {
         error: 'Location unavailable',
       },
     },
-    ranking: {
-      likes: '{{count}} likes',
-      empty: 'No notes have likes yet.',
-    },
     allNotes: {
       searchPlaceholder: 'Search',
       sort: {
         recent: 'Newest',
         oldest: 'Oldest',
-        likes: 'Most liked',
+        likes: 'Ranking',
         length: 'Longest',
       },
       empty: 'No notes saved yet.',
       likes: '{{count}} likes',
       organizer: {
-        title: 'Organize Notes',
+        title: 'Ranking',
         subtitle: '{{count}} saved notes',
         total: 'Total',
         liked: 'Liked',
@@ -344,6 +333,7 @@ const translations: Record<LanguageOption, TranslationTree> = {
     common: {
       likes: '{{count}} likes',
       cancel: 'Cancel',
+      done: 'Done',
       export: 'Export',
       success: 'Success',
       error: 'Error',

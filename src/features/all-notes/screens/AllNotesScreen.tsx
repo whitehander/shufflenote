@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Alert,
   Animated,
+  Easing,
   FlatList,
   PanResponder,
   Platform,
@@ -24,31 +25,40 @@ import { useTranslation } from '@/i18n';
 import { triggerButtonHaptic } from '@/utils/haptics';
 import type { DateFormatOption, Note } from '@/types/note';
 
-const SORT_OPTIONS = ['recent', 'oldest', 'likes', 'length'] as const;
+const SORT_OPTIONS = ['likes', 'recent', 'oldest', 'length'] as const;
 const DESKTOP_BREAKPOINT = 900;
+const MOBILE_CONTAINER_PADDING = 20;
 const SWIPE_DELETE_WIDTH = 92;
+const SWIPE_DELETE_COMMIT_THRESHOLD = 96;
+const SWIPE_DELETE_COMMIT_RATIO = 0.38;
+const SWIPE_EXIT_EXTRA_DISTANCE = 56;
 const SWIPE_REVEAL_THRESHOLD = 46;
+const RANK_ACCENT_COLORS = ['#f59e0b', '#64748b', '#b45309'] as const;
 
 type SortKey = typeof SORT_OPTIONS[number];
 
 interface AllNotesScreenProps {
+  bottomContentInset?: number;
   onEditNote: (id: string) => void;
 }
 
-export const AllNotesScreen = ({ onEditNote }: AllNotesScreenProps) => {
+export const AllNotesScreen = ({ bottomContentInset = 0, onEditNote }: AllNotesScreenProps) => {
   const notes = useNotesStore((state) => state.notes);
   const deleteNote = useNotesStore((state) => state.deleteNote);
   const setLikeScore = useNotesStore((state) => state.setLikeScore);
   const updateNote = useNotesStore((state) => state.updateNote);
   const dateFormat = useNotesStore((state) => state.preferences.dateFormat);
   const [query, setQuery] = useState('');
-  const [sortKey, setSortKey] = useState<SortKey>('recent');
+  const [sortKey, setSortKey] = useState<SortKey>('likes');
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [draftContent, setDraftContent] = useState('');
+  const [isSwipeActionActive, setIsSwipeActionActive] = useState(false);
   const { width } = useWindowDimensions();
   const { colors, mode } = useTheme();
   const { t } = useTranslation();
   const isDesktopLayout = width >= DESKTOP_BREAKPOINT;
+  const mobileListBottomInset =
+    bottomContentInset > 0 ? Math.max(bottomContentInset - MOBILE_CONTAINER_PADDING, 0) : 0;
 
   const filtered = useMemo(() => {
     const lower = query.trim().toLowerCase();
@@ -63,7 +73,7 @@ export const AllNotesScreen = ({ onEditNote }: AllNotesScreenProps) => {
         case 'oldest':
           return a.createdAt - b.createdAt;
         case 'likes':
-          return b.likeScore - a.likeScore;
+          return b.likeScore - a.likeScore || b.createdAt - a.createdAt;
         case 'length':
           return b.characterCount - a.characterCount;
         default:
@@ -79,6 +89,7 @@ export const AllNotesScreen = ({ onEditNote }: AllNotesScreenProps) => {
 
   const draftCounts = useMemo(() => createCounts(draftContent), [draftContent]);
   const hasUnsavedChanges = Boolean(selectedNote && draftContent !== selectedNote.content);
+  const isRankingSort = sortKey === 'likes';
 
   useEffect(() => {
     if (selectedId && notes.some((note) => note.id === selectedId)) {
@@ -186,31 +197,39 @@ export const AllNotesScreen = ({ onEditNote }: AllNotesScreenProps) => {
     </View>
   );
 
-  const renderMobileNote = ({ item }: { item: Note }) => (
+  const getRankForIndex = (index: number) => (isRankingSort && index < 3 ? index + 1 : null);
+
+  const renderMobileNote = ({ item, index }: { item: Note; index: number }) => (
     <SwipeableNoteCard
       colors={colors}
       dateFormat={dateFormat}
       note={item}
       onDelete={() => handleDeleteNote(item.id)}
       onPress={() => handleOpenNote(item.id)}
+      onSwipeActionActiveChange={setIsSwipeActionActive}
+      rank={getRankForIndex(index)}
       t={t}
     />
   );
 
-  const renderDesktopNote = ({ item }: { item: Note }) => {
+  const renderDesktopNote = ({ item, index }: { item: Note; index: number }) => {
     const selected = selectedNote?.id === item.id;
+    const rank = getRankForIndex(index);
+    const rankAccent = getRankAccent(rank);
     return (
       <Pressable
         style={[
           styles.desktopNoteRow,
           {
             backgroundColor: selected ? colors.sidebarItemActiveBackground : colors.card,
-            borderColor: selected ? colors.sidebarItemActiveBackground : colors.border,
+            borderColor: selected ? colors.sidebarItemActiveBackground : rankAccent ?? colors.border,
           },
+          rankAccent && !selected ? styles.rankedCard : null,
         ]}
         onLongPress={() => handleDeleteNote(item.id)}
         onPress={() => handleOpenNote(item.id)}
       >
+        {rankAccent && <RankBadge accentColor={rankAccent} rank={rank} />}
         <NoteContentText
           content={item.content}
           fallback={t('allNotes.detail.emptyContent')}
@@ -427,7 +446,11 @@ export const AllNotesScreen = ({ onEditNote }: AllNotesScreenProps) => {
       <FlatList
         data={filtered}
         keyExtractor={(item) => item.id}
-        contentContainerStyle={styles.list}
+        contentContainerStyle={[
+          styles.list,
+          mobileListBottomInset > 0 ? { paddingBottom: mobileListBottomInset } : null,
+        ]}
+        scrollEnabled={!isSwipeActionActive}
         showsVerticalScrollIndicator={false}
         renderItem={renderMobileNote}
         ListEmptyComponent={
@@ -460,17 +483,40 @@ interface SwipeableNoteCardProps {
   note: Note;
   onDelete: () => void;
   onPress: () => void;
+  onSwipeActionActiveChange: (isActive: boolean) => void;
+  rank: number | null;
   t: ReturnType<typeof useTranslation>['t'];
 }
 
-const SwipeableNoteCard = ({ colors, dateFormat, note, onDelete, onPress, t }: SwipeableNoteCardProps) => {
+const SwipeableNoteCard = ({
+  colors,
+  dateFormat,
+  note,
+  onDelete,
+  onPress,
+  onSwipeActionActiveChange,
+  rank,
+  t,
+}: SwipeableNoteCardProps) => {
   const translateX = useRef(new Animated.Value(0)).current;
+  const deletingRef = useRef(false);
   const openRef = useRef(false);
   const startXRef = useRef(0);
+  const { width } = useWindowDimensions();
+  const rankAccent = getRankAccent(rank);
+  const swipeExitDistance = Math.max(
+    width - MOBILE_CONTAINER_PADDING * 2 + SWIPE_EXIT_EXTRA_DISTANCE,
+    SWIPE_DELETE_WIDTH,
+  );
+  const swipeDeleteCommitThreshold = Math.max(
+    SWIPE_DELETE_COMMIT_THRESHOLD,
+    swipeExitDistance * SWIPE_DELETE_COMMIT_RATIO,
+  );
 
   const animateTo = useCallback(
     (value: number) => {
       openRef.current = value < 0;
+      onSwipeActionActiveChange(openRef.current);
       Animated.spring(translateX, {
         toValue: value,
         tension: 180,
@@ -478,13 +524,34 @@ const SwipeableNoteCard = ({ colors, dateFormat, note, onDelete, onPress, t }: S
         useNativeDriver: true,
       }).start();
     },
-    [translateX],
+    [onSwipeActionActiveChange, translateX],
   );
 
+  const animateOffscreenAndDelete = useCallback(() => {
+    if (deletingRef.current) {
+      return;
+    }
+    deletingRef.current = true;
+    openRef.current = true;
+    onSwipeActionActiveChange(true);
+    Animated.timing(translateX, {
+      toValue: -swipeExitDistance,
+      duration: 220,
+      easing: Easing.out(Easing.cubic),
+      useNativeDriver: true,
+    }).start(({ finished }) => {
+      onSwipeActionActiveChange(false);
+      if (finished) {
+        onDelete();
+        return;
+      }
+      deletingRef.current = false;
+    });
+  }, [onDelete, onSwipeActionActiveChange, swipeExitDistance, translateX]);
+
   const handleDelete = useCallback(() => {
-    animateTo(0);
-    onDelete();
-  }, [animateTo, onDelete]);
+    animateOffscreenAndDelete();
+  }, [animateOffscreenAndDelete]);
 
   const handlePress = useCallback(() => {
     if (openRef.current) {
@@ -494,6 +561,12 @@ const SwipeableNoteCard = ({ colors, dateFormat, note, onDelete, onPress, t }: S
     onPress();
   }, [animateTo, onPress]);
 
+  useEffect(() => {
+    return () => {
+      onSwipeActionActiveChange(false);
+    };
+  }, [onSwipeActionActiveChange]);
+
   const panResponder = useMemo(
     () =>
       PanResponder.create({
@@ -502,22 +575,36 @@ const SwipeableNoteCard = ({ colors, dateFormat, note, onDelete, onPress, t }: S
           return isHorizontal && (gesture.dx < -12 || (openRef.current && gesture.dx > 12));
         },
         onPanResponderGrant: () => {
+          onSwipeActionActiveChange(true);
           startXRef.current = openRef.current ? -SWIPE_DELETE_WIDTH : 0;
-          translateX.stopAnimation();
+          translateX.stopAnimation((value) => {
+            startXRef.current = value;
+          });
         },
         onPanResponderMove: (_, gesture) => {
-          const next = Math.max(-SWIPE_DELETE_WIDTH, Math.min(0, startXRef.current + gesture.dx));
+          const next = Math.max(-swipeExitDistance, Math.min(0, startXRef.current + gesture.dx));
           translateX.setValue(next);
         },
         onPanResponderRelease: (_, gesture) => {
-          const next = startXRef.current + gesture.dx;
+          const next = Math.max(-swipeExitDistance, Math.min(0, startXRef.current + gesture.dx));
+          if (next <= -swipeDeleteCommitThreshold) {
+            animateOffscreenAndDelete();
+            return;
+          }
           animateTo(next <= -SWIPE_REVEAL_THRESHOLD ? -SWIPE_DELETE_WIDTH : 0);
         },
         onPanResponderTerminate: () => {
           animateTo(openRef.current ? -SWIPE_DELETE_WIDTH : 0);
         },
       }),
-    [animateTo, translateX],
+    [
+      animateOffscreenAndDelete,
+      animateTo,
+      onSwipeActionActiveChange,
+      swipeDeleteCommitThreshold,
+      swipeExitDistance,
+      translateX,
+    ],
   );
 
   return (
@@ -534,8 +621,14 @@ const SwipeableNoteCard = ({ colors, dateFormat, note, onDelete, onPress, t }: S
           delayLongPress={450}
           onLongPress={handleDelete}
           onPress={handlePress}
-          style={[styles.card, { backgroundColor: colors.card, shadowColor: colors.iconShadow }]}
+          style={[
+            styles.card,
+            { backgroundColor: colors.card, shadowColor: colors.iconShadow },
+            rankAccent ? styles.rankedCard : null,
+            rankAccent ? { borderColor: rankAccent } : null,
+          ]}
         >
+          {rankAccent && <RankBadge accentColor={rankAccent} rank={rank} />}
           <NoteContentText
             content={note.content}
             fallback={t('allNotes.detail.emptyContent')}
@@ -583,6 +676,25 @@ const IconAction = ({ icon, onPress, borderColor, backgroundColor, iconColor }: 
   </Pressable>
 );
 
+const getRankAccent = (rank: number | null) => {
+  if (!rank || rank > RANK_ACCENT_COLORS.length) {
+    return null;
+  }
+  return RANK_ACCENT_COLORS[rank - 1];
+};
+
+const RankBadge = ({ accentColor, rank }: { accentColor: string; rank: number | null }) => {
+  if (!rank) {
+    return null;
+  }
+
+  return (
+    <View style={[styles.rankBadge, { backgroundColor: accentColor }]}>
+      <Text style={styles.rankBadgeText}>#{rank}</Text>
+    </View>
+  );
+};
+
 const createCounts = (content: string) => {
   const trimmed = content.trim();
   return {
@@ -594,7 +706,7 @@ const createCounts = (content: string) => {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    padding: 20,
+    padding: MOBILE_CONTAINER_PADDING,
   },
   searchRow: {
     marginBottom: 16,
@@ -635,16 +747,21 @@ const styles = StyleSheet.create({
   swipeActionPane: {
     position: 'absolute',
     top: 0,
+    left: 0,
     right: 0,
     bottom: 0,
-    width: SWIPE_DELETE_WIDTH,
+    alignItems: 'flex-end',
     backgroundColor: '#dc2626',
+    borderRadius: 16,
+    overflow: 'hidden',
   },
   swipeDeleteButton: {
-    flex: 1,
-    alignItems: 'center',
+    width: '100%',
+    height: '100%',
+    alignItems: 'flex-end',
     justifyContent: 'center',
     gap: 4,
+    paddingRight: 24,
   },
   swipeDeleteText: {
     color: '#fff',
@@ -659,6 +776,23 @@ const styles = StyleSheet.create({
     shadowOffset: { width: 0, height: 4 },
     shadowRadius: 10,
     elevation: 2,
+  },
+  rankedCard: {
+    borderWidth: 1.5,
+  },
+  rankBadge: {
+    alignSelf: 'flex-start',
+    borderRadius: 999,
+    marginBottom: 12,
+    minWidth: 46,
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+  },
+  rankBadgeText: {
+    color: '#fff',
+    fontSize: 13,
+    fontWeight: '900',
+    textAlign: 'center',
   },
   content: {
     fontSize: 16,
