@@ -11,7 +11,6 @@ final class NoteStoreTests: XCTestCase {
 
     XCTAssertEqual(second.id, first.id)
     XCTAssertEqual(store.notes.count, 1)
-    XCTAssertEqual(second.mailbox, .inbox)
   }
 
   func testCreateBlankNoteCreatesOneAfterBlankNoteHasContent() throws {
@@ -24,7 +23,6 @@ final class NoteStoreTests: XCTestCase {
     XCTAssertNotEqual(blankNote.id, filledNote.id)
     XCTAssertEqual(store.notes.count, 2)
     XCTAssertEqual(blankNote.content, "")
-    XCTAssertEqual(blankNote.mailbox, .inbox)
   }
 
   func testCreateBlankNoteTreatsWhitespaceOnlyContentAsBlank() throws {
@@ -36,18 +34,6 @@ final class NoteStoreTests: XCTestCase {
 
     XCTAssertEqual(blankNote.id, whitespaceNote.id)
     XCTAssertEqual(store.notes.count, 1)
-  }
-
-  func testCreateBlankNoteDoesNotReuseArchivedBlankNote() throws {
-    let store = makeStore()
-    let archivedBlankNote = try XCTUnwrap(store.createBlankNote())
-    store.moveNote(id: archivedBlankNote.id, to: .archive)
-
-    let inboxBlankNote = try XCTUnwrap(store.createBlankNote())
-
-    XCTAssertNotEqual(inboxBlankNote.id, archivedBlankNote.id)
-    XCTAssertEqual(inboxBlankNote.mailbox, .inbox)
-    XCTAssertEqual(store.notes.count, 2)
   }
 
   private func makeStore() -> NoteStore {

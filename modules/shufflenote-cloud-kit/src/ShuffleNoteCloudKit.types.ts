@@ -1,5 +1,3 @@
-import type { NoteMailbox } from '../../../src/types/note';
-
 export type CloudKitAccountStatus =
   | 'available'
   | 'noAccount'
@@ -15,7 +13,6 @@ export interface CloudKitNoteRecord {
   createdAt: number;
   updatedAt: number;
   likeScore: number;
-  mailbox?: NoteMailbox;
   latitude?: number | null;
   longitude?: number | null;
   characterCount: number;

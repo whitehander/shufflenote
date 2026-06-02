@@ -10,7 +10,6 @@ final class CloudNoteSyncTests: XCTestCase {
       createdAt: 1,
       updatedAt: 2,
       likeScore: 0,
-      mailbox: .archive,
       characterCount: decomposedContent.count,
       wordCount: 2,
       quickInputX: nil,
@@ -21,7 +20,6 @@ final class CloudNoteSyncTests: XCTestCase {
 
     XCTAssertEqual(snapshot.content, decomposedContent.precomposedStringWithCanonicalMapping)
     XCTAssertEqual(snapshot.content.unicodeScalars.first, "\u{AC01}")
-    XCTAssertEqual(snapshot.mailbox, .archive)
   }
 
   func testMergeUsesNewestNoteAndPreservesPrecomposedKoreanContent() {
@@ -32,7 +30,6 @@ final class CloudNoteSyncTests: XCTestCase {
       createdAt: 1,
       updatedAt: 10,
       likeScore: 0,
-      mailbox: .inbox,
       characterCount: 6,
       wordCount: 2
     )
@@ -42,7 +39,6 @@ final class CloudNoteSyncTests: XCTestCase {
       createdAt: 1,
       updatedAt: 20,
       likeScore: 3,
-      mailbox: .archive,
       characterCount: decomposedRemoteContent.count,
       wordCount: 2
     )
@@ -56,20 +52,5 @@ final class CloudNoteSyncTests: XCTestCase {
 
     XCTAssertEqual(merged.notes, [remote.normalizedForStorage()])
     XCTAssertEqual(merged.notes.first?.content.unicodeScalars.first, "\u{B178}")
-    XCTAssertEqual(merged.notes.first?.mailbox, .archive)
-  }
-
-  func testSnapshotDefaultsMissingMailboxToInbox() {
-    let snapshot = CloudNoteSnapshot(
-      id: "legacy-note",
-      content: "기존 노트",
-      createdAt: 1,
-      updatedAt: 2,
-      likeScore: 0,
-      characterCount: 5,
-      wordCount: 2
-    )
-
-    XCTAssertEqual(snapshot.mailbox, .inbox)
   }
 }

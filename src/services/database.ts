@@ -13,11 +13,9 @@ import {
   DEFAULT_LANGUAGE,
   DEFAULT_APP_STORE_SCREENSHOT_ROUTE,
   DEFAULT_ICLOUD_SYNC_ENABLED,
-  DEFAULT_NOTE_MAILBOX,
-  NOTE_MAILBOXES,
   TABLES,
 } from '@/constants';
-import type { DeletedNote, Note, NoteMailbox, UserPreferences } from '@/types/note';
+import type { DeletedNote, Note, UserPreferences } from '@/types/note';
 
 type StoredPreferencesRow = Omit<UserPreferences, 'isLocationEnabled' | 'autoNewNoteEnabled' | 'iCloudSyncEnabled'> & {
   isLocationEnabled: number;
@@ -44,7 +42,6 @@ export const bootstrapDatabase = () => {
       createdAt INTEGER NOT NULL,
       updatedAt INTEGER NOT NULL DEFAULT 0,
       likeScore INTEGER DEFAULT 0,
-      mailbox TEXT NOT NULL DEFAULT '${DEFAULT_NOTE_MAILBOX}',
       latitude REAL,
       longitude REAL,
       characterCount INTEGER DEFAULT 0,
@@ -84,7 +81,6 @@ export const bootstrapDatabase = () => {
     `ALTER TABLE ${TABLES.preferences} ADD COLUMN appStoreScreenshotRoute TEXT DEFAULT NULL`,
     `ALTER TABLE ${TABLES.preferences} ADD COLUMN iCloudSyncEnabled INTEGER DEFAULT ${DEFAULT_ICLOUD_SYNC_ENABLED ? 1 : 0}`,
     `ALTER TABLE ${TABLES.notes} ADD COLUMN updatedAt INTEGER DEFAULT 0`,
-    `ALTER TABLE ${TABLES.notes} ADD COLUMN mailbox TEXT NOT NULL DEFAULT '${DEFAULT_NOTE_MAILBOX}'`,
   ];
 
   for (const statement of alterStatements) {
@@ -99,13 +95,6 @@ export const bootstrapDatabase = () => {
     `UPDATE ${TABLES.notes}
      SET updatedAt = createdAt
      WHERE updatedAt IS NULL OR updatedAt = 0`,
-  );
-  database.runSync(
-    `UPDATE ${TABLES.notes}
-     SET mailbox = ?
-     WHERE mailbox IS NULL OR mailbox NOT IN (${NOTE_MAILBOXES.map(() => '?').join(', ')})`,
-    DEFAULT_NOTE_MAILBOX,
-    ...NOTE_MAILBOXES,
   );
 
   database.runSync(
@@ -143,14 +132,13 @@ export const insertNote = (note: Note) => {
   const database = getDatabase();
   database.runSync(
     `INSERT OR REPLACE INTO ${TABLES.notes}
-     (id, content, createdAt, updatedAt, likeScore, mailbox, latitude, longitude, characterCount, wordCount)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?);`,
+     (id, content, createdAt, updatedAt, likeScore, latitude, longitude, characterCount, wordCount)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?);`,
     note.id,
     note.content,
     note.createdAt,
     note.updatedAt,
     note.likeScore,
-    note.mailbox ?? DEFAULT_NOTE_MAILBOX,
     note.latitude ?? null,
     note.longitude ?? null,
     note.characterCount,
@@ -162,7 +150,7 @@ export const fetchNotes = (): Note[] => {
   bootstrapDatabase();
   const database = getDatabase();
   const result = database.getAllSync<Note>(`SELECT * FROM ${TABLES.notes} ORDER BY createdAt DESC`);
-  return (result ?? []).map(normalizeStoredNote);
+  return result ?? [];
 };
 
 export const updateLikeScore = (id: string, delta: number, updatedAt = Date.now()) => {
@@ -202,21 +190,7 @@ export const updateNoteContent = (
   );
 };
 
-export const updateNoteMailbox = (id: string, mailbox: NoteMailbox, updatedAt = Date.now()) => {
-  bootstrapDatabase();
-  const database = getDatabase();
-  database.runSync(
-    `UPDATE ${TABLES.notes}
-     SET mailbox = ?,
-         updatedAt = ?
-     WHERE id = ?`,
-    mailbox,
-    updatedAt,
-    id,
-  );
-};
-
-export const permanentlyDeleteNote = (id: string, deletedAt = Date.now()) => {
+export const deleteNote = (id: string, deletedAt = Date.now()) => {
   bootstrapDatabase();
   const database = getDatabase();
   database.withTransactionSync(() => {
@@ -260,14 +234,13 @@ export const replaceSyncedNotes = (notes: Note[]) => {
   for (const note of notes) {
     database.runSync(
       `INSERT INTO ${TABLES.notes}
-       (id, content, createdAt, updatedAt, likeScore, mailbox, latitude, longitude, characterCount, wordCount)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+       (id, content, createdAt, updatedAt, likeScore, latitude, longitude, characterCount, wordCount)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
        ON CONFLICT(id) DO UPDATE SET
          content = excluded.content,
          createdAt = excluded.createdAt,
          updatedAt = excluded.updatedAt,
          likeScore = excluded.likeScore,
-         mailbox = excluded.mailbox,
          latitude = excluded.latitude,
          longitude = excluded.longitude,
          characterCount = excluded.characterCount,
@@ -278,7 +251,6 @@ export const replaceSyncedNotes = (notes: Note[]) => {
       note.createdAt,
       note.updatedAt,
       note.likeScore,
-      note.mailbox ?? DEFAULT_NOTE_MAILBOX,
       note.latitude ?? null,
       note.longitude ?? null,
       note.characterCount,
@@ -374,12 +346,3 @@ export const updatePreferences = (preferences: Partial<UserPreferences>) => {
     next.iCloudSyncEnabled ? 1 : 0,
   );
 };
-
-const normalizeStoredNote = (note: Note): Note => ({
-  ...note,
-  mailbox: normalizeMailbox(note.mailbox),
-});
-
-const normalizeMailbox = (mailbox: string | null | undefined): NoteMailbox => (
-  NOTE_MAILBOXES.includes(mailbox as NoteMailbox) ? mailbox as NoteMailbox : DEFAULT_NOTE_MAILBOX
-);

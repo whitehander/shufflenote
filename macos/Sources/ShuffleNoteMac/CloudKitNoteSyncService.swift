@@ -449,7 +449,6 @@ final class CloudKitNoteSyncService: @unchecked Sendable {
       createdAt: createdAt,
       updatedAt: updatedAt,
       likeScore: intValue(record["likeScore"]) ?? 0,
-      mailbox: NoteMailbox.normalized(record["mailbox"] as? String),
       characterCount: intValue(record["characterCount"]) ?? content.count,
       wordCount: intValue(record["wordCount"]) ?? createCounts(for: content).words
     )
@@ -465,7 +464,6 @@ final class CloudKitNoteSyncService: @unchecked Sendable {
     record["createdAt"] = NSNumber(value: normalizedSnapshot.createdAt)
     record["updatedAt"] = NSNumber(value: normalizedSnapshot.updatedAt)
     record["likeScore"] = NSNumber(value: normalizedSnapshot.likeScore)
-    record["mailbox"] = normalizedSnapshot.mailbox.rawValue as NSString
     record["characterCount"] = NSNumber(value: normalizedSnapshot.characterCount)
     record["wordCount"] = NSNumber(value: normalizedSnapshot.wordCount)
     return record
