@@ -16,7 +16,7 @@ import {
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { GlassSurface } from '@/components/GlassSurface';
-import { NoteContentText } from '@/components/NoteContentText';
+import { getMarkdownPlainTextPreview, NoteContentText } from '@/components/NoteContentText';
 import { formatDateTime } from '@/utils/datetime';
 import { formatLikeScore } from '@/utils/likes';
 import { useNotesStore } from '@/store/useNotesStore';
@@ -320,7 +320,7 @@ export const AllNotesScreen = ({ bottomContentInset = 0, onEditNote }: AllNotesS
                       {formatDateTime(selectedNote.createdAt, dateFormat)}
                     </Text>
                     <Text style={[styles.detailTitle, { color: colors.text }]} numberOfLines={1}>
-                      {selectedNote.content.split('\n').find(Boolean) || t('allNotes.detail.emptyContent')}
+                      {getMarkdownPlainTextPreview(selectedNote.content, t('allNotes.detail.emptyContent'))}
                     </Text>
                   </View>
                   <View style={styles.detailActions}>
