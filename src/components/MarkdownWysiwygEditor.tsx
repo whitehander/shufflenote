@@ -146,7 +146,7 @@ export const MarkdownWysiwygEditor = ({
         {blocks.map((block, index) => {
           const isActive = index === activeBlockIndex;
           return (
-            <View key={`${index}-${block.type}`} style={styles.blockShell}>
+            <View key={index} style={styles.blockShell}>
               {isActive ? (
                 <EditableMarkdownBlock
                   backgroundColor={backgroundColor}
@@ -223,88 +223,54 @@ const EditableMarkdownBlock = ({
 }: EditableMarkdownBlockProps) => {
   const blockTextStyle = getBlockTextStyle(block.type);
   const editableText = getEditableText(block);
-  const input = (
-    <TextInput
-      ref={inputRef}
-      autoCapitalize="sentences"
-      autoCorrect
-      blurOnSubmit={false}
-      cursorColor={selectionColor}
-      keyboardAppearance={colorScheme === 'dark' ? 'dark' : 'light'}
-      multiline
-      onChangeText={onChangeText}
-      onFocus={onFocus}
-      onKeyPress={({ nativeEvent }) => {
-        if (nativeEvent.key === 'Backspace') {
-          onBackspace();
-        }
-      }}
-      placeholder={isEmptyDocument ? placeholder : ''}
-      placeholderTextColor={placeholderTextColor}
-      scrollEnabled={false}
-      selectionColor={selectionColor}
-      style={[styles.input, blockTextStyle, { color: textColor }]}
-      textAlignVertical="top"
-      value={editableText}
-    />
+  const hasMarker = hasEditableMarker(block.type);
+
+  return (
+    <View style={[styles.editableBlock, block.type === 'code' && styles.codeBlock, block.type === 'code' && { borderColor }]}>
+      <View style={[styles.editableMarkerSlot, !hasMarker && styles.emptyMarkerSlot]}>
+        {block.type === 'todo' ? (
+          <Pressable
+            accessibilityRole="checkbox"
+            accessibilityState={{ checked: Boolean(block.checked) }}
+            hitSlop={8}
+            onPress={(event) => {
+              event.stopPropagation();
+              onToggleTodo();
+            }}
+            style={[styles.checkbox, { borderColor: mutedTextColor }, block.checked && { backgroundColor: textColor, borderColor: textColor }]}
+          >
+            {block.checked ? <View style={[styles.checkboxTick, { borderColor: backgroundColor }]} /> : null}
+          </Pressable>
+        ) : null}
+        {block.type === 'bullet' ? <View style={[styles.bulletDot, { backgroundColor: textColor }]} /> : null}
+        {block.type === 'ordered' ? <Text style={[styles.orderedMarker, { color: mutedTextColor }]}>{block.order ?? 1}.</Text> : null}
+        {block.type === 'quote' ? <View style={[styles.quoteBar, { backgroundColor: borderColor }]} /> : null}
+      </View>
+      <TextInput
+        ref={inputRef}
+        autoCapitalize="sentences"
+        autoCorrect
+        blurOnSubmit={false}
+        cursorColor={selectionColor}
+        keyboardAppearance={colorScheme === 'dark' ? 'dark' : 'light'}
+        multiline
+        onChangeText={onChangeText}
+        onFocus={onFocus}
+        onKeyPress={({ nativeEvent }) => {
+          if (nativeEvent.key === 'Backspace') {
+            onBackspace();
+          }
+        }}
+        placeholder={isEmptyDocument ? placeholder : ''}
+        placeholderTextColor={placeholderTextColor}
+        scrollEnabled={false}
+        selectionColor={selectionColor}
+        style={[styles.input, blockTextStyle, { color: textColor }]}
+        textAlignVertical="top"
+        value={editableText}
+      />
+    </View>
   );
-
-  if (block.type === 'todo') {
-    return (
-      <View style={styles.rowBlock}>
-        <Pressable
-          accessibilityRole="checkbox"
-          accessibilityState={{ checked: Boolean(block.checked) }}
-          hitSlop={8}
-          onPress={(event) => {
-            event.stopPropagation();
-            onToggleTodo();
-          }}
-          style={[styles.checkbox, { borderColor: mutedTextColor }, block.checked && { backgroundColor: textColor, borderColor: textColor }]}
-        >
-          {block.checked ? <View style={[styles.checkboxTick, { borderColor: backgroundColor }]} /> : null}
-        </Pressable>
-        {input}
-      </View>
-    );
-  }
-
-  if (block.type === 'bullet') {
-    return (
-      <View style={styles.rowBlock}>
-        <View style={[styles.bulletDot, { backgroundColor: textColor }]} />
-        {input}
-      </View>
-    );
-  }
-
-  if (block.type === 'ordered') {
-    return (
-      <View style={styles.rowBlock}>
-        <Text style={[styles.orderedMarker, { color: mutedTextColor }]}>{block.order ?? 1}.</Text>
-        {input}
-      </View>
-    );
-  }
-
-  if (block.type === 'quote') {
-    return (
-      <View style={styles.quoteBlock}>
-        <View style={[styles.quoteBar, { backgroundColor: borderColor }]} />
-        {input}
-      </View>
-    );
-  }
-
-  if (block.type === 'code') {
-    return (
-      <View style={[styles.codeBlock, { borderColor }]}>
-        {input}
-      </View>
-    );
-  }
-
-  return input;
 };
 
 interface RenderedMarkdownBlockProps {
@@ -483,6 +449,10 @@ const getEditableText = (block: MarkdownBlock) => {
   }
 
   return block.text;
+};
+
+const hasEditableMarker = (type: MarkdownBlockType) => {
+  return type === 'todo' || type === 'bullet' || type === 'ordered' || type === 'quote';
 };
 
 const createRawLineFromInput = (block: MarkdownBlock, text: string) => {
@@ -703,6 +673,21 @@ const styles = StyleSheet.create({
     minHeight: 28,
     paddingTop: 1,
   },
+  editableBlock: {
+    alignItems: 'flex-start',
+    flexDirection: 'row',
+    gap: 10,
+    minHeight: 28,
+  },
+  editableMarkerSlot: {
+    alignItems: 'center',
+    alignSelf: 'stretch',
+    minHeight: 28,
+    width: 26,
+  },
+  emptyMarkerSlot: {
+    width: 0,
+  },
   paragraphText: {
     flex: 1,
     fontSize: 17,
@@ -764,7 +749,9 @@ const styles = StyleSheet.create({
     minHeight: 30,
   },
   quoteBar: {
+    alignSelf: 'stretch',
     borderRadius: 999,
+    minHeight: 26,
     width: 3,
   },
   quoteText: {
