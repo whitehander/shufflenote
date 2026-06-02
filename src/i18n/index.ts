@@ -66,6 +66,11 @@ const translations: Record<LanguageOption, TranslationTree> = {
     },
     allNotes: {
       searchPlaceholder: '검색',
+      mailboxes: {
+        inbox: 'Inbox',
+        archive: 'Archive',
+        trash: 'Trash',
+      },
       sort: {
         recent: '최신순',
         oldest: '오래된순',
@@ -89,9 +94,14 @@ const translations: Record<LanguageOption, TranslationTree> = {
         words: '단어',
         save: '저장',
         saved: '저장됨',
-        delete: '삭제',
-        deleteTitle: '노트 삭제',
-        deleteMessage: '이 노트를 삭제할까요?',
+        archive: '보관',
+        restore: 'Inbox로 복원',
+        delete: '휴지통 이동',
+        deleteTitle: '휴지통으로 이동',
+        deleteMessage: '이 노트를 휴지통으로 이동할까요?',
+        permanentDelete: '영구 삭제',
+        permanentDeleteTitle: '영구 삭제',
+        permanentDeleteMessage: '이 노트를 영구 삭제할까요? 이 작업은 되돌릴 수 없습니다.',
       },
     },
     settings: {
@@ -231,6 +241,11 @@ const translations: Record<LanguageOption, TranslationTree> = {
     },
     allNotes: {
       searchPlaceholder: 'Search',
+      mailboxes: {
+        inbox: 'Inbox',
+        archive: 'Archive',
+        trash: 'Trash',
+      },
       sort: {
         recent: 'Newest',
         oldest: 'Oldest',
@@ -254,9 +269,14 @@ const translations: Record<LanguageOption, TranslationTree> = {
         words: 'Words',
         save: 'Save',
         saved: 'Saved',
-        delete: 'Delete',
-        deleteTitle: 'Delete Note',
-        deleteMessage: 'Delete this note?',
+        archive: 'Archive',
+        restore: 'Restore to Inbox',
+        delete: 'Move to Trash',
+        deleteTitle: 'Move to Trash',
+        deleteMessage: 'Move this note to Trash?',
+        permanentDelete: 'Delete Forever',
+        permanentDeleteTitle: 'Delete Forever',
+        permanentDeleteMessage: 'Delete this note forever? This cannot be undone.',
       },
     },
     settings: {

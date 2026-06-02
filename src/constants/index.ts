@@ -50,6 +50,8 @@ export const LANGUAGE_LABELS = {
   ko: '한국어',
   en: 'English',
 } as const;
+export const NOTE_MAILBOXES = ['inbox', 'archive', 'trash'] as const;
+export const DEFAULT_NOTE_MAILBOX = 'inbox';
 
 export const TABLES = {
   notes: 'notes',

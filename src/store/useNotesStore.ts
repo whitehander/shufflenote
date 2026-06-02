@@ -2,11 +2,12 @@ import { create } from 'zustand';
 import { nanoid } from 'nanoid/non-secure';
 import {
   insertNote,
-  deleteNote as removeLocalNote,
+  permanentlyDeleteNote as removeLocalNote,
   fetchDeletedNotes,
   clearSyncedDeletedNotes,
   fetchNotes,
   updateLikeScore,
+  updateNoteMailbox,
   updateNoteContent,
   replaceSyncedNotes,
   removeSyncedNotes,
@@ -26,8 +27,9 @@ import {
   DEFAULT_LANGUAGE,
   DEFAULT_APP_STORE_SCREENSHOT_ROUTE,
   DEFAULT_ICLOUD_SYNC_ENABLED,
+  DEFAULT_NOTE_MAILBOX,
 } from '@/constants';
-import type { Note, UserPreferences } from '@/types/note';
+import type { Note, NoteMailbox, UserPreferences } from '@/types/note';
 
 interface CloudSyncState {
   syncing: boolean;
@@ -51,6 +53,8 @@ interface NotesState {
   hydrate: () => void;
   addNote: (content: string, counts: { characters: number; words: number }, coords?: { latitude: number; longitude: number }) => string;
   deleteNote: (id: string) => void;
+  permanentlyDeleteNote: (id: string) => void;
+  moveNote: (id: string, mailbox: NoteMailbox) => void;
   updateNote: (id: string, content: string, counts: { characters: number; words: number }) => void;
   setLikeScore: (id: string, delta: number) => void;
   updatePreferences: (prefs: Partial<UserPreferences>) => void;
@@ -100,6 +104,7 @@ export const useNotesStore = create<NotesState>((set, get) => ({
       createdAt: now,
       updatedAt: now,
       likeScore: 0,
+      mailbox: DEFAULT_NOTE_MAILBOX,
       latitude: coords?.latitude ?? null,
       longitude: coords?.longitude ?? null,
       characterCount: counts.characters,
@@ -114,8 +119,23 @@ export const useNotesStore = create<NotesState>((set, get) => ({
     return note.id;
   },
   deleteNote: (id) => {
+    get().moveNote(id, 'trash');
+  },
+  permanentlyDeleteNote: (id) => {
     removeLocalNote(id);
     set({ notes: get().notes.filter((note) => note.id !== id) });
+    if (get().preferences.iCloudSyncEnabled) {
+      void get().syncWithCloud();
+    }
+  },
+  moveNote: (id, mailbox) => {
+    const updatedAt = Date.now();
+    updateNoteMailbox(id, mailbox, updatedAt);
+    set({
+      notes: get().notes.map((note) =>
+        note.id === id ? { ...note, mailbox, updatedAt } : note
+      ),
+    });
     if (get().preferences.iCloudSyncEnabled) {
       void get().syncWithCloud();
     }

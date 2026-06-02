@@ -6,6 +6,8 @@ private let cloudKitZoneName = "ShuffleNoteZone"
 private let cloudKitRecordType = "Note"
 private let cloudKitSubscriptionID = "ShuffleNoteZoneSubscription"
 private let cloudKitChangeTokenDefaultsKey = "ShuffleNoteCloudKitServerChangeToken"
+private let defaultNoteMailbox = "inbox"
+private let noteMailboxes = Set(["inbox", "archive", "trash"])
 
 extension Notification.Name {
   static let shuffleNoteCloudKitRemoteChange = Notification.Name("ShuffleNoteCloudKitRemoteChange")
@@ -17,6 +19,7 @@ struct ShuffleNoteCloudNote: Record {
   @Field var createdAt: Double = 0
   @Field var updatedAt: Double?
   @Field var likeScore: Int = 0
+  @Field var mailbox: String?
   @Field var latitude: Double?
   @Field var longitude: Double?
   @Field var characterCount: Int = 0
@@ -584,6 +587,7 @@ private func normalizeNote(_ note: ShuffleNoteCloudNote) -> [String: Any] {
     "createdAt": note.createdAt,
     "updatedAt": note.normalizedUpdatedAt,
     "likeScore": note.likeScore,
+    "mailbox": normalizedMailbox(note.mailbox),
     "latitude": note.latitude as Any,
     "longitude": note.longitude as Any,
     "characterCount": note.characterCount,
@@ -605,6 +609,7 @@ private func noteDictionary(from record: CKRecord) -> [String: Any]? {
     "createdAt": createdAt,
     "updatedAt": updatedAt,
     "likeScore": intValue(record["likeScore"]) ?? 0,
+    "mailbox": normalizedMailbox(record["mailbox"] as? String),
     "latitude": doubleValue(record["latitude"]) as Any,
     "longitude": doubleValue(record["longitude"]) as Any,
     "characterCount": intValue(record["characterCount"]) ?? content.count,
@@ -623,6 +628,7 @@ private func noteRecord(from note: [String: Any], existingRecord: CKRecord?) -> 
   record["createdAt"] = NSNumber(value: noteCreatedAt(note))
   record["updatedAt"] = NSNumber(value: noteUpdatedAt(note))
   record["likeScore"] = NSNumber(value: intValue(note["likeScore"]) ?? 0)
+  record["mailbox"] = normalizedMailbox(note["mailbox"] as? String) as NSString
   record["latitude"] = cloudKitValue(doubleValue(note["latitude"]))
   record["longitude"] = cloudKitValue(doubleValue(note["longitude"]))
   record["characterCount"] = NSNumber(value: intValue(note["characterCount"]) ?? content.count)
@@ -636,6 +642,13 @@ private func noteCreatedAt(_ note: [String: Any]) -> Double {
 
 private func noteUpdatedAt(_ note: [String: Any]) -> Double {
   doubleValue(note["updatedAt"]) ?? noteCreatedAt(note)
+}
+
+private func normalizedMailbox(_ mailbox: String?) -> String {
+  guard let mailbox, noteMailboxes.contains(mailbox) else {
+    return defaultNoteMailbox
+  }
+  return mailbox
 }
 
 private func doubleValue(_ value: Any?) -> Double? {

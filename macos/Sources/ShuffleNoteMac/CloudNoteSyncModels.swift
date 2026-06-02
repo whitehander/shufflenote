@@ -11,6 +11,7 @@ struct CloudNoteSnapshot: Equatable, Identifiable {
   let createdAt: Int64
   let updatedAt: Int64
   let likeScore: Int
+  let mailbox: NoteMailbox
   let characterCount: Int
   let wordCount: Int
 
@@ -20,6 +21,7 @@ struct CloudNoteSnapshot: Equatable, Identifiable {
     createdAt: Int64,
     updatedAt: Int64,
     likeScore: Int,
+    mailbox: NoteMailbox = .inbox,
     characterCount: Int,
     wordCount: Int
   ) {
@@ -30,6 +32,7 @@ struct CloudNoteSnapshot: Equatable, Identifiable {
     self.createdAt = createdAt
     self.updatedAt = updatedAt
     self.likeScore = likeScore
+    self.mailbox = mailbox
     self.characterCount = characterCount > 0 ? characterCount : counts.characters
     self.wordCount = wordCount > 0 ? wordCount : counts.words
   }
@@ -41,6 +44,7 @@ struct CloudNoteSnapshot: Equatable, Identifiable {
       createdAt: note.createdAt,
       updatedAt: note.updatedAt,
       likeScore: note.likeScore,
+      mailbox: note.mailbox,
       characterCount: note.characterCount,
       wordCount: note.wordCount
     )
@@ -53,6 +57,7 @@ struct CloudNoteSnapshot: Equatable, Identifiable {
       createdAt: createdAt,
       updatedAt: updatedAt,
       likeScore: likeScore,
+      mailbox: mailbox,
       characterCount: characterCount,
       wordCount: wordCount
     )
