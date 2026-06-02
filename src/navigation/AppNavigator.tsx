@@ -13,6 +13,7 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
+import { Tabs } from 'react-native-screens';
 import { GlassSurface } from '@/components/GlassSurface';
 import { WritingScreen } from '@/features/writing/screens/WritingScreen';
 import { ShuffleScreen } from '@/features/shuffle/screens/ShuffleScreen';
@@ -26,10 +27,10 @@ import { useTranslation } from '@/i18n';
 import { triggerButtonHaptic } from '@/utils/haptics';
 
 const MAIN_ROUTES = [
-  { key: 'writing', icon: 'create' as const },
-  { key: 'shuffle', icon: 'shuffle' as const },
-  { key: 'ranking', icon: 'trophy' as const },
-  { key: 'all', icon: 'reader' as const },
+  { key: 'writing', icon: 'create' as const, sfSymbol: 'square.and.pencil' },
+  { key: 'shuffle', icon: 'shuffle' as const, sfSymbol: 'shuffle' },
+  { key: 'ranking', icon: 'trophy' as const, sfSymbol: 'trophy' },
+  { key: 'all', icon: 'reader' as const, sfSymbol: 'doc.text' },
 ] as const;
 
 type MainRouteKey = typeof MAIN_ROUTES[number]['key'];
@@ -37,8 +38,12 @@ type RouteKey = MainRouteKey | 'settings';
 
 const MENU_ROUTES = [
   ...MAIN_ROUTES,
-  { key: 'settings', icon: 'settings' as const },
+  { key: 'settings', icon: 'settings' as const, sfSymbol: 'gearshape' },
 ] as const;
+
+const isRouteKey = (value: string): value is RouteKey => {
+  return MENU_ROUTES.some((route) => route.key === value);
+};
 
 type NewNoteHandler = (() => void) | null;
 type DeleteNoteHandler = (() => void) | null;
@@ -71,6 +76,7 @@ export const AppNavigator = () => {
   const { colors, mode } = useTheme();
   const { t } = useTranslation();
   const showNewNote = activeRoute !== 'shuffle';
+  const isNativeTabsLayout = Platform.OS === 'ios';
   const isDesktopLayout = width >= DESKTOP_BREAKPOINT && Platform.OS !== 'ios';
   const bottomMenuBottomGap = Math.max(insets.bottom, BOTTOM_MENU_MIN_BOTTOM_GAP);
 
@@ -149,8 +155,8 @@ export const AppNavigator = () => {
 
   const screenBackgroundColor = colors.background;
 
-  const renderActiveRoute = useCallback(() => {
-    switch (activeRoute) {
+  const renderRouteContent = useCallback((route: RouteKey) => {
+    switch (route) {
       case 'writing':
         return (
           <WritingScreen
@@ -179,13 +185,17 @@ export const AppNavigator = () => {
         );
     }
   }, [
-    activeRoute,
     clearEditingNote,
     editingNoteId,
     handleEditNote,
     registerDeleteNoteHandler,
     registerNewNoteHandler,
   ]);
+
+  const renderActiveRoute = useCallback(
+    () => renderRouteContent(activeRoute),
+    [activeRoute, renderRouteContent],
+  );
 
   useEffect(() => {
     const subscription = AppState.addEventListener('change', (nextState) => {
@@ -317,6 +327,114 @@ export const AppNavigator = () => {
     </GlassSurface>
   );
 
+  const renderTopBar = () => (
+    <View style={[styles.topBarContainer, { paddingTop: insets.top + 12 }]} pointerEvents="box-none">
+      <View style={styles.topBar}>
+        <View style={styles.iconButtonPlaceholder} />
+        <View style={styles.topBarTitleWrapper} />
+        {showNewNote ? (
+          <View style={styles.topBarActions}>
+            {activeRoute === 'writing' && (
+              <GlassSurface
+                colorScheme={mode}
+                fallbackStyle={{
+                  backgroundColor: colors.glassControlFallback,
+                  borderColor: colors.glassBorder,
+                }}
+                glassEffectStyle="regular"
+                isInteractive
+                style={[styles.iconGlass, { borderColor: colors.glassBorder }]}
+                tintColor={colors.glassTint}
+              >
+                <TouchableOpacity
+                  onPress={() => {
+                    triggerButtonHaptic();
+                    triggerDeleteNote();
+                  }}
+                  style={styles.iconButton}
+                  hitSlop={16}
+                >
+                  <Ionicons name="trash-outline" size={24} color="#dc2626" />
+                </TouchableOpacity>
+              </GlassSurface>
+            )}
+            <GlassSurface
+              colorScheme={mode}
+              fallbackStyle={{
+                backgroundColor: colors.glassControlFallback,
+                borderColor: colors.glassBorder,
+              }}
+              glassEffectStyle="regular"
+              isInteractive
+              style={[styles.iconGlass, { borderColor: colors.glassBorder }]}
+              tintColor={colors.glassTint}
+            >
+              <TouchableOpacity
+                onPress={() => {
+                  triggerButtonHaptic();
+                  triggerNewNote();
+                }}
+                style={styles.iconButton}
+                hitSlop={16}
+              >
+                <Ionicons name="add-circle" size={28} color={colors.text} />
+              </TouchableOpacity>
+            </GlassSurface>
+          </View>
+        ) : (
+          <View style={styles.iconButtonPlaceholder} />
+        )}
+      </View>
+    </View>
+  );
+
+  const renderNativeTabs = () => (
+    <Tabs.Host
+      experimentalControlNavigationStateInJS
+      nativeContainerStyle={{ backgroundColor: screenBackgroundColor }}
+      onNativeFocusChange={(event) => {
+        const nextRoute = event.nativeEvent.tabKey;
+        if (isRouteKey(nextRoute)) {
+          handleRouteChange(nextRoute);
+        }
+      }}
+      tabBarControllerMode="tabBar"
+      tabBarMinimizeBehavior="never"
+      tabBarTintColor={colors.sidebarItemActiveBackground}
+    >
+      {MENU_ROUTES.map((route) => {
+        const label = t(`nav.tabs.${route.key}`);
+        return (
+          <Tabs.Screen
+            key={route.key}
+            experimental_userInterfaceStyle={mode}
+            icon={{ ios: { type: 'sfSymbol', name: route.sfSymbol } }}
+            isFocused={activeRoute === route.key}
+            overrideScrollViewContentInsetAdjustmentBehavior
+            scrollEdgeEffects={{ bottom: 'automatic' }}
+            style={{ backgroundColor: screenBackgroundColor }}
+            tabBarItemAccessibilityLabel={label}
+            tabKey={route.key}
+            title={label}
+          >
+            <View
+              collapsable={false}
+              style={[
+                styles.nativeTabScreen,
+                {
+                  backgroundColor: screenBackgroundColor,
+                  paddingTop: insets.top + TOP_BAR_HEIGHT,
+                },
+              ]}
+            >
+              {renderRouteContent(route.key)}
+            </View>
+          </Tabs.Screen>
+        );
+      })}
+    </Tabs.Host>
+  );
+
   const renderBottomMenu = () => (
     <View
       pointerEvents="box-none"
@@ -380,6 +498,15 @@ export const AppNavigator = () => {
     </View>
   );
 
+  if (isNativeTabsLayout) {
+    return (
+      <View style={[styles.root, { backgroundColor: screenBackgroundColor }]}>
+        {renderNativeTabs()}
+        {renderTopBar()}
+      </View>
+    );
+  }
+
   if (isDesktopLayout) {
     return (
       <View style={[styles.root, styles.desktopRoot, { backgroundColor: screenBackgroundColor }]}>
@@ -408,64 +535,7 @@ export const AppNavigator = () => {
         </View>
       </View>
 
-      <View style={[styles.topBarContainer, { paddingTop: insets.top + 12 }]} pointerEvents="box-none">
-        <View style={styles.topBar}>
-          <View style={styles.iconButtonPlaceholder} />
-          <View style={styles.topBarTitleWrapper} />
-          {showNewNote ? (
-            <View style={styles.topBarActions}>
-              {activeRoute === 'writing' && (
-                <GlassSurface
-                  colorScheme={mode}
-                  fallbackStyle={{
-                    backgroundColor: colors.glassControlFallback,
-                    borderColor: colors.glassBorder,
-                  }}
-                  glassEffectStyle="regular"
-                  isInteractive
-                  style={[styles.iconGlass, { borderColor: colors.glassBorder }]}
-                  tintColor={colors.glassTint}
-                >
-                  <TouchableOpacity
-                    onPress={() => {
-                      triggerButtonHaptic();
-                      triggerDeleteNote();
-                    }}
-                    style={styles.iconButton}
-                    hitSlop={16}
-                  >
-                    <Ionicons name="trash-outline" size={24} color="#dc2626" />
-                  </TouchableOpacity>
-                </GlassSurface>
-              )}
-              <GlassSurface
-                colorScheme={mode}
-                fallbackStyle={{
-                  backgroundColor: colors.glassControlFallback,
-                  borderColor: colors.glassBorder,
-                }}
-                glassEffectStyle="regular"
-                isInteractive
-                style={[styles.iconGlass, { borderColor: colors.glassBorder }]}
-                tintColor={colors.glassTint}
-              >
-                <TouchableOpacity
-                  onPress={() => {
-                    triggerButtonHaptic();
-                    triggerNewNote();
-                  }}
-                  style={styles.iconButton}
-                  hitSlop={16}
-                >
-                  <Ionicons name="add-circle" size={28} color={colors.text} />
-                </TouchableOpacity>
-              </GlassSurface>
-            </View>
-          ) : (
-            <View style={styles.iconButtonPlaceholder} />
-          )}
-        </View>
-      </View>
+      {renderTopBar()}
 
       {renderBottomMenu()}
     </View>
@@ -488,6 +558,10 @@ const styles = StyleSheet.create({
   },
   content: {
     flex: 1,
+  },
+  nativeTabScreen: {
+    flex: 1,
+    paddingHorizontal: 20,
   },
   topBarContainer: {
     position: 'absolute',
