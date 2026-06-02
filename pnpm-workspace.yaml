@@ -1,0 +1,5 @@
+packages:
+  - .
+
+overrides:
+  expensify-common>react: 19.2.0
