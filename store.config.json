@@ -1,7 +1,7 @@
 {
   "configVersion": 0,
   "apple": {
-    "version": "1.0.0",
+    "version": "1.1.0",
     "sku": "shufflenote",
     "copyright": "2026 SANGMIN JUNG",
     "release": {
@@ -25,7 +25,7 @@
           "location",
           "review"
         ],
-        "releaseNotes": "Initial 1.0.0 release with quick note capture, shuffle review, ranking, search, settings, and Markdown export.",
+        "releaseNotes": "- Updated navigation with a native Liquid Glass bottom tab bar.\n- Reworked Ranking with like-based sorting and clearer top-three highlights.\n- Improved Ranking swipe-to-delete interactions.\n- Refined Writing, Shuffle, and Settings layouts, including easier keyboard dismissal while writing.\n- Matched splash screen colors for a cleaner launch.",
         "marketingUrl": "https://whitehander.kr/apps/shufflenote/",
         "supportUrl": "https://whitehander.kr/apps/shufflenote/support/",
         "privacyPolicyUrl": "https://whitehander.kr/apps/shufflenote/privacy/"
@@ -47,7 +47,7 @@
           "위치",
           "회고"
         ],
-        "releaseNotes": "1.0.0 첫 출시입니다. 빠른 노트 작성, 셔플 회고, 랭킹, 검색, 설정, Markdown 내보내기를 제공합니다.",
+        "releaseNotes": "- 네이티브 리퀴드 글래스 하단 메뉴바로 화면 전환을 더 자연스럽게 바꿨어요.\n- 랭킹 화면을 좋아요 순 기본 정렬로 정리하고 상위 3개 노트를 더 확실히 강조했어요.\n- 랭킹에서 스와이프 삭제 동작을 더 부드럽고 명확하게 다듬었어요.\n- 작성, 셔플, 설정 화면의 하단 메뉴 여백과 버튼 표시를 정리했어요.\n- 스플래시 화면 이미지와 배경색이 자연스럽게 이어지도록 맞췄어요.",
         "marketingUrl": "https://whitehander.kr/apps/shufflenote/",
         "supportUrl": "https://whitehander.kr/apps/shufflenote/support/",
         "privacyPolicyUrl": "https://whitehander.kr/apps/shufflenote/privacy/",
@@ -56,14 +56,12 @@
             "docs/app-store/assets/screenshots/iphone-6.7/01-writing.png",
             "docs/app-store/assets/screenshots/iphone-6.7/02-shuffle.png",
             "docs/app-store/assets/screenshots/iphone-6.7/03-ranking.png",
-            "docs/app-store/assets/screenshots/iphone-6.7/04-all-notes.png",
             "docs/app-store/assets/screenshots/iphone-6.7/05-settings.png"
           ],
           "APP_IPAD_PRO_3GEN_129": [
             "docs/app-store/assets/screenshots/ipad-12.9/01-writing.png",
             "docs/app-store/assets/screenshots/ipad-12.9/02-shuffle.png",
             "docs/app-store/assets/screenshots/ipad-12.9/03-ranking.png",
-            "docs/app-store/assets/screenshots/ipad-12.9/04-all-notes.png",
             "docs/app-store/assets/screenshots/ipad-12.9/05-settings.png"
           ],
           "APP_DESKTOP": [
@@ -113,7 +111,7 @@
       "email": "admin@whitehander.kr",
       "phone": "+821030517282",
       "demoRequired": false,
-      "notes": "계정 생성 또는 로그인이 필요 없습니다.\n\n테스트 경로\n1. 앱을 처음 실행합니다.\n2. 작성 화면에서 짧은 노트를 입력합니다.\n3. 우측 상단 + 버튼을 눌러 현재 노트를 저장하고 새 노트를 엽니다.\n4. 메뉴에서 셔플 화면으로 이동해 저장된 노트를 카드로 확인합니다.\n5. 좋아요, 스킵, 이전 버튼과 스와이프 동작을 확인합니다.\n6. 랭킹 화면에서 좋아요 점수 기준 정렬을 확인합니다.\n7. 전체보기 화면에서 검색과 정렬 칩을 확인합니다.\n8. 설정 화면에서 언어, 날짜 형식, 자동 새 노트 전환, 테마, 작성 배경, Markdown 내보내기를 확인합니다.\n\n권한 사용 사유\n- 위치: 사용자가 위치 기반 흐름을 사용할 때 노트에 작성 위치를 붙이고, 가까운 노트를 필터링하기 위해 사용합니다.\n\nShuffleNote 1.0.0은 서버 계정, 광고, 외부 분석 SDK를 사용하지 않습니다. 노트 데이터는 기기 안에서 처리되며, Markdown 내보내기는 사용자가 직접 실행할 때만 공유 시트를 엽니다.\n\n개인정보 처리방침: https://whitehander.kr/apps/shufflenote/privacy/\n지원: https://whitehander.kr/apps/shufflenote/support/"
+      "notes": "계정 생성 또는 로그인이 필요 없습니다.\n\n테스트 경로\n1. 앱을 처음 실행합니다.\n2. 작성 화면에서 짧은 노트를 입력합니다.\n3. 우측 상단 + 버튼을 눌러 현재 노트를 저장하고 새 노트를 엽니다.\n4. 하단 메뉴에서 셔플 화면으로 이동해 저장된 노트를 카드로 확인합니다.\n5. 좋아요, 스킵, 이전 버튼과 스와이프 동작을 확인합니다.\n6. 랭킹 화면에서 좋아요 순 기본 정렬, 검색, 정렬 칩, 스와이프 삭제를 확인합니다.\n7. 설정 화면에서 언어, 날짜 형식, 자동 새 노트 전환, 테마, 작성 배경, Markdown 내보내기를 확인합니다.\n\n권한 사용 사유\n- 위치: 사용자가 위치 기반 흐름을 사용할 때 노트에 작성 위치를 붙이고, 가까운 노트를 필터링하기 위해 사용합니다.\n\nShuffleNote 1.1.0은 서버 계정, 광고, 외부 분석 SDK를 사용하지 않습니다. 노트 데이터는 기기 안에서 처리되며, Markdown 내보내기는 사용자가 직접 실행할 때만 공유 시트를 엽니다.\n\n개인정보 처리방침: https://whitehander.kr/apps/shufflenote/privacy/\n지원: https://whitehander.kr/apps/shufflenote/support/"
     }
   }
 }
