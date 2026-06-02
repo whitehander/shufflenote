@@ -9,6 +9,19 @@ Use `npm install` to sync dependencies. Run `npm run start` (or `npx expo start`
 ## Device Build Policy
 Do not use EAS Build, EAS Submit, or EAS credentials for device testing or deployment unless the user explicitly overrides this policy in the current conversation. Use local builds only. For iPhone testing, prefer `npx expo run:ios --device` from a machine with full Xcode selected and the target device connected/trusted.
 
+When the user asks to install the app on their iPhone, use the known-good local Release flow instead of a Debug/dev-client flow. Debug installs can fail at launch with `No script URL provided` when Metro or the script URL is not attached. Use full Xcode via `DEVELOPER_DIR` without changing global `xcode-select`.
+
+Known target phone: `Mark‘s iPhone 16`, UDID `00008140-000979AE3082201C`.
+
+1. Confirm the device is connected:
+   `DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer xcrun devicectl list devices`
+2. Build a standalone local Release app:
+   `DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer xcodebuild -workspace ios/ShuffleNote.xcworkspace -scheme ShuffleNote -configuration Release -destination 'id=00008140-000979AE3082201C' build`
+3. Install the Release `.app` directly:
+   `DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer xcrun devicectl device install app --device 00008140-000979AE3082201C /Users/whitehander/Library/Developer/Xcode/DerivedData/ShuffleNote-evnepbxvwzsrkgawivegequimzxz/Build/Products/Release-iphoneos/ShuffleNote.app`
+4. Launch it:
+   `DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer xcrun devicectl device process launch --device 00008140-000979AE3082201C --terminate-existing com.whitehander.shufflenote`
+
 ## Coding Style & Naming Conventions
 This project uses TypeScript with functional React components. Default to two-space indentation, descriptive camelCase for variables/functions, PascalCase for components, and uppercase snake case for constants (`DEFAULT_WRITING_BACKGROUND_COLOR`). Reuse the `@/` absolute import alias instead of long relative paths. Prefer small composable hooks and keep side-effectful logic in `src/services/` or dedicated hooks. Document non-obvious logic with concise comments.
 
