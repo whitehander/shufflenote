@@ -266,7 +266,6 @@ export const WritingScreen = ({
 
   const isBackgroundDark = shouldUseLightText(writingBackgroundColor);
   const editorTextColor = isBackgroundDark ? '#f8fafc' : '#111827';
-  const editorMutedTextColor = isBackgroundDark ? 'rgba(226, 232, 240, 0.72)' : 'rgba(71, 85, 105, 0.78)';
   const placeholderColor = isBackgroundDark ? 'rgba(241, 245, 249, 0.7)' : 'rgba(15, 23, 42, 0.4)';
   const badgeTintColor = isBackgroundDark ? 'rgba(15, 23, 42, 0.5)' : 'rgba(255, 255, 255, 0.34)';
   const badgeFallbackColor = isBackgroundDark ? 'rgba(15, 23, 42, 0.52)' : 'rgba(255, 255, 255, 0.74)';
@@ -279,9 +278,7 @@ export const WritingScreen = ({
       <View style={styles.editorWrapper} {...panResponder.panHandlers}>
         <MarkdownWysiwygEditor
           backgroundColor={writingBackgroundColor}
-          borderColor={isBackgroundDark ? 'rgba(226, 232, 240, 0.22)' : 'rgba(15, 23, 42, 0.12)'}
           colorScheme={mode}
-          mutedTextColor={editorMutedTextColor}
           onChangeText={handleChangeText}
           placeholder={t('writing.placeholder')}
           placeholderTextColor={placeholderColor}
