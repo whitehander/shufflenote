@@ -57,6 +57,8 @@ const BOTTOM_MENU_MIN_BOTTOM_GAP = 10;
 const BOTTOM_MENU_EXTRA_CONTENT_GAP = 20;
 const BOTTOM_MENU_COMPACT_CONTENT_GAP = 8;
 const FIXED_BOTTOM_CONTROL_OFFSET = 24;
+const SHUFFLE_CONTENT_TOP_GAP = 8;
+const SHUFFLE_CONTENT_BOTTOM_LIFT = 14;
 
 const usesFixedBottomControls = (route: RouteKey) => route === 'writing' || route === 'shuffle';
 
@@ -80,7 +82,8 @@ export const AppNavigator = () => {
   const iCloudSyncEnabled = useNotesStore((state) => state.preferences.iCloudSyncEnabled);
   const { colors, mode } = useTheme();
   const { t } = useTranslation();
-  const showNewNote = activeRoute !== 'shuffle';
+  const shouldRenderTopBar = activeRoute !== 'shuffle' && activeRoute !== 'all';
+  const showNewNote = shouldRenderTopBar;
   const isNativeTabsLayout = Platform.OS === 'ios';
   const isDesktopLayout = width >= DESKTOP_BREAKPOINT && Platform.OS !== 'ios';
   const bottomMenuBottomGap = Math.max(insets.bottom, BOTTOM_MENU_MIN_BOTTOM_GAP);
@@ -92,6 +95,27 @@ export const AppNavigator = () => {
     IOS_NATIVE_TAB_BAR_BASE_HEIGHT + insets.bottom + BOTTOM_MENU_COMPACT_CONTENT_GAP - FIXED_BOTTOM_CONTROL_OFFSET,
     0,
   );
+  const shuffleNativeTabsContentInset = compactNativeTabsContentInset + SHUFFLE_CONTENT_BOTTOM_LIFT;
+
+  const getTopContentInset = (route: RouteKey) => {
+    if (route === 'shuffle') {
+      return insets.top + SHUFFLE_CONTENT_TOP_GAP;
+    }
+    if (route === 'all') {
+      return insets.top;
+    }
+    return insets.top + TOP_BAR_HEIGHT;
+  };
+
+  const getNativeBottomContentInset = (route: RouteKey) => {
+    if (route === 'shuffle') {
+      return shuffleNativeTabsContentInset;
+    }
+    if (usesFixedBottomControls(route)) {
+      return compactNativeTabsContentInset;
+    }
+    return 0;
+  };
 
   const registerNewNoteHandler = useCallback((handler: NewNoteHandler) => {
     newNoteHandler.current = handler;
@@ -443,8 +467,8 @@ export const AppNavigator = () => {
                 styles.nativeTabScreen,
                 {
                   backgroundColor: screenBackgroundColor,
-                  paddingBottom: usesFixedBottomControls(route.key) ? compactNativeTabsContentInset : 0,
-                  paddingTop: insets.top + TOP_BAR_HEIGHT,
+                  paddingBottom: getNativeBottomContentInset(route.key),
+                  paddingTop: getTopContentInset(route.key),
                 },
               ]}
             >
@@ -523,7 +547,7 @@ export const AppNavigator = () => {
     return (
       <View style={[styles.root, { backgroundColor: screenBackgroundColor }]}>
         {renderNativeTabs()}
-        {renderTopBar()}
+        {shouldRenderTopBar && renderTopBar()}
       </View>
     );
   }
@@ -547,7 +571,7 @@ export const AppNavigator = () => {
             styles.screenWrapper,
             {
               paddingBottom: bottomNavigationContentInset,
-              paddingTop: insets.top + TOP_BAR_HEIGHT,
+              paddingTop: getTopContentInset(activeRoute),
               backgroundColor: screenBackgroundColor,
             },
           ]}
@@ -556,7 +580,7 @@ export const AppNavigator = () => {
         </View>
       </View>
 
-      {renderTopBar()}
+      {shouldRenderTopBar && renderTopBar()}
 
       {renderBottomMenu()}
     </View>
