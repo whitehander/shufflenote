@@ -2,8 +2,10 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   KeyboardAvoidingView,
   Keyboard,
+  InputAccessoryView,
   PanResponder,
   Platform,
+  Pressable,
   StyleSheet,
   Text,
   TextInput,
@@ -35,6 +37,7 @@ interface DraftSnapshot {
 }
 
 const EMPTY_COUNTS: NoteCounts = { characters: 0, words: 0 };
+const WRITING_INPUT_ACCESSORY_ID = 'writing-note-input-accessory';
 
 export const WritingScreen = ({
   registerNewNoteHandler,
@@ -289,6 +292,8 @@ export const WritingScreen = ({
           placeholderTextColor={placeholderColor}
           value={content}
           onChangeText={handleChangeText}
+          inputAccessoryViewID={Platform.OS === 'ios' ? WRITING_INPUT_ACCESSORY_ID : undefined}
+          keyboardAppearance={mode === 'dark' ? 'dark' : 'light'}
           textAlignVertical="top"
           {...panResponder.panHandlers}
         />
@@ -311,6 +316,34 @@ export const WritingScreen = ({
           </Text>
         </GlassSurface>
       </View>
+      {Platform.OS === 'ios' && (
+        <InputAccessoryView
+          backgroundColor={colors.surface}
+          nativeID={WRITING_INPUT_ACCESSORY_ID}
+        >
+          <View
+            style={[
+              styles.keyboardAccessory,
+              {
+                backgroundColor: colors.surface,
+                borderTopColor: colors.border,
+              },
+            ]}
+          >
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={t('common.done')}
+              hitSlop={8}
+              onPress={Keyboard.dismiss}
+              style={styles.keyboardAccessoryButton}
+            >
+              <Text style={[styles.keyboardAccessoryText, { color: colors.sidebarItemActiveBackground }]}>
+                {t('common.done')}
+              </Text>
+            </Pressable>
+          </View>
+        </InputAccessoryView>
+      )}
     </KeyboardAvoidingView>
   );
 };
@@ -369,6 +402,23 @@ const styles = StyleSheet.create({
   },
   counterTrailingTextDark: {
     color: '#f8fafc',
+  },
+  keyboardAccessory: {
+    minHeight: 44,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    alignItems: 'flex-end',
+    justifyContent: 'center',
+    paddingHorizontal: 12,
+  },
+  keyboardAccessoryButton: {
+    minHeight: 36,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 12,
+  },
+  keyboardAccessoryText: {
+    fontSize: 16,
+    fontWeight: '700',
   },
 });
 

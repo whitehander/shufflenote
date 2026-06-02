@@ -174,6 +174,7 @@ const translations: Record<LanguageOption, TranslationTree> = {
     common: {
       likes: '좋아요 {{count}}',
       cancel: '취소',
+      done: '완료',
       export: '내보내기',
       success: '성공',
       error: '오류',
@@ -344,6 +345,7 @@ const translations: Record<LanguageOption, TranslationTree> = {
     common: {
       likes: '{{count}} likes',
       cancel: 'Cancel',
+      done: 'Done',
       export: 'Export',
       success: 'Success',
       error: 'Error',
