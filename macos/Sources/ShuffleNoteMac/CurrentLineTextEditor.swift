@@ -1,6 +1,78 @@
 import AppKit
 import SwiftUI
 
+struct MarkdownListTextChange: Equatable {
+  let replacementRange: NSRange
+  let replacementString: String
+  let selectedRange: NSRange
+}
+
+enum MarkdownListEditingTransform {
+  static func enter(in text: String, selectedRange: NSRange) -> MarkdownListTextChange? {
+    let nsText = text as NSString
+    let clampedSelection = clamp(selectedRange, textLength: nsText.length)
+    let lineRange = lineRange(in: nsText, at: clampedSelection.location)
+    let lineEnd = NSMaxRange(lineRange)
+    let selectionEnd = NSMaxRange(clampedSelection)
+
+    guard selectionEnd <= lineEnd else {
+      return nil
+    }
+
+    let lineBeforeCursor = nsText.substring(with: NSRange(
+      location: lineRange.location,
+      length: clampedSelection.location - lineRange.location
+    ))
+    let lineAfterCursor = nsText.substring(with: NSRange(
+      location: selectionEnd,
+      length: lineEnd - selectionEnd
+    ))
+
+    if lineBeforeCursor == "- ", lineAfterCursor.isEmpty {
+      return MarkdownListTextChange(
+        replacementRange: lineRange,
+        replacementString: "",
+        selectedRange: NSRange(location: lineRange.location, length: 0)
+      )
+    }
+
+    guard lineBeforeCursor.hasPrefix("- ") else {
+      return nil
+    }
+
+    return MarkdownListTextChange(
+      replacementRange: clampedSelection,
+      replacementString: "\n- ",
+      selectedRange: NSRange(location: clampedSelection.location + 3, length: 0)
+    )
+  }
+
+  private static func clamp(_ range: NSRange, textLength: Int) -> NSRange {
+    let location = min(max(0, range.location), textLength)
+    let end = min(max(location, NSMaxRange(range)), textLength)
+    return NSRange(location: location, length: end - location)
+  }
+
+  private static func lineRange(in text: NSString, at location: Int) -> NSRange {
+    let clampedLocation = min(max(0, location), text.length)
+    let lineStart: Int
+    if clampedLocation == 0 {
+      lineStart = 0
+    } else {
+      let prefix = text.substring(to: clampedLocation) as NSString
+      let previousNewline = prefix.range(of: "\n", options: .backwards)
+      lineStart = previousNewline.location == NSNotFound
+        ? 0
+        : previousNewline.location + previousNewline.length
+    }
+
+    let suffixRange = NSRange(location: clampedLocation, length: text.length - clampedLocation)
+    let nextNewline = text.range(of: "\n", options: [], range: suffixRange)
+    let lineEnd = nextNewline.location == NSNotFound ? text.length : nextNewline.location
+    return NSRange(location: lineStart, length: lineEnd - lineStart)
+  }
+}
+
 struct CurrentLineTextEditor: NSViewRepresentable {
   @Binding var text: String
   var fontSize: CGFloat
@@ -133,6 +205,17 @@ final class CurrentLineTextView: NSTextView, @preconcurrency NSLayoutManagerDele
   private var configuredFontSize: CGFloat?
   private var fixedLineHeight: CGFloat = 24
 
+  override func insertNewline(_ sender: Any?) {
+    guard !hasMarkedText(),
+          let change = MarkdownListEditingTransform.enter(in: string, selectedRange: selectedRange())
+    else {
+      super.insertNewline(sender)
+      return
+    }
+
+    applyMarkdownListChange(change)
+  }
+
   @discardableResult
   func configureFont(size: CGFloat) -> Bool {
     let fixedFont = NSFont.systemFont(ofSize: size)
@@ -154,6 +237,20 @@ final class CurrentLineTextView: NSTextView, @preconcurrency NSLayoutManagerDele
       applyFixedLineStyle()
     }
     return true
+  }
+
+  private func applyMarkdownListChange(_ change: MarkdownListTextChange) {
+    guard shouldChangeText(in: change.replacementRange, replacementString: change.replacementString) else {
+      return
+    }
+
+    replaceCharacters(in: change.replacementRange, with: change.replacementString)
+    setSelectedRange(change.selectedRange)
+    didChangeText()
+    if !hasMarkedText() {
+      applyFixedLineStyle()
+    }
+    needsDisplay = true
   }
 
   func applyFixedLineStyle() {

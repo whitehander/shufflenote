@@ -440,6 +440,7 @@ struct NoteListRow: View {
     note.content
       .components(separatedBy: .newlines)
       .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+      .map(markdownListPreviewLine)
       .filter { !$0.isEmpty }
   }
 
@@ -466,6 +467,14 @@ struct NoteListRow: View {
         .padding(.leading, 10)
     }
   }
+}
+
+func markdownListPreviewLine(_ line: String) -> String {
+  if line.hasPrefix("- ") || line.hasPrefix("* ") {
+    return "• \(line.dropFirst(2))"
+  }
+
+  return line
 }
 
 struct PaneResizeHandle: View {
