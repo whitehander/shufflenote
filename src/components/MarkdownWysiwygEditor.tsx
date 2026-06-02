@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { StyleProp, StyleSheet, TextInput, TextStyle } from 'react-native';
-import type { NativeSyntheticEvent, TextInputSelectionChangeEventData } from 'react-native';
+import type { NativeSyntheticEvent, TextInputKeyPressEventData, TextInputSelectionChangeEventData } from 'react-native';
 import type { ThemeMode } from '@/theme';
 
 interface MarkdownWysiwygEditorProps {
@@ -33,6 +33,7 @@ export const MarkdownWysiwygEditor = ({
 }: MarkdownWysiwygEditorProps) => {
   const [selectionOverride, setSelectionOverride] = useState<TextSelection | undefined>();
   const selectionRef = useRef<TextSelection>({ start: value.length, end: value.length });
+  const ignoredNativeTextsRef = useRef<string[]>([]);
 
   useEffect(() => {
     if (selectionRef.current.start <= value.length && selectionRef.current.end <= value.length) {
@@ -59,6 +60,11 @@ export const MarkdownWysiwygEditor = ({
 
   const handleChangeText = useCallback(
     (nextText: string) => {
+      if (ignoredNativeTextsRef.current.includes(nextText)) {
+        ignoredNativeTextsRef.current = [];
+        return;
+      }
+
       const transformedChange = transformListChange(value, nextText, selectionRef.current);
       if (transformedChange) {
         overrideSelection(transformedChange.selection);
@@ -67,6 +73,28 @@ export const MarkdownWysiwygEditor = ({
       }
 
       onChangeText(nextText);
+    },
+    [onChangeText, overrideSelection, value],
+  );
+
+  const handleKeyPress = useCallback(
+    (event: NativeSyntheticEvent<TextInputKeyPressEventData>) => {
+      if (event.nativeEvent.key !== 'Enter') {
+        return;
+      }
+
+      const clampedSelection = clampSelection(selectionRef.current, value.length);
+      const transformedChange = transformEmptyListExit(value, clampedSelection);
+      if (!transformedChange) {
+        return;
+      }
+
+      ignoredNativeTextsRef.current = [
+        insertTextAtSelection(value, '\n', clampedSelection),
+        insertTextAtSelection(transformedChange.text, '\n', transformedChange.selection),
+      ];
+      overrideSelection(transformedChange.selection);
+      onChangeText(transformedChange.text);
     },
     [onChangeText, overrideSelection, value],
   );
@@ -80,6 +108,7 @@ export const MarkdownWysiwygEditor = ({
       keyboardAppearance={colorScheme === 'dark' ? 'dark' : 'light'}
       multiline
       onChangeText={handleChangeText}
+      onKeyPress={handleKeyPress}
       onSelectionChange={handleSelectionChange}
       placeholder={placeholder}
       placeholderTextColor={placeholderTextColor}
@@ -102,17 +131,28 @@ export const MarkdownWysiwygEditor = ({
 
 const transformListChange = (previousText: string, nextText: string, selection: TextSelection) => {
   const clampedSelection = clampSelection(selection, previousText.length);
-  const insertedText = getInsertedText(previousText, nextText, clampedSelection);
+  const insertedTextFromSelection = getInsertedText(previousText, nextText, clampedSelection);
+  const inferredInsertion = inferSingleCharacterInsertion(previousText, nextText);
+  const insertedText = insertedTextFromSelection ?? inferredInsertion?.insertedText;
+  const effectiveSelection = insertedTextFromSelection ? clampedSelection : inferredInsertion?.selection;
+
+  if (!insertedText || !effectiveSelection) {
+    return null;
+  }
 
   if (insertedText === '\n') {
-    return transformListEnter(previousText, clampedSelection);
+    return transformListEnter(previousText, effectiveSelection);
   }
 
   if (insertedText === ' ') {
-    return transformEmptyListExit(previousText, clampedSelection);
+    return transformEmptyListExit(previousText, effectiveSelection);
   }
 
   return null;
+};
+
+const insertTextAtSelection = (text: string, insertedText: string, selection: TextSelection) => {
+  return `${text.slice(0, selection.start)}${insertedText}${text.slice(selection.end)}`;
 };
 
 const transformListEnter = (text: string, selection: TextSelection) => {
@@ -171,6 +211,29 @@ const getInsertedText = (previousText: string, nextText: string, selection: Text
   }
 
   return nextText.slice(selection.start, selection.start + insertedLength);
+};
+
+const inferSingleCharacterInsertion = (previousText: string, nextText: string) => {
+  if (nextText.length !== previousText.length + 1) {
+    return null;
+  }
+
+  let insertionIndex = 0;
+  while (insertionIndex < previousText.length && previousText[insertionIndex] === nextText[insertionIndex]) {
+    insertionIndex += 1;
+  }
+
+  let previousEnd = previousText.length - 1;
+  let nextEnd = nextText.length - 1;
+  while (previousEnd >= insertionIndex && previousText[previousEnd] === nextText[nextEnd]) {
+    previousEnd -= 1;
+    nextEnd -= 1;
+  }
+
+  return {
+    insertedText: nextText[insertionIndex],
+    selection: { start: insertionIndex, end: insertionIndex },
+  };
 };
 
 const getLineRange = (text: string, index: number) => {
