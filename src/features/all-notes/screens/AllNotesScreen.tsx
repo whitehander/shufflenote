@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Alert,
   Animated,
+  Easing,
   FlatList,
   PanResponder,
   Platform,
@@ -29,6 +30,8 @@ const DESKTOP_BREAKPOINT = 900;
 const MOBILE_CONTAINER_PADDING = 20;
 const SWIPE_DELETE_WIDTH = 92;
 const SWIPE_DELETE_COMMIT_THRESHOLD = 128;
+const SWIPE_DELETE_COMMIT_RATIO = 0.58;
+const SWIPE_EXIT_EXTRA_DISTANCE = 56;
 const SWIPE_REVEAL_THRESHOLD = 46;
 const RANK_ACCENT_COLORS = ['#f59e0b', '#64748b', '#b45309'] as const;
 
@@ -496,9 +499,19 @@ const SwipeableNoteCard = ({
   t,
 }: SwipeableNoteCardProps) => {
   const translateX = useRef(new Animated.Value(0)).current;
+  const deletingRef = useRef(false);
   const openRef = useRef(false);
   const startXRef = useRef(0);
+  const { width } = useWindowDimensions();
   const rankAccent = getRankAccent(rank);
+  const swipeExitDistance = Math.max(
+    width - MOBILE_CONTAINER_PADDING * 2 + SWIPE_EXIT_EXTRA_DISTANCE,
+    SWIPE_DELETE_WIDTH,
+  );
+  const swipeDeleteCommitThreshold = Math.max(
+    SWIPE_DELETE_COMMIT_THRESHOLD,
+    swipeExitDistance * SWIPE_DELETE_COMMIT_RATIO,
+  );
 
   const animateTo = useCallback(
     (value: number) => {
@@ -514,11 +527,31 @@ const SwipeableNoteCard = ({
     [onSwipeActionActiveChange, translateX],
   );
 
+  const animateOffscreenAndDelete = useCallback(() => {
+    if (deletingRef.current) {
+      return;
+    }
+    deletingRef.current = true;
+    openRef.current = true;
+    onSwipeActionActiveChange(true);
+    Animated.timing(translateX, {
+      toValue: -swipeExitDistance,
+      duration: 220,
+      easing: Easing.out(Easing.cubic),
+      useNativeDriver: true,
+    }).start(({ finished }) => {
+      onSwipeActionActiveChange(false);
+      if (finished) {
+        onDelete();
+        return;
+      }
+      deletingRef.current = false;
+    });
+  }, [onDelete, onSwipeActionActiveChange, swipeExitDistance, translateX]);
+
   const handleDelete = useCallback(() => {
-    onSwipeActionActiveChange(false);
-    animateTo(0);
-    onDelete();
-  }, [animateTo, onDelete, onSwipeActionActiveChange]);
+    animateOffscreenAndDelete();
+  }, [animateOffscreenAndDelete]);
 
   const handlePress = useCallback(() => {
     if (openRef.current) {
@@ -544,17 +577,18 @@ const SwipeableNoteCard = ({
         onPanResponderGrant: () => {
           onSwipeActionActiveChange(true);
           startXRef.current = openRef.current ? -SWIPE_DELETE_WIDTH : 0;
-          translateX.stopAnimation();
+          translateX.stopAnimation((value) => {
+            startXRef.current = value;
+          });
         },
         onPanResponderMove: (_, gesture) => {
-          const next = Math.max(-SWIPE_DELETE_WIDTH, Math.min(0, startXRef.current + gesture.dx));
+          const next = Math.max(-swipeExitDistance, Math.min(0, startXRef.current + gesture.dx));
           translateX.setValue(next);
         },
         onPanResponderRelease: (_, gesture) => {
-          const next = startXRef.current + gesture.dx;
-          if (next <= -SWIPE_DELETE_COMMIT_THRESHOLD) {
-            onSwipeActionActiveChange(false);
-            onDelete();
+          const next = Math.max(-swipeExitDistance, Math.min(0, startXRef.current + gesture.dx));
+          if (next <= -swipeDeleteCommitThreshold) {
+            animateOffscreenAndDelete();
             return;
           }
           animateTo(next <= -SWIPE_REVEAL_THRESHOLD ? -SWIPE_DELETE_WIDTH : 0);
@@ -563,7 +597,14 @@ const SwipeableNoteCard = ({
           animateTo(openRef.current ? -SWIPE_DELETE_WIDTH : 0);
         },
       }),
-    [animateTo, onDelete, onSwipeActionActiveChange, translateX],
+    [
+      animateOffscreenAndDelete,
+      animateTo,
+      onSwipeActionActiveChange,
+      swipeDeleteCommitThreshold,
+      swipeExitDistance,
+      translateX,
+    ],
   );
 
   return (
@@ -715,11 +756,12 @@ const styles = StyleSheet.create({
     overflow: 'hidden',
   },
   swipeDeleteButton: {
-    width: SWIPE_DELETE_WIDTH,
+    width: '100%',
     height: '100%',
-    alignItems: 'center',
+    alignItems: 'flex-end',
     justifyContent: 'center',
     gap: 4,
+    paddingRight: 24,
   },
   swipeDeleteText: {
     color: '#fff',
