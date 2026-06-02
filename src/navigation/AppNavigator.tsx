@@ -17,7 +17,6 @@ import { Tabs } from 'react-native-screens';
 import { GlassSurface } from '@/components/GlassSurface';
 import { WritingScreen } from '@/features/writing/screens/WritingScreen';
 import { ShuffleScreen } from '@/features/shuffle/screens/ShuffleScreen';
-import { RankingScreen } from '@/features/ranking/screens/RankingScreen';
 import { AllNotesScreen } from '@/features/all-notes/screens/AllNotesScreen';
 import SettingsScreen from '@/features/settings/screens/SettingsScreen';
 import { CloudKitService } from '@/services/cloudKit';
@@ -30,7 +29,6 @@ const MAIN_ROUTES = [
   { key: 'writing', icon: 'create' as const, sfSymbol: 'square.and.pencil' },
   { key: 'shuffle', icon: 'shuffle' as const, sfSymbol: 'shuffle' },
   { key: 'ranking', icon: 'trophy' as const, sfSymbol: 'trophy' },
-  { key: 'all', icon: 'reader' as const, sfSymbol: 'doc.text' },
 ] as const;
 
 type MainRouteKey = typeof MAIN_ROUTES[number]['key'];
@@ -43,6 +41,13 @@ const MENU_ROUTES = [
 
 const isRouteKey = (value: string): value is RouteKey => {
   return MENU_ROUTES.some((route) => route.key === value);
+};
+
+const normalizeRouteKey = (value: string | null | undefined): RouteKey | null => {
+  if (value === 'all') {
+    return 'ranking';
+  }
+  return value && isRouteKey(value) ? value : null;
 };
 
 type NewNoteHandler = (() => void) | null;
@@ -67,7 +72,7 @@ export const AppNavigator = () => {
   const { width } = useWindowDimensions();
   const [activeRoute, setActiveRoute] = useState<RouteKey>(() => {
     const initialWidth = Dimensions.get('window').width;
-    return initialWidth >= DESKTOP_BREAKPOINT && Platform.OS !== 'ios' ? 'all' : 'writing';
+    return initialWidth >= DESKTOP_BREAKPOINT && Platform.OS !== 'ios' ? 'ranking' : 'writing';
   });
   const [editingNoteId, setEditingNoteId] = useState<string | null>(null);
   const newNoteHandler = useRef<NewNoteHandler>(null);
@@ -82,7 +87,7 @@ export const AppNavigator = () => {
   const iCloudSyncEnabled = useNotesStore((state) => state.preferences.iCloudSyncEnabled);
   const { colors, mode } = useTheme();
   const { t } = useTranslation();
-  const shouldRenderTopBar = activeRoute !== 'shuffle' && activeRoute !== 'all';
+  const shouldRenderTopBar = activeRoute !== 'shuffle' && activeRoute !== 'ranking';
   const showNewNote = shouldRenderTopBar;
   const isNativeTabsLayout = Platform.OS === 'ios';
   const isDesktopLayout = width >= DESKTOP_BREAKPOINT && Platform.OS !== 'ios';
@@ -101,7 +106,7 @@ export const AppNavigator = () => {
     if (route === 'shuffle') {
       return insets.top + SHUFFLE_CONTENT_TOP_GAP;
     }
-    if (route === 'all') {
+    if (route === 'ranking') {
       return insets.top;
     }
     return insets.top + TOP_BAR_HEIGHT;
@@ -187,7 +192,10 @@ export const AppNavigator = () => {
     if (!appStoreScreenshotRoute) {
       return;
     }
-    setActiveRoute(appStoreScreenshotRoute);
+    const screenshotRoute = normalizeRouteKey(appStoreScreenshotRoute);
+    if (screenshotRoute) {
+      setActiveRoute(screenshotRoute);
+    }
   }, [appStoreScreenshotRoute]);
 
   const screenBackgroundColor = colors.background;
@@ -206,8 +214,6 @@ export const AppNavigator = () => {
       case 'shuffle':
         return <ShuffleScreen />;
       case 'ranking':
-        return <RankingScreen bottomContentInset={isNativeTabsLayout ? scrollableNativeTabsContentInset : 0} />;
-      case 'all':
         return (
           <AllNotesScreen
             bottomContentInset={isNativeTabsLayout ? scrollableNativeTabsContentInset : 0}

@@ -24,11 +24,12 @@ import { useTranslation } from '@/i18n';
 import { triggerButtonHaptic } from '@/utils/haptics';
 import type { DateFormatOption, Note } from '@/types/note';
 
-const SORT_OPTIONS = ['recent', 'oldest', 'likes', 'length'] as const;
+const SORT_OPTIONS = ['likes', 'recent', 'oldest', 'length'] as const;
 const DESKTOP_BREAKPOINT = 900;
 const MOBILE_CONTAINER_PADDING = 20;
 const SWIPE_DELETE_WIDTH = 92;
 const SWIPE_REVEAL_THRESHOLD = 46;
+const RANK_ACCENT_COLORS = ['#f59e0b', '#64748b', '#b45309'] as const;
 
 type SortKey = typeof SORT_OPTIONS[number];
 
@@ -44,7 +45,7 @@ export const AllNotesScreen = ({ bottomContentInset = 0, onEditNote }: AllNotesS
   const updateNote = useNotesStore((state) => state.updateNote);
   const dateFormat = useNotesStore((state) => state.preferences.dateFormat);
   const [query, setQuery] = useState('');
-  const [sortKey, setSortKey] = useState<SortKey>('recent');
+  const [sortKey, setSortKey] = useState<SortKey>('likes');
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [draftContent, setDraftContent] = useState('');
   const { width } = useWindowDimensions();
@@ -67,7 +68,7 @@ export const AllNotesScreen = ({ bottomContentInset = 0, onEditNote }: AllNotesS
         case 'oldest':
           return a.createdAt - b.createdAt;
         case 'likes':
-          return b.likeScore - a.likeScore;
+          return b.likeScore - a.likeScore || b.createdAt - a.createdAt;
         case 'length':
           return b.characterCount - a.characterCount;
         default:
@@ -83,6 +84,7 @@ export const AllNotesScreen = ({ bottomContentInset = 0, onEditNote }: AllNotesS
 
   const draftCounts = useMemo(() => createCounts(draftContent), [draftContent]);
   const hasUnsavedChanges = Boolean(selectedNote && draftContent !== selectedNote.content);
+  const isRankingSort = sortKey === 'likes';
 
   useEffect(() => {
     if (selectedId && notes.some((note) => note.id === selectedId)) {
@@ -190,31 +192,38 @@ export const AllNotesScreen = ({ bottomContentInset = 0, onEditNote }: AllNotesS
     </View>
   );
 
-  const renderMobileNote = ({ item }: { item: Note }) => (
+  const getRankForIndex = (index: number) => (isRankingSort && index < 3 ? index + 1 : null);
+
+  const renderMobileNote = ({ item, index }: { item: Note; index: number }) => (
     <SwipeableNoteCard
       colors={colors}
       dateFormat={dateFormat}
       note={item}
       onDelete={() => handleDeleteNote(item.id)}
       onPress={() => handleOpenNote(item.id)}
+      rank={getRankForIndex(index)}
       t={t}
     />
   );
 
-  const renderDesktopNote = ({ item }: { item: Note }) => {
+  const renderDesktopNote = ({ item, index }: { item: Note; index: number }) => {
     const selected = selectedNote?.id === item.id;
+    const rank = getRankForIndex(index);
+    const rankAccent = getRankAccent(rank);
     return (
       <Pressable
         style={[
           styles.desktopNoteRow,
           {
             backgroundColor: selected ? colors.sidebarItemActiveBackground : colors.card,
-            borderColor: selected ? colors.sidebarItemActiveBackground : colors.border,
+            borderColor: selected ? colors.sidebarItemActiveBackground : rankAccent ?? colors.border,
           },
+          rankAccent && !selected ? styles.rankedCard : null,
         ]}
         onLongPress={() => handleDeleteNote(item.id)}
         onPress={() => handleOpenNote(item.id)}
       >
+        {rankAccent && <RankBadge accentColor={rankAccent} rank={rank} />}
         <NoteContentText
           content={item.content}
           fallback={t('allNotes.detail.emptyContent')}
@@ -467,13 +476,15 @@ interface SwipeableNoteCardProps {
   note: Note;
   onDelete: () => void;
   onPress: () => void;
+  rank: number | null;
   t: ReturnType<typeof useTranslation>['t'];
 }
 
-const SwipeableNoteCard = ({ colors, dateFormat, note, onDelete, onPress, t }: SwipeableNoteCardProps) => {
+const SwipeableNoteCard = ({ colors, dateFormat, note, onDelete, onPress, rank, t }: SwipeableNoteCardProps) => {
   const translateX = useRef(new Animated.Value(0)).current;
   const openRef = useRef(false);
   const startXRef = useRef(0);
+  const rankAccent = getRankAccent(rank);
 
   const animateTo = useCallback(
     (value: number) => {
@@ -541,8 +552,14 @@ const SwipeableNoteCard = ({ colors, dateFormat, note, onDelete, onPress, t }: S
           delayLongPress={450}
           onLongPress={handleDelete}
           onPress={handlePress}
-          style={[styles.card, { backgroundColor: colors.card, shadowColor: colors.iconShadow }]}
+          style={[
+            styles.card,
+            { backgroundColor: colors.card, shadowColor: colors.iconShadow },
+            rankAccent ? styles.rankedCard : null,
+            rankAccent ? { borderColor: rankAccent } : null,
+          ]}
         >
+          {rankAccent && <RankBadge accentColor={rankAccent} rank={rank} />}
           <NoteContentText
             content={note.content}
             fallback={t('allNotes.detail.emptyContent')}
@@ -589,6 +606,25 @@ const IconAction = ({ icon, onPress, borderColor, backgroundColor, iconColor }: 
     <Ionicons name={icon} size={18} color={iconColor} />
   </Pressable>
 );
+
+const getRankAccent = (rank: number | null) => {
+  if (!rank || rank > RANK_ACCENT_COLORS.length) {
+    return null;
+  }
+  return RANK_ACCENT_COLORS[rank - 1];
+};
+
+const RankBadge = ({ accentColor, rank }: { accentColor: string; rank: number | null }) => {
+  if (!rank) {
+    return null;
+  }
+
+  return (
+    <View style={[styles.rankBadge, { backgroundColor: accentColor }]}>
+      <Text style={styles.rankBadgeText}>#{rank}</Text>
+    </View>
+  );
+};
 
 const createCounts = (content: string) => {
   const trimmed = content.trim();
@@ -666,6 +702,23 @@ const styles = StyleSheet.create({
     shadowOffset: { width: 0, height: 4 },
     shadowRadius: 10,
     elevation: 2,
+  },
+  rankedCard: {
+    borderWidth: 1.5,
+  },
+  rankBadge: {
+    alignSelf: 'flex-start',
+    borderRadius: 999,
+    marginBottom: 12,
+    minWidth: 46,
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+  },
+  rankBadgeText: {
+    color: '#fff',
+    fontSize: 13,
+    fontWeight: '900',
+    textAlign: 'center',
   },
   content: {
     fontSize: 16,
