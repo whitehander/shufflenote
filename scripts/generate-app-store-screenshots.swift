@@ -46,16 +46,7 @@ let shots: [Shot] = [
     background: NSColor(calibratedRed: 0.10, green: 0.08, blue: 0.04, alpha: 1)
   ),
   Shot(
-    file: "04-all-notes.png",
-    eyebrow: "전체 보기",
-    title: "검색하고 정렬해\n바로 찾기",
-    subtitle: "최신순, 좋아요순, 길이순으로 쌓인 노트를 다시 정리합니다.",
-    chips: ["검색", "정렬", "전체 기록"],
-    accent: NSColor(calibratedRed: 0.13, green: 0.67, blue: 0.50, alpha: 1),
-    background: NSColor(calibratedRed: 0.04, green: 0.09, blue: 0.08, alpha: 1)
-  ),
-  Shot(
-    file: "05-settings.png",
+    file: "04-settings.png",
     eyebrow: "개인 설정",
     title: "쓰는 방식에 맞춰\n노트 환경 조정",
     subtitle: "언어, 날짜, 테마, 작성 배경과 내보내기를 한곳에서 관리합니다.",

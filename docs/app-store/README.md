@@ -31,9 +31,9 @@ Apple 기준으로 iPhone 앱은 1-10장의 PNG/JPG 스크린샷을 업로드한
 
 - `expo.name`: `ShuffleNote`
 - `expo.version`: `1.1.0`
-- `ios.buildNumber`: `4`
+- `ios.buildNumber`: `5`
 - `ios.bundleIdentifier`: `com.whitehander.shufflenote`
-- `ios.supportsTablet`: `true`
+- `ios.supportsTablet`: `false`
 - `macOS CFBundleIdentifier`: `com.whitehander.shufflenote`
 - `macOS CFBundleVersion`: `2`
 - `macOS App Store version`: `1.0.0`
@@ -51,9 +51,10 @@ App Store Connect 앱 `ShuffleNote`는 앱 ID `6774368620`, SKU `shufflenote`, �
 
 - iOS App Store version `1.0.0`: `PENDING_DEVELOPER_RELEASE`
 - macOS App Store version `1.0.0`: `WAITING_FOR_REVIEW`
-- iOS pre-release build `1.1.0 (4)`: `VALID`
+- iOS pre-release build `1.1.0 (4)`: `VALID`, iPad 지원 빌드
+- iOS pre-release build `1.1.0 (5)`: iPhone 전용 로컬 빌드, App Store Connect 업로드 차단
 - iOS `1.1.0` App Store version 생성은 iOS `1.0.0`이 `PENDING_DEVELOPER_RELEASE` 상태라 Apple API에서 차단된다.
-- `1.1.0 (4)` 빌드에는 TestFlight `What to Test` 노트를 `ko`, `en-US`로 등록했다.
+- `1.1.0 (5)` iPhone 전용 IPA는 로컬 archive/export까지 성공했지만, App Store Connect 업로드에서 오류 `90101`로 차단됐다. 기존 앱 버전/빌드가 iPad를 지원한 기록이 있어 같은 앱 레코드 업데이트에서 지원 기기를 줄일 수 없다는 제한이다.
 
 macOS 빌드는 별도 `.mac` 번들 ID를 사용하지 않는다. `npm run macos:bundle`은 같은 번들 ID로 로컬 실행용 ad-hoc 앱을 만들고, `npm run macos:bundle:icloud`는 같은 번들 ID와 `iCloud.com.whitehander.shufflenote` 컨테이너로 로컬에 설치된 `MAC_APP_DEVELOPMENT` 프로비저닝 프로필을 찾아 `Contents/embedded.provisionprofile`에 포함한다.
 
@@ -111,7 +112,7 @@ npm run fastlane:upload
 
 # 이미 App Store Connect에 올라간 빌드를 심사 제출할 때
 SN_APP_STORE_CONNECT_API_KEY_PATH=~/.appstoreconnect/whenwherewhat-6QY6Z3HDZM.json \
-npm run fastlane:submit-review -- build_number:4
+npm run fastlane:submit-review -- build_number:<uploaded-build-number>
 ```
 
 `npm run fastlane:metadata`와 이후 업로드/제출 lane은 App Store Connect 앱 레코드와 인증이 있어야 실행된다. 현재 로컬 인증은 `~/.appstoreconnect/whenwherewhat-6QY6Z3HDZM.json` 또는 `~/.appstoreconnect/private_keys/AuthKey_6QY6Z3HDZM.p8`를 사용한다.

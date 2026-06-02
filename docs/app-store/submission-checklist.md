@@ -3,8 +3,8 @@
 ## 로컬 준비 완료
 
 - [x] 앱 이름을 `ShuffleNote`로 정리
-- [x] iOS 빌드 번호 `4` 지정
-- [x] iPhone/iPad 지원으로 `supportsTablet: true` 지정
+- [x] iOS 빌드 번호 `5` 지정
+- [x] iPhone 전용 지원으로 `supportsTablet: false` 지정
 - [x] 비면제 암호화 사용 안 함 선언
 - [x] 위치 권한 문구를 실제 기능 기준으로 작성
 - [x] App Store 메타데이터를 `store.config.json`에 정리
@@ -28,8 +28,9 @@
 - [ ] 앱 아이콘 1024px 업로드
 - [ ] iPhone 6.9인치 스크린샷 수동 업로드 또는 Media Manager 확인
 - [ ] fastlane으로 `APP_IPHONE_67` 스크린샷 업로드 확인
-- [x] iOS `1.1.0 (4)` 빌드 업로드 및 `VALID` 처리 확인
-- [x] iOS `1.1.0 (4)` TestFlight `What to Test` 노트 `ko`, `en-US` 등록
+- [x] iOS `1.1.0 (4)` 빌드 업로드 및 `VALID` 처리 확인 - iPad 지원 빌드
+- [ ] iOS `1.1.0 (5)` iPhone 전용 빌드 업로드 및 `VALID` 처리 확인 - App Store Connect 오류 `90101`로 차단
+- [ ] iOS `1.1.0 (5)` TestFlight `What to Test` 노트 `ko`, `en-US` 등록
 - [ ] iOS `1.0.0` 릴리즈 후 `1.1.0` App Store version 생성 및 릴리즈노트 업로드
 
 ## 제출 직전 검증

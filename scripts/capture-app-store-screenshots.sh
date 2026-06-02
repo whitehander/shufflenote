@@ -20,8 +20,7 @@ SHOTS=(
   "01-writing.png|writing"
   "02-shuffle.png|shuffle"
   "03-ranking.png|ranking"
-  "04-all-notes.png|all"
-  "05-settings.png|settings"
+  "04-settings.png|settings"
 )
 
 run() {

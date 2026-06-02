@@ -17,8 +17,8 @@
       }
     },
     "ios": {
-      "supportsTablet": true,
-      "buildNumber": "4",
+      "supportsTablet": false,
+      "buildNumber": "5",
       "entitlements": {
         "aps-environment": "production",
         "com.apple.developer.icloud-container-identifiers": [
