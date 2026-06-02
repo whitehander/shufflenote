@@ -7,7 +7,11 @@ import { useNotesStore } from '@/store/useNotesStore';
 import { useTheme } from '@/theme';
 import { useTranslation } from '@/i18n';
 
-export const RankingScreen = () => {
+interface RankingScreenProps {
+  bottomContentInset?: number;
+}
+
+export const RankingScreen = ({ bottomContentInset = 0 }: RankingScreenProps) => {
   const notes = useNotesStore((state) => state.notes);
   const dateFormat = useNotesStore((state) => state.preferences.dateFormat);
   const { t } = useTranslation();
@@ -21,7 +25,10 @@ export const RankingScreen = () => {
     <FlatList
       style={{ flex: 1, backgroundColor: colors.background }}
       data={ranked}
-      contentContainerStyle={styles.list}
+      contentContainerStyle={[
+        styles.list,
+        bottomContentInset > 0 ? { paddingBottom: bottomContentInset } : null,
+      ]}
       keyExtractor={(item) => item.id}
       showsVerticalScrollIndicator={false}
       renderItem={({ item, index }) => (

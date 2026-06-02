@@ -52,8 +52,13 @@ const DESKTOP_SIDEBAR_WIDTH = 220;
 const DESKTOP_BREAKPOINT = 900;
 const TOP_BAR_HEIGHT = 60;
 const BOTTOM_MENU_HEIGHT = 68;
+const IOS_NATIVE_TAB_BAR_BASE_HEIGHT = 49;
 const BOTTOM_MENU_MIN_BOTTOM_GAP = 10;
 const BOTTOM_MENU_EXTRA_CONTENT_GAP = 20;
+const BOTTOM_MENU_COMPACT_CONTENT_GAP = 8;
+const FIXED_BOTTOM_CONTROL_OFFSET = 24;
+
+const usesFixedBottomControls = (route: RouteKey) => route === 'writing' || route === 'shuffle';
 
 export const AppNavigator = () => {
   const insets = useSafeAreaInsets();
@@ -81,6 +86,12 @@ export const AppNavigator = () => {
   const bottomMenuBottomGap = Math.max(insets.bottom, BOTTOM_MENU_MIN_BOTTOM_GAP);
   const bottomNavigationContentInset =
     BOTTOM_MENU_HEIGHT + bottomMenuBottomGap + BOTTOM_MENU_EXTRA_CONTENT_GAP;
+  const scrollableNativeTabsContentInset =
+    IOS_NATIVE_TAB_BAR_BASE_HEIGHT + insets.bottom + BOTTOM_MENU_EXTRA_CONTENT_GAP;
+  const compactNativeTabsContentInset = Math.max(
+    IOS_NATIVE_TAB_BAR_BASE_HEIGHT + insets.bottom + BOTTOM_MENU_COMPACT_CONTENT_GAP - FIXED_BOTTOM_CONTROL_OFFSET,
+    0,
+  );
 
   const registerNewNoteHandler = useCallback((handler: NewNoteHandler) => {
     newNoteHandler.current = handler;
@@ -171,11 +182,16 @@ export const AppNavigator = () => {
       case 'shuffle':
         return <ShuffleScreen />;
       case 'ranking':
-        return <RankingScreen />;
+        return <RankingScreen bottomContentInset={isNativeTabsLayout ? scrollableNativeTabsContentInset : 0} />;
       case 'all':
-        return <AllNotesScreen onEditNote={handleEditNote} />;
+        return (
+          <AllNotesScreen
+            bottomContentInset={isNativeTabsLayout ? scrollableNativeTabsContentInset : 0}
+            onEditNote={handleEditNote}
+          />
+        );
       case 'settings':
-        return <SettingsScreen />;
+        return <SettingsScreen bottomContentInset={isNativeTabsLayout ? scrollableNativeTabsContentInset : 0} />;
       default:
         return (
           <WritingScreen
@@ -190,8 +206,10 @@ export const AppNavigator = () => {
     clearEditingNote,
     editingNoteId,
     handleEditNote,
+    isNativeTabsLayout,
     registerDeleteNoteHandler,
     registerNewNoteHandler,
+    scrollableNativeTabsContentInset,
   ]);
 
   const renderActiveRoute = useCallback(
@@ -425,7 +443,7 @@ export const AppNavigator = () => {
                 styles.nativeTabScreen,
                 {
                   backgroundColor: screenBackgroundColor,
-                  paddingBottom: bottomNavigationContentInset,
+                  paddingBottom: usesFixedBottomControls(route.key) ? compactNativeTabsContentInset : 0,
                   paddingTop: insets.top + TOP_BAR_HEIGHT,
                 },
               ]}

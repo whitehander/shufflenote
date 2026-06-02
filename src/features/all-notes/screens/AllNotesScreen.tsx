@@ -26,16 +26,18 @@ import type { DateFormatOption, Note } from '@/types/note';
 
 const SORT_OPTIONS = ['recent', 'oldest', 'likes', 'length'] as const;
 const DESKTOP_BREAKPOINT = 900;
+const MOBILE_CONTAINER_PADDING = 20;
 const SWIPE_DELETE_WIDTH = 92;
 const SWIPE_REVEAL_THRESHOLD = 46;
 
 type SortKey = typeof SORT_OPTIONS[number];
 
 interface AllNotesScreenProps {
+  bottomContentInset?: number;
   onEditNote: (id: string) => void;
 }
 
-export const AllNotesScreen = ({ onEditNote }: AllNotesScreenProps) => {
+export const AllNotesScreen = ({ bottomContentInset = 0, onEditNote }: AllNotesScreenProps) => {
   const notes = useNotesStore((state) => state.notes);
   const deleteNote = useNotesStore((state) => state.deleteNote);
   const setLikeScore = useNotesStore((state) => state.setLikeScore);
@@ -49,6 +51,8 @@ export const AllNotesScreen = ({ onEditNote }: AllNotesScreenProps) => {
   const { colors, mode } = useTheme();
   const { t } = useTranslation();
   const isDesktopLayout = width >= DESKTOP_BREAKPOINT;
+  const mobileListBottomInset =
+    bottomContentInset > 0 ? Math.max(bottomContentInset - MOBILE_CONTAINER_PADDING, 0) : 0;
 
   const filtered = useMemo(() => {
     const lower = query.trim().toLowerCase();
@@ -427,7 +431,10 @@ export const AllNotesScreen = ({ onEditNote }: AllNotesScreenProps) => {
       <FlatList
         data={filtered}
         keyExtractor={(item) => item.id}
-        contentContainerStyle={styles.list}
+        contentContainerStyle={[
+          styles.list,
+          mobileListBottomInset > 0 ? { paddingBottom: mobileListBottomInset } : null,
+        ]}
         showsVerticalScrollIndicator={false}
         renderItem={renderMobileNote}
         ListEmptyComponent={
@@ -594,7 +601,7 @@ const createCounts = (content: string) => {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    padding: 20,
+    padding: MOBILE_CONTAINER_PADDING,
   },
   searchRow: {
     marginBottom: 16,
