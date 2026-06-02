@@ -50,13 +50,14 @@ App Store Connect 앱 `ShuffleNote`는 앱 ID `6774368620`, SKU `shufflenote`, �
 
 2026-06-02 기준 App Store Connect 상태:
 
-- iOS App Store version `1.0.0`: `PENDING_DEVELOPER_RELEASE`
+- iOS App Store version `1.0.0`: `READY_FOR_SALE`
 - macOS App Store version `1.0.0`: `WAITING_FOR_REVIEW`
+- iOS App Store version `1.1.0`: `PREPARE_FOR_SUBMISSION`
 - iOS pre-release build `1.1.0 (4)`: `VALID`, iPad 지원 빌드
-- iOS pre-release build `1.1.0 (5)`: `VALID`, iPhone/iPad 지원 빌드
-- iOS `1.1.0` App Store version 생성은 iOS `1.0.0`이 `PENDING_DEVELOPER_RELEASE` 상태라 Apple API에서 차단된다.
+- iOS pre-release build `1.1.0 (5)`: `VALID`, iPhone/iPad 지원 빌드, iOS App Store version `1.1.0`에 선택 완료
 - `1.1.0 (5)` TestFlight `What to Test` 노트는 `ko`, `en-US` 모두 등록 완료.
-- iPhone/iPad App Store 스크린샷은 2026-06-02에 새로 캡처해 `fastlane/screenshots/ko`까지 준비했다. 단, `1.1.0` App Store version 생성이 차단되어 App Store Media Manager 업로드는 iOS `1.0.0` 릴리즈 이후 다시 실행해야 한다.
+- iOS `1.1.0` App Store 메타데이터, 릴리즈노트, 심사 정보, 연령 등급, 한국어 iPhone/iPad 스크린샷 8장은 App Store Connect에 업로드 완료.
+- 2026-06-02 19:54 기준 스크린샷 처리 상태는 `APP_IPHONE_67` 4장 `UPLOAD_COMPLETE`, `APP_IPAD_PRO_3GEN_129` 1장 `COMPLETE`/3장 `UPLOAD_COMPLETE`다. 파일은 존재하지만 Apple의 비동기 처리 완료까지 Media Manager에서 상태가 갱신될 수 있다.
 
 macOS 빌드는 별도 `.mac` 번들 ID를 사용하지 않는다. `npm run macos:bundle`은 같은 번들 ID로 로컬 실행용 ad-hoc 앱을 만들고, `npm run macos:bundle:icloud`는 같은 번들 ID와 `iCloud.com.whitehander.shufflenote` 컨테이너로 로컬에 설치된 `MAC_APP_DEVELOPMENT` 프로비저닝 프로필을 찾아 `Contents/embedded.provisionprofile`에 포함한다.
 
