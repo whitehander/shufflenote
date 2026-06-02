@@ -28,6 +28,7 @@ const SORT_OPTIONS = ['likes', 'recent', 'oldest', 'length'] as const;
 const DESKTOP_BREAKPOINT = 900;
 const MOBILE_CONTAINER_PADDING = 20;
 const SWIPE_DELETE_WIDTH = 92;
+const SWIPE_DELETE_COMMIT_THRESHOLD = 128;
 const SWIPE_REVEAL_THRESHOLD = 46;
 const RANK_ACCENT_COLORS = ['#f59e0b', '#64748b', '#b45309'] as const;
 
@@ -48,6 +49,7 @@ export const AllNotesScreen = ({ bottomContentInset = 0, onEditNote }: AllNotesS
   const [sortKey, setSortKey] = useState<SortKey>('likes');
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [draftContent, setDraftContent] = useState('');
+  const [isSwipeActionActive, setIsSwipeActionActive] = useState(false);
   const { width } = useWindowDimensions();
   const { colors, mode } = useTheme();
   const { t } = useTranslation();
@@ -201,6 +203,7 @@ export const AllNotesScreen = ({ bottomContentInset = 0, onEditNote }: AllNotesS
       note={item}
       onDelete={() => handleDeleteNote(item.id)}
       onPress={() => handleOpenNote(item.id)}
+      onSwipeActionActiveChange={setIsSwipeActionActive}
       rank={getRankForIndex(index)}
       t={t}
     />
@@ -444,6 +447,7 @@ export const AllNotesScreen = ({ bottomContentInset = 0, onEditNote }: AllNotesS
           styles.list,
           mobileListBottomInset > 0 ? { paddingBottom: mobileListBottomInset } : null,
         ]}
+        scrollEnabled={!isSwipeActionActive}
         showsVerticalScrollIndicator={false}
         renderItem={renderMobileNote}
         ListEmptyComponent={
@@ -476,11 +480,21 @@ interface SwipeableNoteCardProps {
   note: Note;
   onDelete: () => void;
   onPress: () => void;
+  onSwipeActionActiveChange: (isActive: boolean) => void;
   rank: number | null;
   t: ReturnType<typeof useTranslation>['t'];
 }
 
-const SwipeableNoteCard = ({ colors, dateFormat, note, onDelete, onPress, rank, t }: SwipeableNoteCardProps) => {
+const SwipeableNoteCard = ({
+  colors,
+  dateFormat,
+  note,
+  onDelete,
+  onPress,
+  onSwipeActionActiveChange,
+  rank,
+  t,
+}: SwipeableNoteCardProps) => {
   const translateX = useRef(new Animated.Value(0)).current;
   const openRef = useRef(false);
   const startXRef = useRef(0);
@@ -489,6 +503,7 @@ const SwipeableNoteCard = ({ colors, dateFormat, note, onDelete, onPress, rank, 
   const animateTo = useCallback(
     (value: number) => {
       openRef.current = value < 0;
+      onSwipeActionActiveChange(openRef.current);
       Animated.spring(translateX, {
         toValue: value,
         tension: 180,
@@ -496,13 +511,14 @@ const SwipeableNoteCard = ({ colors, dateFormat, note, onDelete, onPress, rank, 
         useNativeDriver: true,
       }).start();
     },
-    [translateX],
+    [onSwipeActionActiveChange, translateX],
   );
 
   const handleDelete = useCallback(() => {
+    onSwipeActionActiveChange(false);
     animateTo(0);
     onDelete();
-  }, [animateTo, onDelete]);
+  }, [animateTo, onDelete, onSwipeActionActiveChange]);
 
   const handlePress = useCallback(() => {
     if (openRef.current) {
@@ -512,6 +528,12 @@ const SwipeableNoteCard = ({ colors, dateFormat, note, onDelete, onPress, rank, 
     onPress();
   }, [animateTo, onPress]);
 
+  useEffect(() => {
+    return () => {
+      onSwipeActionActiveChange(false);
+    };
+  }, [onSwipeActionActiveChange]);
+
   const panResponder = useMemo(
     () =>
       PanResponder.create({
@@ -520,6 +542,7 @@ const SwipeableNoteCard = ({ colors, dateFormat, note, onDelete, onPress, rank, 
           return isHorizontal && (gesture.dx < -12 || (openRef.current && gesture.dx > 12));
         },
         onPanResponderGrant: () => {
+          onSwipeActionActiveChange(true);
           startXRef.current = openRef.current ? -SWIPE_DELETE_WIDTH : 0;
           translateX.stopAnimation();
         },
@@ -529,13 +552,18 @@ const SwipeableNoteCard = ({ colors, dateFormat, note, onDelete, onPress, rank, 
         },
         onPanResponderRelease: (_, gesture) => {
           const next = startXRef.current + gesture.dx;
+          if (next <= -SWIPE_DELETE_COMMIT_THRESHOLD) {
+            onSwipeActionActiveChange(false);
+            onDelete();
+            return;
+          }
           animateTo(next <= -SWIPE_REVEAL_THRESHOLD ? -SWIPE_DELETE_WIDTH : 0);
         },
         onPanResponderTerminate: () => {
           animateTo(openRef.current ? -SWIPE_DELETE_WIDTH : 0);
         },
       }),
-    [animateTo, translateX],
+    [animateTo, onDelete, onSwipeActionActiveChange, translateX],
   );
 
   return (
@@ -678,13 +706,17 @@ const styles = StyleSheet.create({
   swipeActionPane: {
     position: 'absolute',
     top: 0,
+    left: 0,
     right: 0,
     bottom: 0,
-    width: SWIPE_DELETE_WIDTH,
+    alignItems: 'flex-end',
     backgroundColor: '#dc2626',
+    borderRadius: 16,
+    overflow: 'hidden',
   },
   swipeDeleteButton: {
-    flex: 1,
+    width: SWIPE_DELETE_WIDTH,
+    height: '100%',
     alignItems: 'center',
     justifyContent: 'center',
     gap: 4,

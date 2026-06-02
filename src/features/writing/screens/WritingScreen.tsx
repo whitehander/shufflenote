@@ -23,6 +23,7 @@ interface WritingScreenProps {
   registerNewNoteHandler: (handler: (() => void) | null) => void;
   registerDeleteNoteHandler: (handler: (() => void) | null) => void;
   editingNoteId: string | null;
+  onDeleteAvailabilityChange: (canDelete: boolean) => void;
   onEditingNoteCleared: () => void;
 }
 
@@ -43,6 +44,7 @@ export const WritingScreen = ({
   registerNewNoteHandler,
   registerDeleteNoteHandler,
   editingNoteId,
+  onDeleteAvailabilityChange,
   onEditingNoteCleared,
 }: WritingScreenProps) => {
   const notes = useNotesStore((state) => state.notes);
@@ -68,6 +70,7 @@ export const WritingScreen = ({
   const [locationLabel, setLocationLabel] = useState(t('writing.location.none'));
 
   const counts = useMemo(() => createCounts(content), [content]);
+  const canDeleteDraft = Boolean(content.trim()) || persistedNoteId != null || editingNoteId != null;
 
   const persistDraft = useCallback(
     (draft: DraftSnapshot, shouldTrackNewNote = true) => {
@@ -197,6 +200,16 @@ export const WritingScreen = ({
   useEffect(() => {
     latestDraftRef.current = { content, counts, coords, persistedNoteId, notes };
   }, [content, counts, coords, notes, persistedNoteId]);
+
+  useEffect(() => {
+    onDeleteAvailabilityChange(canDeleteDraft);
+  }, [canDeleteDraft, onDeleteAvailabilityChange]);
+
+  useEffect(() => {
+    return () => {
+      onDeleteAvailabilityChange(false);
+    };
+  }, [onDeleteAvailabilityChange]);
 
   useEffect(() => {
     return () => {

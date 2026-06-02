@@ -75,6 +75,7 @@ export const AppNavigator = () => {
     return initialWidth >= DESKTOP_BREAKPOINT && Platform.OS !== 'ios' ? 'ranking' : 'writing';
   });
   const [editingNoteId, setEditingNoteId] = useState<string | null>(null);
+  const [canDeleteWritingNote, setCanDeleteWritingNote] = useState(false);
   const newNoteHandler = useRef<NewNoteHandler>(null);
   const deleteNoteHandler = useRef<DeleteNoteHandler>(null);
   const lastBackgroundTime = useRef<number | null>(null);
@@ -87,7 +88,7 @@ export const AppNavigator = () => {
   const iCloudSyncEnabled = useNotesStore((state) => state.preferences.iCloudSyncEnabled);
   const { colors, mode } = useTheme();
   const { t } = useTranslation();
-  const shouldRenderTopBar = activeRoute !== 'shuffle' && activeRoute !== 'ranking';
+  const shouldRenderTopBar = activeRoute === 'writing';
   const showNewNote = shouldRenderTopBar;
   const isNativeTabsLayout = Platform.OS === 'ios';
   const isDesktopLayout = width >= DESKTOP_BREAKPOINT && Platform.OS !== 'ios';
@@ -106,7 +107,7 @@ export const AppNavigator = () => {
     if (route === 'shuffle') {
       return insets.top + SHUFFLE_CONTENT_TOP_GAP;
     }
-    if (route === 'ranking') {
+    if (route === 'ranking' || route === 'settings') {
       return insets.top;
     }
     return insets.top + TOP_BAR_HEIGHT;
@@ -154,6 +155,7 @@ export const AppNavigator = () => {
 
   const triggerNewNote = useCallback(() => {
     setEditingNoteId(null);
+    setCanDeleteWritingNote(false);
     if (activeRoute !== 'writing') {
       setActiveRoute('writing');
       requestAnimationFrame(() => newNoteHandler.current?.());
@@ -206,6 +208,7 @@ export const AppNavigator = () => {
         return (
           <WritingScreen
             editingNoteId={editingNoteId}
+            onDeleteAvailabilityChange={setCanDeleteWritingNote}
             onEditingNoteCleared={clearEditingNote}
             registerDeleteNoteHandler={registerDeleteNoteHandler}
             registerNewNoteHandler={registerNewNoteHandler}
@@ -226,6 +229,7 @@ export const AppNavigator = () => {
         return (
           <WritingScreen
             editingNoteId={editingNoteId}
+            onDeleteAvailabilityChange={setCanDeleteWritingNote}
             onEditingNoteCleared={clearEditingNote}
             registerDeleteNoteHandler={registerDeleteNoteHandler}
             registerNewNoteHandler={registerNewNoteHandler}
@@ -384,7 +388,7 @@ export const AppNavigator = () => {
         <View style={styles.topBarTitleWrapper} />
         {showNewNote ? (
           <View style={styles.topBarActions}>
-            {activeRoute === 'writing' && (
+            {activeRoute === 'writing' && canDeleteWritingNote && (
               <GlassSurface
                 colorScheme={mode}
                 fallbackStyle={{
