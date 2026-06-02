@@ -1,7 +1,8 @@
 import { useCallback, useMemo } from 'react';
-import { Platform, StyleProp, StyleSheet, TextStyle, ViewStyle } from 'react-native';
+import { Platform, StyleProp, StyleSheet, TextStyle, View, ViewStyle } from 'react-native';
 import MarkdownTextInput, { type MarkdownStyle } from '@expensify/react-native-live-markdown/src/MarkdownTextInput';
 import type { MarkdownRange } from '@expensify/react-native-live-markdown/src/commonTypes';
+import { NoteContentText } from '@/components/NoteContentText';
 import type { ThemeMode } from '@/theme';
 
 interface MarkdownWysiwygEditorProps {
@@ -14,7 +15,7 @@ interface MarkdownWysiwygEditorProps {
   placeholder: string;
   placeholderTextColor: string;
   selectionColor?: string;
-  style?: StyleProp<TextStyle>;
+  style?: StyleProp<ViewStyle>;
   textColor: string;
   value: string;
 }
@@ -28,7 +29,6 @@ export const MarkdownWysiwygEditor = ({
   backgroundColor,
   borderColor,
   colorScheme,
-  contentContainerStyle,
   mutedTextColor,
   onChangeText,
   placeholder,
@@ -87,33 +87,46 @@ export const MarkdownWysiwygEditor = ({
     [onChangeText],
   );
 
+  const hasContent = value.trim().length > 0;
+
   return (
-    <MarkdownTextInput
-      autoCapitalize="sentences"
-      autoCorrect
-      blurOnSubmit={false}
-      cursorColor={selectionColor}
-      keyboardAppearance={colorScheme === 'dark' ? 'dark' : 'light'}
-      markdownStyle={markdownStyle}
-      multiline
-      onChangeText={handleChangeText}
-      parser={parseShuffleMarkdown}
-      placeholder={placeholder}
-      placeholderTextColor={placeholderTextColor}
-      scrollEnabled
-      selectionColor={selectionColor}
-      style={[
-        styles.input,
-        contentContainerStyle,
-        {
-          backgroundColor,
-          color: textColor,
-        },
-        style,
-      ]}
-      textAlignVertical="top"
-      value={displayValue}
-    />
+    <View style={[styles.container, { backgroundColor }, style]}>
+      <NoteContentText
+        content={value}
+        fallback={placeholder}
+        firstLineStyle={styles.renderedFirstLine}
+        restStyle={styles.renderedRest}
+        style={[
+          styles.renderedText,
+          {
+            color: hasContent ? textColor : placeholderTextColor,
+          },
+        ]}
+      />
+      <MarkdownTextInput
+        autoCapitalize="sentences"
+        autoCorrect
+        blurOnSubmit={false}
+        cursorColor={selectionColor}
+        keyboardAppearance={colorScheme === 'dark' ? 'dark' : 'light'}
+        markdownStyle={markdownStyle}
+        multiline
+        onChangeText={handleChangeText}
+        parser={parseShuffleMarkdown}
+        placeholder=""
+        placeholderTextColor="transparent"
+        scrollEnabled
+        selectionColor={selectionColor}
+        style={[
+          styles.input,
+          {
+            color: 'transparent',
+          },
+        ]}
+        textAlignVertical="top"
+        value={displayValue}
+      />
+    </View>
   );
 };
 
@@ -383,9 +396,35 @@ function addLinkRanges(input: string, start: number, end: number, ranges: Markdo
 }
 
 const styles = StyleSheet.create({
-  input: {
+  container: {
     flex: 1,
     borderRadius: 22,
+    overflow: 'hidden',
+    position: 'relative',
+  },
+  renderedText: {
+    bottom: 0,
+    fontSize: 19,
+    left: 0,
+    lineHeight: 28,
+    paddingBottom: 96,
+    paddingHorizontal: 18,
+    paddingTop: 18,
+    position: 'absolute',
+    right: 0,
+    top: 0,
+  },
+  renderedFirstLine: {
+    fontSize: 19,
+    lineHeight: 28,
+  },
+  renderedRest: {
+    fontSize: 19,
+    lineHeight: 28,
+  },
+  input: {
+    ...StyleSheet.absoluteFillObject,
+    backgroundColor: 'transparent',
     fontSize: 19,
     lineHeight: 28,
     minHeight: 180,
