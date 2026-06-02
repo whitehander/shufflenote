@@ -6,7 +6,6 @@ import {
   Platform,
   StyleSheet,
   Text,
-  TextInput,
   useWindowDimensions,
   View,
 } from 'react-native';
@@ -14,6 +13,7 @@ import { useNotesStore } from '@/store/useNotesStore';
 import { getCurrentPosition, reverseGeocodeShort, UNKNOWN_LOCATION_TOKEN, LOCATION_FAILED_TOKEN } from '@/services/location';
 import { useAutoSave } from '@/hooks/useAutoSave';
 import { GlassSurface } from '@/components/GlassSurface';
+import { MarkdownWysiwygEditor } from '@/components/MarkdownWysiwygEditor';
 import { useTheme } from '@/theme';
 import { useTranslation } from '@/i18n';
 
@@ -265,7 +265,8 @@ export const WritingScreen = ({
   );
 
   const isBackgroundDark = shouldUseLightText(writingBackgroundColor);
-  const inputBackgroundColor = writingBackgroundColor;
+  const editorTextColor = isBackgroundDark ? '#f8fafc' : '#111827';
+  const editorMutedTextColor = isBackgroundDark ? 'rgba(226, 232, 240, 0.72)' : 'rgba(71, 85, 105, 0.78)';
   const placeholderColor = isBackgroundDark ? 'rgba(241, 245, 249, 0.7)' : 'rgba(15, 23, 42, 0.4)';
   const badgeTintColor = isBackgroundDark ? 'rgba(15, 23, 42, 0.5)' : 'rgba(255, 255, 255, 0.34)';
   const badgeFallbackColor = isBackgroundDark ? 'rgba(15, 23, 42, 0.52)' : 'rgba(255, 255, 255, 0.74)';
@@ -276,21 +277,18 @@ export const WritingScreen = ({
       behavior={Platform.OS === 'ios' ? 'padding' : undefined}
     >
       <View style={styles.editorWrapper} {...panResponder.panHandlers}>
-        <TextInput
-          style={[
-            styles.input,
-            {
-              color: isBackgroundDark ? '#f8fafc' : '#111827',
-              backgroundColor: inputBackgroundColor,
-            },
-          ]}
-          multiline
+        <MarkdownWysiwygEditor
+          backgroundColor={writingBackgroundColor}
+          borderColor={isBackgroundDark ? 'rgba(226, 232, 240, 0.22)' : 'rgba(15, 23, 42, 0.12)'}
+          colorScheme={mode}
+          mutedTextColor={editorMutedTextColor}
+          onChangeText={handleChangeText}
           placeholder={t('writing.placeholder')}
           placeholderTextColor={placeholderColor}
+          selectionColor={isBackgroundDark ? '#bfdbfe' : '#2563eb'}
+          style={styles.editor}
+          textColor={editorTextColor}
           value={content}
-          onChangeText={handleChangeText}
-          textAlignVertical="top"
-          {...panResponder.panHandlers}
         />
         <GlassSurface
           colorScheme={mode}
@@ -325,14 +323,8 @@ const styles = StyleSheet.create({
     paddingHorizontal: 16,
     paddingVertical: 16,
   },
-  input: {
+  editor: {
     flex: 1,
-    borderRadius: 0,
-    borderWidth: 0,
-    paddingHorizontal: 28,
-    paddingVertical: 34,
-    fontSize: 17,
-    lineHeight: 26,
   },
   counterBadge: {
     position: 'absolute',
