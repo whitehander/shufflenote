@@ -4,7 +4,7 @@
 
 - [x] 앱 이름을 `ShuffleNote`로 정리
 - [x] iOS 빌드 번호 `5` 지정
-- [x] iPhone 전용 지원으로 `supportsTablet: false` 지정
+- [x] iPhone/iPad 지원으로 `supportsTablet: true` 지정
 - [x] 비면제 암호화 사용 안 함 선언
 - [x] 위치 권한 문구를 실제 기능 기준으로 작성
 - [x] App Store 메타데이터를 `store.config.json`에 정리
@@ -27,17 +27,17 @@
 - [ ] 개인정보 라벨 등록
 - [ ] 앱 아이콘 1024px 업로드
 - [ ] iPhone 6.9인치 스크린샷 수동 업로드 또는 Media Manager 확인
-- [ ] fastlane으로 `APP_IPHONE_67` 스크린샷 업로드 확인
+- [ ] fastlane으로 `APP_IPHONE_67`, `APP_IPAD_PRO_3GEN_129` 스크린샷 업로드 확인 - iOS `1.0.0`이 `PENDING_DEVELOPER_RELEASE`라 `1.1.0` 버전 생성 단계에서 차단됨
 - [x] iOS `1.1.0 (4)` 빌드 업로드 및 `VALID` 처리 확인 - iPad 지원 빌드
-- [ ] iOS `1.1.0 (5)` iPhone 전용 빌드 업로드 및 `VALID` 처리 확인 - App Store Connect 오류 `90101`로 차단
-- [ ] iOS `1.1.0 (5)` TestFlight `What to Test` 노트 `ko`, `en-US` 등록
+- [x] iOS `1.1.0 (5)` iPhone/iPad 지원 빌드 업로드 및 `VALID` 처리 확인
+- [x] iOS `1.1.0 (5)` TestFlight `What to Test` 노트 `ko`, `en-US` 등록
 - [ ] iOS `1.0.0` 릴리즈 후 `1.1.0` App Store version 생성 및 릴리즈노트 업로드
 
 ## 제출 직전 검증
 
 - [x] `npm run typecheck`
 - [x] `npx expo-doctor`
-- [ ] `npm run screenshots:app-store`
+- [x] `npm run screenshots:app-store`
 - [x] `npm run fastlane:doctor`
 - [ ] `SN_APP_STORE_CONNECT_API_KEY_PATH=~/.appstoreconnect/whenwherewhat-6QY6Z3HDZM.json npm run fastlane:universal-record`
 - [ ] `npm run macos:bundle`
@@ -45,5 +45,5 @@
 - [x] 로컬 iOS archive/export로 IPA 생성
 - [ ] 동일 번들 ID의 Xcode macOS 타깃으로 App Store 배포용 archive/pkg 생성
 - [ ] TestFlight 설치 후 실제 기기 smoke test
-- [ ] `SN_APP_STORE_CONNECT_API_KEY_PATH=~/.appstoreconnect/whenwherewhat-6QY6Z3HDZM.json SN_IPA_PATH=/absolute/path/to/ShuffleNote.ipa npm run fastlane:upload`
+- [x] `SN_APP_STORE_CONNECT_API_KEY_PATH=~/.appstoreconnect/whenwherewhat-6QY6Z3HDZM.json SN_IPA_PATH=/absolute/path/to/ShuffleNote.ipa npm run fastlane:upload`
 - [ ] App Store Connect에서 빌드 선택 후 심사 제출 버튼 직전 상태 확인

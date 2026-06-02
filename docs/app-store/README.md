@@ -7,10 +7,11 @@
 - 앱 아이콘 1024px: `docs/app-store/assets/app-icon-1024.png`
 - iPhone 6.9인치 설명형 스크린샷: `docs/app-store/assets/screenshots/iphone-6.9`
 - iPhone 6.7인치 설명형 스크린샷: `docs/app-store/assets/screenshots/iphone-6.7`
+- iPad Pro 12.9/13인치 설명형 스크린샷: `docs/app-store/assets/screenshots/ipad-12.9`
 - 시뮬레이터 원본 캡처: `docs/app-store/assets/screenshots/raw`
 - imagegen 홍보 배경: `docs/app-store/assets/source/marketing-background.png`
 
-Apple 기준으로 iPhone 앱은 1-10장의 PNG/JPG 스크린샷을 업로드한다. 6.9인치용으로 1320 x 2868px, fastlane 업로드용 `APP_IPHONE_67` 세트로 1290 x 2796px 이미지를 생성한다. 2026년 5월 28일 기준 Apple 문서는 최고 해상도 스크린샷을 제공하면 작은 크기는 자동 스케일될 수 있다고 설명한다.
+Apple 기준으로 iPhone/iPad 앱은 디스플레이 규격별 1-10장의 PNG/JPG 스크린샷을 업로드한다. 6.9인치용으로 1320 x 2868px, fastlane 업로드용 `APP_IPHONE_67` 세트로 1290 x 2796px, `APP_IPAD_PRO_3GEN_129` 세트로 2048 x 2732px 이미지를 생성한다. 2026년 5월 28일 기준 Apple 문서는 최고 해상도 스크린샷을 제공하면 작은 크기는 자동 스케일될 수 있다고 설명한다.
 
 참고:
 
@@ -33,7 +34,7 @@ Apple 기준으로 iPhone 앱은 1-10장의 PNG/JPG 스크린샷을 업로드한
 - `expo.version`: `1.1.0`
 - `ios.buildNumber`: `5`
 - `ios.bundleIdentifier`: `com.whitehander.shufflenote`
-- `ios.supportsTablet`: `false`
+- `ios.supportsTablet`: `true`
 - `macOS CFBundleIdentifier`: `com.whitehander.shufflenote`
 - `macOS CFBundleVersion`: `2`
 - `macOS App Store version`: `1.0.0`
@@ -52,9 +53,10 @@ App Store Connect 앱 `ShuffleNote`는 앱 ID `6774368620`, SKU `shufflenote`, �
 - iOS App Store version `1.0.0`: `PENDING_DEVELOPER_RELEASE`
 - macOS App Store version `1.0.0`: `WAITING_FOR_REVIEW`
 - iOS pre-release build `1.1.0 (4)`: `VALID`, iPad 지원 빌드
-- iOS pre-release build `1.1.0 (5)`: iPhone 전용 로컬 빌드, App Store Connect 업로드 차단
+- iOS pre-release build `1.1.0 (5)`: `VALID`, iPhone/iPad 지원 빌드
 - iOS `1.1.0` App Store version 생성은 iOS `1.0.0`이 `PENDING_DEVELOPER_RELEASE` 상태라 Apple API에서 차단된다.
-- `1.1.0 (5)` iPhone 전용 IPA는 로컬 archive/export까지 성공했지만, App Store Connect 업로드에서 오류 `90101`로 차단됐다. 기존 앱 버전/빌드가 iPad를 지원한 기록이 있어 같은 앱 레코드 업데이트에서 지원 기기를 줄일 수 없다는 제한이다.
+- `1.1.0 (5)` TestFlight `What to Test` 노트는 `ko`, `en-US` 모두 등록 완료.
+- iPhone/iPad App Store 스크린샷은 2026-06-02에 새로 캡처해 `fastlane/screenshots/ko`까지 준비했다. 단, `1.1.0` App Store version 생성이 차단되어 App Store Media Manager 업로드는 iOS `1.0.0` 릴리즈 이후 다시 실행해야 한다.
 
 macOS 빌드는 별도 `.mac` 번들 ID를 사용하지 않는다. `npm run macos:bundle`은 같은 번들 ID로 로컬 실행용 ad-hoc 앱을 만들고, `npm run macos:bundle:icloud`는 같은 번들 ID와 `iCloud.com.whitehander.shufflenote` 컨테이너로 로컬에 설치된 `MAC_APP_DEVELOPMENT` 프로비저닝 프로필을 찾아 `Contents/embedded.provisionprofile`에 포함한다.
 

@@ -62,6 +62,7 @@ let marketingBackground = NSImage(contentsOf: repo.appendingPathComponent("docs/
 let targetGroups = [
   TargetGroup(directory: "iphone-6.9", rawDirectory: "raw/iphone-17-pro-max", size: CGSize(width: 1320, height: 2868)),
   TargetGroup(directory: "iphone-6.7", rawDirectory: "raw/iphone-14-pro-max", size: CGSize(width: 1290, height: 2796)),
+  TargetGroup(directory: "ipad-12.9", rawDirectory: "raw/ipad-pro-13", size: CGSize(width: 2048, height: 2732)),
 ]
 
 func font(_ size: CGFloat, weight: NSFont.Weight) -> NSFont {
@@ -182,9 +183,10 @@ func drawChips(_ chips: [String], canvas: CGSize, accent: NSColor) {
 
 func drawDeviceScreenshot(_ image: NSImage, canvas: CGSize, accent: NSColor) {
   let scale = canvas.width / 1320
-  let screenshotWidth = canvas.width * 0.64
+  let isTabletCanvas = canvas.width >= 1800
+  let screenshotWidth = canvas.width * (isTabletCanvas ? 0.48 : 0.64)
   let screenshotHeight = screenshotWidth * image.size.height / image.size.width
-  let top = 790 * scale
+  let top = (isTabletCanvas ? 720 : 790) * scale
   let screenRect = CGRect(
     x: (canvas.width - screenshotWidth) / 2,
     y: canvas.height - top - screenshotHeight,
@@ -237,7 +239,8 @@ func drawDeviceScreenshot(_ image: NSImage, canvas: CGSize, accent: NSColor) {
 
 func drawAppBadge(canvas: CGSize, accent: NSColor) {
   let scale = canvas.width / 1320
-  let panel = CGRect(x: 88 * scale, y: 104 * scale, width: canvas.width - 176 * scale, height: 126 * scale)
+  let isTabletCanvas = canvas.width >= 1800
+  let panel = CGRect(x: 88 * scale, y: (isTabletCanvas ? 42 : 104) * scale, width: canvas.width - 176 * scale, height: 126 * scale)
   roundedRect(panel, radius: 32 * scale, color: NSColor.black.withAlphaComponent(0.23))
   let dot = CGRect(x: panel.minX + 28 * scale, y: panel.midY - 16 * scale, width: 32 * scale, height: 32 * scale)
   roundedRect(dot, radius: 16 * scale, color: accent)

@@ -485,7 +485,7 @@ def deliver_base_options(platform: "ios")
   }.merge(auth_options).delete_if { |_key, value| value.nil? }
 end
 
-IOS_SCREENSHOT_DEVICES = ["APP_IPHONE_67"].freeze
+IOS_SCREENSHOT_DEVICES = ["APP_IPHONE_67", "APP_IPAD_PRO_3GEN_129"].freeze
 
 def prepare_screenshots!(required: false, device: IOS_SCREENSHOT_DEVICES, target_path: FASTLANE_SCREENSHOTS_PATH)
   _config, info = configured_store_info

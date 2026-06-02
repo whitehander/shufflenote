@@ -225,18 +225,23 @@ main() {
   local runtime
   local iphone_69
   local iphone_67
+  local ipad_129
 
   runtime="$(runtime_id)"
   iphone_69="$(ensure_device "ShuffleNote Screenshots iPhone 17 Pro Max" "com.apple.CoreSimulator.SimDeviceType.iPhone-17-Pro-Max" "$runtime")"
   iphone_67="$(ensure_device "ShuffleNote Screenshots iPhone 14 Pro Max" "com.apple.CoreSimulator.SimDeviceType.iPhone-14-Pro-Max" "$runtime")"
+  ipad_129="$(ensure_device "ShuffleNote Screenshots iPad Pro 13-inch" "com.apple.CoreSimulator.SimDeviceType.iPad-Pro-13-inch-M5-12GB" "$runtime")"
 
   reset_device "$iphone_69"
   reset_device "$iphone_67"
+  reset_device "$ipad_129"
   boot_device "$iphone_69"
   boot_device "$iphone_67"
+  boot_device "$ipad_129"
 
   prepare_capture_dirs "$SCREENSHOT_ROOT/iphone-6.9" "$SCREENSHOT_ROOT/raw/iphone-17-pro-max"
   prepare_capture_dirs "$SCREENSHOT_ROOT/iphone-6.7" "$SCREENSHOT_ROOT/raw/iphone-14-pro-max"
+  prepare_capture_dirs "$SCREENSHOT_ROOT/ipad-12.9" "$SCREENSHOT_ROOT/raw/ipad-pro-13"
 
   build_app "$iphone_69"
 
@@ -246,15 +251,18 @@ main() {
 
     capture_shot "$iphone_69" "$SCREENSHOT_ROOT/iphone-6.9" "$SCREENSHOT_ROOT/raw/iphone-17-pro-max" "$file" "$route"
     capture_shot "$iphone_67" "$SCREENSHOT_ROOT/iphone-6.7" "$SCREENSHOT_ROOT/raw/iphone-14-pro-max" "$file" "$route"
+    capture_shot "$ipad_129" "$SCREENSHOT_ROOT/ipad-12.9" "$SCREENSHOT_ROOT/raw/ipad-pro-13" "$file" "$route"
   done
 
   swift "$ROOT/scripts/generate-app-store-screenshots.swift"
 
   verify_dimensions "$SCREENSHOT_ROOT/iphone-6.9" 1320 2868
   verify_dimensions "$SCREENSHOT_ROOT/iphone-6.7" 1290 2796
+  verify_dimensions "$SCREENSHOT_ROOT/ipad-12.9" 2048 2732
 
   run "$XCRUN" simctl terminate "$iphone_69" "$BUNDLE_ID" >/dev/null 2>&1 || true
   run "$XCRUN" simctl terminate "$iphone_67" "$BUNDLE_ID" >/dev/null 2>&1 || true
+  run "$XCRUN" simctl terminate "$ipad_129" "$BUNDLE_ID" >/dev/null 2>&1 || true
 }
 
 main "$@"
