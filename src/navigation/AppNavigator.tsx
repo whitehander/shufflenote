@@ -79,6 +79,8 @@ export const AppNavigator = () => {
   const isNativeTabsLayout = Platform.OS === 'ios';
   const isDesktopLayout = width >= DESKTOP_BREAKPOINT && Platform.OS !== 'ios';
   const bottomMenuBottomGap = Math.max(insets.bottom, BOTTOM_MENU_MIN_BOTTOM_GAP);
+  const bottomNavigationContentInset =
+    BOTTOM_MENU_HEIGHT + bottomMenuBottomGap + BOTTOM_MENU_EXTRA_CONTENT_GAP;
 
   const registerNewNoteHandler = useCallback((handler: NewNoteHandler) => {
     newNoteHandler.current = handler;
@@ -423,6 +425,7 @@ export const AppNavigator = () => {
                 styles.nativeTabScreen,
                 {
                   backgroundColor: screenBackgroundColor,
+                  paddingBottom: bottomNavigationContentInset,
                   paddingTop: insets.top + TOP_BAR_HEIGHT,
                 },
               ]}
@@ -525,7 +528,7 @@ export const AppNavigator = () => {
           style={[
             styles.screenWrapper,
             {
-              paddingBottom: BOTTOM_MENU_HEIGHT + bottomMenuBottomGap + BOTTOM_MENU_EXTRA_CONTENT_GAP,
+              paddingBottom: bottomNavigationContentInset,
               paddingTop: insets.top + TOP_BAR_HEIGHT,
               backgroundColor: screenBackgroundColor,
             },
