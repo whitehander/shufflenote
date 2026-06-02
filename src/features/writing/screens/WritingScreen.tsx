@@ -24,6 +24,18 @@ interface WritingScreenProps {
   onEditingNoteCleared: () => void;
 }
 
+type NoteCounts = { characters: number; words: number };
+
+interface DraftSnapshot {
+  content: string;
+  counts: NoteCounts;
+  coords?: { latitude: number; longitude: number };
+  persistedNoteId: string | null;
+  notes: ReturnType<typeof useNotesStore.getState>['notes'];
+}
+
+const EMPTY_COUNTS: NoteCounts = { characters: 0, words: 0 };
+
 export const WritingScreen = ({
   registerNewNoteHandler,
   registerDeleteNoteHandler,
@@ -40,43 +52,56 @@ export const WritingScreen = ({
   const { t, language } = useTranslation();
   const writingBackgroundColor = colors.background;
   const loadedEditingNoteIdRef = useRef<string | null | undefined>(undefined);
+  const latestDraftRef = useRef<DraftSnapshot>({
+    content: '',
+    counts: EMPTY_COUNTS,
+    persistedNoteId: null,
+    notes: [],
+  });
 
   const [content, setContent] = useState('');
   const [persistedNoteId, setPersistedNoteId] = useState<string | null>(null);
   const [coords, setCoords] = useState<{ latitude: number; longitude: number } | undefined>();
   const [locationLabel, setLocationLabel] = useState(t('writing.location.none'));
 
-  const counts = useMemo(() => {
-    const trimmed = content.trim();
-    const words = trimmed.length === 0 ? 0 : trimmed.split(/\s+/).filter(Boolean).length;
-    return {
-      characters: content.length,
-      words,
-    };
-  }, [content]);
+  const counts = useMemo(() => createCounts(content), [content]);
+
+  const persistDraft = useCallback(
+    (draft: DraftSnapshot, shouldTrackNewNote = true) => {
+      const persistedNote = draft.persistedNoteId
+        ? draft.notes.find((note) => note.id === draft.persistedNoteId)
+        : null;
+
+      if (persistedNote) {
+        if (
+          persistedNote.content !== draft.content ||
+          persistedNote.characterCount !== draft.counts.characters ||
+          persistedNote.wordCount !== draft.counts.words
+        ) {
+          updateNote(persistedNote.id, draft.content, draft.counts);
+        }
+        return persistedNote.id;
+      }
+
+      if (!draft.content.trim()) {
+        return null;
+      }
+
+      const noteId = addNote(draft.content, draft.counts, draft.coords);
+      const latestNotes = useNotesStore.getState().notes;
+      latestDraftRef.current = { ...draft, persistedNoteId: noteId, notes: latestNotes };
+
+      if (shouldTrackNewNote) {
+        setPersistedNoteId(noteId);
+      }
+      return noteId;
+    },
+    [addNote, updateNote],
+  );
 
   const handlePersist = useCallback(async () => {
-    const persistedNote = persistedNoteId ? notes.find((note) => note.id === persistedNoteId) : null;
-
-    if (persistedNote) {
-      if (
-        persistedNote.content !== content ||
-        persistedNote.characterCount !== counts.characters ||
-        persistedNote.wordCount !== counts.words
-      ) {
-        updateNote(persistedNote.id, content, counts);
-      }
-      return persistedNote.id;
-    }
-
-    if (!content.trim()) {
-      return null;
-    }
-
-    const noteId = addNote(content, counts, coords);
-    setPersistedNoteId(noteId);
-    return noteId;
-  }, [addNote, content, counts, coords, notes, persistedNoteId, updateNote]);
+    return persistDraft({ content, counts, coords, persistedNoteId, notes });
+  }, [content, counts, coords, notes, persistedNoteId, persistDraft]);
 
   const { restart } = useAutoSave({
     interval: preferences.autoSaveInterval,
@@ -88,10 +113,17 @@ export const WritingScreen = ({
 
   const clearDraft = useCallback(() => {
     loadedEditingNoteIdRef.current = null;
+    latestDraftRef.current = {
+      content: '',
+      counts: EMPTY_COUNTS,
+      coords,
+      persistedNoteId: null,
+      notes: useNotesStore.getState().notes,
+    };
     setPersistedNoteId(null);
     setContent('');
     onEditingNoteCleared();
-  }, [onEditingNoteCleared]);
+  }, [coords, onEditingNoteCleared]);
 
   const handleStartNewNote = useCallback(() => {
     void handlePersist();
@@ -124,6 +156,13 @@ export const WritingScreen = ({
     if (editingNoteId == null) {
       if (loadedEditingNoteIdRef.current !== null) {
         loadedEditingNoteIdRef.current = null;
+        latestDraftRef.current = {
+          content: '',
+          counts: EMPTY_COUNTS,
+          coords,
+          persistedNoteId: null,
+          notes,
+        };
         setPersistedNoteId(null);
         setContent('');
       }
@@ -140,10 +179,27 @@ export const WritingScreen = ({
     }
 
     loadedEditingNoteIdRef.current = editingNoteId;
+    latestDraftRef.current = {
+      content: note.content,
+      counts: { characters: note.characterCount, words: note.wordCount },
+      coords,
+      persistedNoteId: note.id,
+      notes,
+    };
     setPersistedNoteId(note.id);
     setContent(note.content);
     restart();
-  }, [editingNoteId, notes, restart]);
+  }, [coords, editingNoteId, notes, restart]);
+
+  useEffect(() => {
+    latestDraftRef.current = { content, counts, coords, persistedNoteId, notes };
+  }, [content, counts, coords, notes, persistedNoteId]);
+
+  useEffect(() => {
+    return () => {
+      persistDraft(latestDraftRef.current, false);
+    };
+  }, [persistDraft]);
 
   useEffect(() => {
     if (!preferences.isLocationEnabled) {
@@ -170,10 +226,18 @@ export const WritingScreen = ({
     })();
   }, [preferences.isLocationEnabled, t, language]);
 
-  const handleChangeText = useCallback((text: string) => {
-    setContent(text);
-    restart();
-  }, [restart]);
+  const handleChangeText = useCallback(
+    (text: string) => {
+      latestDraftRef.current = {
+        ...latestDraftRef.current,
+        content: text,
+        counts: createCounts(text),
+      };
+      setContent(text);
+      restart();
+    },
+    [restart],
+  );
 
   const shouldHandleKeyboardDismissSwipe = useCallback(
     (gesture: { dx: number; dy: number; y0: number }) => {
@@ -307,6 +371,14 @@ const styles = StyleSheet.create({
     color: '#f8fafc',
   },
 });
+
+const createCounts = (value: string): NoteCounts => {
+  const trimmed = value.trim();
+  return {
+    characters: value.length,
+    words: trimmed.length === 0 ? 0 : trimmed.split(/\s+/).filter(Boolean).length,
+  };
+};
 
 const formatLocationLabel = ({ latitude, longitude }: { latitude: number; longitude: number }) => {
   const lat = latitude.toFixed(3);
