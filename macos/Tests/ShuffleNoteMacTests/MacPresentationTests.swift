@@ -2,6 +2,15 @@ import XCTest
 @testable import ShuffleNoteMac
 
 final class MacPresentationTests: XCTestCase {
+  func testNoteListChromePlacesSearchAndSortInTopBarOnly() {
+    XCTAssertEqual(NoteListChromePlacement.topControls, [.search, .sort])
+    XCTAssertEqual(NoteListChromePlacement.bottomControls, [.createNote, .noteCount, .settings])
+  }
+
+  func testNoteListRowSelectionUsesEqualInsetsOnEveryEdge() {
+    XCTAssertEqual(NoteListRowSelectionMetrics.edgeInset, 6)
+  }
+
   func testScratchBoardSummaryUsesSelectedNoteAndVisibleNotes() {
     let selectedNote = makeNote(
       id: "selected",

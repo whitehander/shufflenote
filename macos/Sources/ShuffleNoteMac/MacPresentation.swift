@@ -1,5 +1,22 @@
 import Foundation
 
+enum NoteListChromeControl: Equatable {
+  case createNote
+  case noteCount
+  case search
+  case settings
+  case sort
+}
+
+enum NoteListChromePlacement {
+  static let topControls: [NoteListChromeControl] = [.search, .sort]
+  static let bottomControls: [NoteListChromeControl] = [.createNote, .noteCount, .settings]
+}
+
+enum NoteListRowSelectionMetrics {
+  static let edgeInset: Double = 6
+}
+
 struct ScratchBoardPresentation: Equatable {
   let visibleCountLabel: String
   let selectedTitle: String

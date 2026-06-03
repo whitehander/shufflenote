@@ -7,6 +7,7 @@ private enum DesktopLayout {
   static let noteListMinWidth: CGFloat = 238
   static let noteListMaxWidth: CGFloat = 390
   static let mainHeaderHeight: CGFloat = 54
+  static let noteListBottomBarHeight: CGFloat = 48
 }
 
 struct MainView: View {
@@ -303,13 +304,8 @@ struct NoteListPane: View {
   var body: some View {
     VStack(spacing: 0) {
       NoteListToolbar(
-        presentation: presentation,
         searchText: $searchText,
-        sortKey: $sortKey,
-        settingsVisible: $settingsVisible,
-        preferences: preferences,
-        cloudSyncController: cloudSyncController,
-        createNote: createNote
+        sortKey: $sortKey
       )
 
       Divider()
@@ -345,6 +341,16 @@ struct NoteListPane: View {
           }
         }
       }
+
+      Divider()
+
+      NoteListBottomBar(
+        presentation: presentation,
+        settingsVisible: $settingsVisible,
+        preferences: preferences,
+        cloudSyncController: cloudSyncController,
+        createNote: createNote
+      )
     }
     .background(.bar)
     .background(
@@ -357,23 +363,11 @@ struct NoteListPane: View {
 }
 
 struct NoteListToolbar: View {
-  let presentation: ScratchBoardPresentation
   @Binding var searchText: String
   @Binding var sortKey: NoteSortKey
-  @Binding var settingsVisible: Bool
-  @ObservedObject var preferences: AppPreferences
-  @ObservedObject var cloudSyncController: CloudSyncController
-  let createNote: () -> Void
 
   var body: some View {
-    HStack(spacing: 6) {
-      Button(action: createNote) {
-        Image(systemName: "square.and.pencil")
-          .font(.system(size: 13, weight: .semibold))
-      }
-      .buttonStyle(ToolbarIconButtonStyle())
-      .help("새 노트")
-
+    HStack(spacing: 8) {
       TextField("검색", text: $searchText)
         .textFieldStyle(.plain)
         .font(.system(size: 12))
@@ -386,6 +380,29 @@ struct NoteListToolbar: View {
         )
 
       SortMenu(sortKey: $sortKey)
+    }
+    .padding(.horizontal, 10)
+    .frame(height: DesktopLayout.mainHeaderHeight)
+  }
+}
+
+struct NoteListBottomBar: View {
+  let presentation: ScratchBoardPresentation
+  @Binding var settingsVisible: Bool
+  @ObservedObject var preferences: AppPreferences
+  @ObservedObject var cloudSyncController: CloudSyncController
+  let createNote: () -> Void
+
+  var body: some View {
+    HStack(spacing: 8) {
+      Button(action: createNote) {
+        Image(systemName: "square.and.pencil")
+          .font(.system(size: 13, weight: .semibold))
+      }
+      .buttonStyle(ToolbarIconButtonStyle())
+      .help("새 노트")
+
+      Spacer()
 
       Text(presentation.visibleCountLabel)
         .font(.caption2.weight(.bold))
@@ -408,7 +425,7 @@ struct NoteListToolbar: View {
       .help("설정")
     }
     .padding(.horizontal, 10)
-    .frame(height: DesktopLayout.mainHeaderHeight)
+    .frame(height: DesktopLayout.noteListBottomBarHeight)
   }
 }
 
@@ -509,7 +526,7 @@ struct NoteListRow: View {
         .foregroundStyle(.tertiary)
         .lineLimit(1)
     }
-    .frame(height: 66, alignment: .topLeading)
+    .frame(height: 58, alignment: .topLeading)
     .frame(maxWidth: .infinity, alignment: .topLeading)
     .padding(.horizontal, 12)
     .padding(.vertical, 7)
@@ -517,8 +534,7 @@ struct NoteListRow: View {
       selected ? Color.accentColor.opacity(0.16) : Color.clear,
       in: RoundedRectangle(cornerRadius: 8, style: .continuous)
     )
-    .padding(.horizontal, 6)
-    .padding(.vertical, 2)
+    .padding(CGFloat(NoteListRowSelectionMetrics.edgeInset))
     .overlay(alignment: .bottom) {
       Divider()
         .padding(.leading, 14)
