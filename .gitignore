@@ -2,6 +2,8 @@
 
 # dependencies
 node_modules/
+vendor/
+.bundle/
 
 # Expo
 .expo/
@@ -26,6 +28,7 @@ expo-env.d.ts
 npm-debug.*
 yarn-debug.*
 yarn-error.*
+fastlane/report.xml
 
 # macOS
 .DS_Store
