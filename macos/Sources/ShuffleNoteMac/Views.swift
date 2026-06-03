@@ -488,38 +488,44 @@ struct NoteListRow: View {
   }
 
   var body: some View {
-    VStack(alignment: .leading, spacing: 4) {
-      HStack(spacing: 6) {
-        Text(titleForLayout)
-          .font(.system(size: 13, weight: .semibold))
-          .foregroundStyle(title.isEmpty ? .clear : .primary)
-          .lineLimit(1)
+    VStack(alignment: .leading, spacing: CGFloat(NoteListRowLayoutMetrics.metadataTopSpacing)) {
+      VStack(alignment: .leading, spacing: CGFloat(NoteListRowLayoutMetrics.titlePreviewSpacing)) {
+        HStack(spacing: 6) {
+          Text(titleForLayout)
+            .font(.system(size: 13, weight: .semibold))
+            .foregroundStyle(title.isEmpty ? .clear : .primary)
+            .lineLimit(1)
 
-        Spacer()
+          Spacer()
 
-        if note.likeScore > 0 {
-          Label("\(note.likeScore)", systemImage: "heart.fill")
-            .labelStyle(.titleAndIcon)
-            .font(.caption2.weight(.bold))
-            .foregroundStyle(Color.accentColor)
+          if note.likeScore > 0 {
+            Label("\(note.likeScore)", systemImage: "heart.fill")
+              .labelStyle(.titleAndIcon)
+              .font(.caption2.weight(.bold))
+              .foregroundStyle(Color.accentColor)
+          }
         }
-      }
+        .frame(height: CGFloat(NoteListRowLayoutMetrics.titleHeight), alignment: .center)
 
-      Text(previewForLayout)
-        .font(.system(size: 11))
-        .foregroundStyle(preview.isEmpty ? .clear : .secondary)
-        .lineLimit(2)
-        .fixedSize(horizontal: false, vertical: true)
+        Text(previewForLayout)
+          .font(.system(size: 11))
+          .foregroundStyle(preview.isEmpty ? .clear : .secondary)
+          .lineLimit(2)
+          .frame(height: CGFloat(NoteListRowLayoutMetrics.previewHeight), alignment: .topLeading)
+      }
+      .frame(height: CGFloat(NoteListRowLayoutMetrics.textBlockHeight), alignment: .topLeading)
 
       Text(metadata)
         .font(.caption2.weight(.medium))
         .foregroundStyle(.tertiary)
         .lineLimit(1)
+        .frame(height: CGFloat(NoteListRowLayoutMetrics.metadataHeight), alignment: .topLeading)
     }
-    .frame(height: 58, alignment: .topLeading)
+    .frame(height: CGFloat(NoteListRowLayoutMetrics.contentHeight), alignment: .topLeading)
     .frame(maxWidth: .infinity, alignment: .topLeading)
-    .padding(.horizontal, 12)
-    .padding(.vertical, 7)
+    .padding(.horizontal, CGFloat(NoteListRowLayoutMetrics.horizontalPadding))
+    .padding(.top, CGFloat(NoteListRowLayoutMetrics.topPadding))
+    .padding(.bottom, CGFloat(NoteListRowLayoutMetrics.bottomPadding))
     .background(selected ? Color.accentColor.opacity(0.16) : Color.clear)
     .padding(CGFloat(NoteListRowSelectionMetrics.edgeInset))
     .overlay(alignment: .bottom) {

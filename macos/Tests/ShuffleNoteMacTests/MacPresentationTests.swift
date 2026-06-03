@@ -12,6 +12,18 @@ final class MacPresentationTests: XCTestCase {
     XCTAssertEqual(NoteListRowSelectionMetrics.cornerRadius, 0)
   }
 
+  func testNoteListRowLayoutKeepsMetadataInFixedVerticalSlot() {
+    XCTAssertEqual(
+      NoteListRowLayoutMetrics.textBlockHeight + NoteListRowLayoutMetrics.metadataTopSpacing + NoteListRowLayoutMetrics.metadataHeight,
+      NoteListRowLayoutMetrics.contentHeight
+    )
+    XCTAssertEqual(
+      NoteListRowLayoutMetrics.titleHeight + NoteListRowLayoutMetrics.titlePreviewSpacing + NoteListRowLayoutMetrics.previewHeight,
+      NoteListRowLayoutMetrics.textBlockHeight
+    )
+    XCTAssertGreaterThan(NoteListRowLayoutMetrics.bottomPadding, NoteListRowLayoutMetrics.topPadding)
+  }
+
   func testScratchBoardSummaryUsesSelectedNoteAndVisibleNotes() {
     let selectedNote = makeNote(
       id: "selected",

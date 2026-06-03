@@ -18,6 +18,19 @@ enum NoteListRowSelectionMetrics {
   static let cornerRadius: Double = 0
 }
 
+enum NoteListRowLayoutMetrics {
+  static let contentHeight: Double = 62
+  static let textBlockHeight: Double = 46
+  static let titleHeight: Double = 17
+  static let titlePreviewSpacing: Double = 3
+  static let previewHeight: Double = 26
+  static let metadataTopSpacing: Double = 4
+  static let metadataHeight: Double = 12
+  static let horizontalPadding: Double = 12
+  static let topPadding: Double = 6
+  static let bottomPadding: Double = 10
+}
+
 struct ScratchBoardPresentation: Equatable {
   let visibleCountLabel: String
   let selectedTitle: String
