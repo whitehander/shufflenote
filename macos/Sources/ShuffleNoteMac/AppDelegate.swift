@@ -7,7 +7,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
   private let store = NoteStore()
   private let preferences = AppPreferences.shared
   private lazy var cloudSyncController = CloudSyncController(store: store, preferences: preferences)
-  private var mainWindow: NSWindow?
+  private var mainWindowController: MainWindowController?
   private var quickInputController: QuickInputController?
   private var hotKeyManager: HotKeyManager?
   private var cancellables: Set<AnyCancellable> = []
@@ -28,7 +28,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     hotKeyManager = HotKeyManager { [weak self] action in
       switch action {
       case .showMainWindow:
-        self?.showMainWindow()
+        self?.toggleMainWindow()
       case .toggleQuickInput:
         self?.quickInputController?.toggle()
       }
@@ -71,19 +71,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     window.contentMinSize = NSSize(width: 720, height: 520)
     window.contentView = NSHostingView(rootView: rootView)
     window.center()
-    mainWindow = window
+    mainWindowController = MainWindowController(window: window)
   }
 
   private func showMainWindow() {
-    guard let mainWindow else {
-      return
-    }
+    mainWindowController?.show()
+  }
 
-    if !mainWindow.isVisible {
-      mainWindow.center()
-    }
-    NSApp.activate(ignoringOtherApps: true)
-    mainWindow.makeKeyAndOrderFront(nil)
+  private func toggleMainWindow() {
+    mainWindowController?.toggle()
   }
 
   @objc private func openQuickInput() {

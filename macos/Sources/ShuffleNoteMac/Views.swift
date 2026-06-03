@@ -886,7 +886,7 @@ struct SettingsModalView: View {
         Text("전역 단축키")
           .font(.subheadline.weight(.semibold))
         HotKeySettingsRow(
-          title: "메인 윈도우 전체 보이기",
+          title: "메인 윈도우 보기/가리기",
           hotKey: $preferences.showMainWindowHotKey
         )
         HotKeySettingsRow(
