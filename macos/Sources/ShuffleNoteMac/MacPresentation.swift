@@ -1,0 +1,66 @@
+import Foundation
+
+struct ScratchBoardPresentation: Equatable {
+  let workspaceTitle: String
+  let workspaceSubtitle: String
+  let visibleCountLabel: String
+  let selectedTitle: String
+  let selectedMetadataLabel: String
+  let editorPlaceholder: String
+  let emptyListTitle: String
+  let emptyListMessage: String
+
+  static func make(
+    visibleNotes: [Note],
+    totalNotes: Int,
+    selectedNote: Note?,
+    draftContent: String,
+    searchText: String
+  ) -> ScratchBoardPresentation {
+    let hasSearch = !searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    let visibleCountLabel = hasSearch
+      ? "검색 \(visibleNotes.count) / 전체 \(totalNotes)"
+      : "노트 \(totalNotes)개"
+
+    guard let selectedNote else {
+      return ScratchBoardPresentation(
+        workspaceTitle: "Scratch Board",
+        workspaceSubtitle: "빠르게 적고, 나중에 정리",
+        visibleCountLabel: visibleCountLabel,
+        selectedTitle: "바로 적기",
+        selectedMetadataLabel: "새 스크래치를 시작하세요",
+        editorPlaceholder: "생각, 할 일, 링크를 바로 적어두세요.",
+        emptyListTitle: hasSearch ? "검색 결과 없음" : "아직 노트가 없습니다",
+        emptyListMessage: hasSearch
+          ? "다른 검색어를 입력하거나 새 노트로 바로 적어두세요."
+          : "새 노트를 만들거나 빠른 입력 단축키로 바로 기록하세요."
+      )
+    }
+
+    let counts = createCounts(for: draftContent)
+    return ScratchBoardPresentation(
+      workspaceTitle: "Scratch Board",
+      workspaceSubtitle: "빠르게 적고, 나중에 정리",
+      visibleCountLabel: visibleCountLabel,
+      selectedTitle: title(for: selectedNote),
+      selectedMetadataLabel: "수정일 \(formatTimestamp(selectedNote.updatedAt)) · \(counts.characters)자 · \(counts.words)단어",
+      editorPlaceholder: draftContent.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        ? "생각, 할 일, 링크를 바로 적어두세요."
+        : "",
+      emptyListTitle: hasSearch ? "검색 결과 없음" : "아직 노트가 없습니다",
+      emptyListMessage: hasSearch
+        ? "다른 검색어를 입력하거나 새 노트로 바로 적어두세요."
+        : "새 노트를 만들거나 빠른 입력 단축키로 바로 기록하세요."
+    )
+  }
+
+  private static func title(for note: Note) -> String {
+    let title = note.content
+      .components(separatedBy: .newlines)
+      .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+      .map(markdownListPreviewLine)
+      .first { !$0.isEmpty }
+
+    return title ?? "제목 없는 스크래치"
+  }
+}

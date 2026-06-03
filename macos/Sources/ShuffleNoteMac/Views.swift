@@ -3,10 +3,10 @@ import Carbon.HIToolbox
 import SwiftUI
 
 private enum DesktopLayout {
-  static let noteListDefaultWidth: CGFloat = 224
-  static let noteListMinWidth: CGFloat = 180
-  static let noteListMaxWidth: CGFloat = 350
-  static let mainHeaderHeight: CGFloat = 54
+  static let noteListDefaultWidth: CGFloat = 282
+  static let noteListMinWidth: CGFloat = 238
+  static let noteListMaxWidth: CGFloat = 390
+  static let mainHeaderHeight: CGFloat = 74
 }
 
 struct MainView: View {
@@ -74,12 +74,23 @@ struct OrganizerView: View {
     createCounts(for: draftContent)
   }
 
+  private var presentation: ScratchBoardPresentation {
+    ScratchBoardPresentation.make(
+      visibleNotes: filteredNotes,
+      totalNotes: store.notes.count,
+      selectedNote: selectedNote,
+      draftContent: draftContent,
+      searchText: searchText
+    )
+  }
+
   var body: some View {
     HStack(spacing: 0) {
       NoteListPane(
         notes: filteredNotes,
         selectedNoteID: selectedNoteID,
         focusNonce: noteListFocusNonce,
+        presentation: presentation,
         searchText: $searchText,
         sortKey: $sortKey,
         settingsVisible: $settingsVisible,
@@ -104,7 +115,9 @@ struct OrganizerView: View {
         note: selectedNote,
         draftContent: $draftContent,
         counts: draftCounts,
+        presentation: presentation,
         focusNonce: editorFocusNonce,
+        openQuickInputAction: openSelectedNoteInQuickInput,
         deleteAction: deleteSelectedNote
       )
       .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -171,6 +184,15 @@ struct OrganizerView: View {
       return
     }
     deleteNoteAndSelectReplacement(note)
+  }
+
+  private func openSelectedNoteInQuickInput() {
+    saveDraftNow()
+    guard let note = selectedNote else {
+      quickInputController.showAndFocus()
+      return
+    }
+    quickInputController.show(note: note)
   }
 
   private func deleteNote(_ note: Note) {
@@ -266,6 +288,7 @@ struct NoteListPane: View {
   let notes: [Note]
   let selectedNoteID: String?
   let focusNonce: Int
+  let presentation: ScratchBoardPresentation
   @Binding var searchText: String
   @Binding var sortKey: NoteSortKey
   @Binding var settingsVisible: Bool
@@ -280,6 +303,7 @@ struct NoteListPane: View {
   var body: some View {
     VStack(spacing: 0) {
       NoteListToolbar(
+        presentation: presentation,
         searchText: $searchText,
         sortKey: $sortKey,
         settingsVisible: $settingsVisible,
@@ -293,7 +317,7 @@ struct NoteListPane: View {
       ScrollView {
         LazyVStack(spacing: 0) {
           if notes.isEmpty {
-            EmptyListView()
+            EmptyListView(presentation: presentation)
           } else {
             ForEach(notes) { note in
               NoteListRow(
@@ -322,7 +346,7 @@ struct NoteListPane: View {
         }
       }
     }
-    .background(Color(nsColor: .windowBackgroundColor))
+    .background(.bar)
     .background(
       NoteListKeyboardHandler(
         focusNonce: focusNonce,
@@ -333,6 +357,7 @@ struct NoteListPane: View {
 }
 
 struct NoteListToolbar: View {
+  let presentation: ScratchBoardPresentation
   @Binding var searchText: String
   @Binding var sortKey: NoteSortKey
   @Binding var settingsVisible: Bool
@@ -341,39 +366,60 @@ struct NoteListToolbar: View {
   let createNote: () -> Void
 
   var body: some View {
-    HStack(spacing: 6) {
-      Button(action: createNote) {
-        Image(systemName: "plus")
-          .font(.system(size: 13, weight: .semibold))
-      }
-      .buttonStyle(ToolbarIconButtonStyle())
-      .help("새 노트")
+    VStack(alignment: .leading, spacing: 8) {
+      HStack(alignment: .firstTextBaseline, spacing: 8) {
+        VStack(alignment: .leading, spacing: 1) {
+          Text(presentation.workspaceTitle)
+            .font(.system(size: 17, weight: .bold, design: .rounded))
+          Text(presentation.workspaceSubtitle)
+            .font(.caption.weight(.medium))
+            .foregroundStyle(.secondary)
+        }
 
-      TextField("검색", text: $searchText)
-        .textFieldStyle(.plain)
-        .font(.system(size: 11))
-        .padding(.horizontal, 8)
-        .padding(.vertical, 5)
-        .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 8))
-        .overlay(
-          RoundedRectangle(cornerRadius: 8)
-            .stroke(Color(nsColor: .separatorColor), lineWidth: 1)
-        )
+        Spacer()
 
-      SortMenu(sortKey: $sortKey)
+        Text(presentation.visibleCountLabel)
+          .font(.caption2.weight(.bold))
+          .foregroundStyle(.secondary)
+          .padding(.horizontal, 7)
+          .padding(.vertical, 4)
+          .background(.thinMaterial, in: Capsule())
+      }
 
-      Button {
-        settingsVisible.toggle()
-      } label: {
-        Image(systemName: "gearshape")
-          .font(.system(size: 14, weight: .semibold))
+      HStack(spacing: 6) {
+        Button(action: createNote) {
+          Image(systemName: "square.and.pencil")
+            .font(.system(size: 13, weight: .semibold))
+        }
+        .buttonStyle(ToolbarIconButtonStyle())
+        .help("새 노트")
+
+        TextField("검색", text: $searchText)
+          .textFieldStyle(.plain)
+          .font(.system(size: 12))
+          .padding(.horizontal, 9)
+          .padding(.vertical, 6)
+          .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+          .overlay(
+            RoundedRectangle(cornerRadius: 8, style: .continuous)
+              .stroke(Color(nsColor: .separatorColor).opacity(0.55), lineWidth: 1)
+          )
+
+        SortMenu(sortKey: $sortKey)
+
+        Button {
+          settingsVisible.toggle()
+        } label: {
+          Image(systemName: "gearshape")
+            .font(.system(size: 14, weight: .semibold))
+        }
+        .buttonStyle(ToolbarIconButtonStyle())
+        .sheet(isPresented: $settingsVisible) {
+          SettingsModalView(preferences: preferences, cloudSyncController: cloudSyncController)
+            .frame(width: 440)
+        }
+        .help("설정")
       }
-      .buttonStyle(ToolbarIconButtonStyle())
-      .sheet(isPresented: $settingsVisible) {
-        SettingsModalView(preferences: preferences, cloudSyncController: cloudSyncController)
-          .frame(width: 440)
-      }
-      .help("설정")
     }
     .padding(.horizontal, 10)
     .frame(height: DesktopLayout.mainHeaderHeight)
@@ -436,6 +482,10 @@ struct NoteListRow: View {
     preview.isEmpty ? "\n" : preview
   }
 
+  private var metadata: String {
+    "\(formatTimestamp(note.updatedAt)) · \(note.characterCount)자"
+  }
+
   private var textLines: [String] {
     note.content
       .components(separatedBy: .newlines)
@@ -445,26 +495,47 @@ struct NoteListRow: View {
   }
 
   var body: some View {
-    VStack(alignment: .leading, spacing: 2) {
-      Text(titleForLayout)
-        .font(.system(size: 12, weight: .semibold))
-        .foregroundStyle(title.isEmpty ? .clear : .primary)
-        .lineLimit(1)
+    VStack(alignment: .leading, spacing: 4) {
+      HStack(spacing: 6) {
+        Text(titleForLayout)
+          .font(.system(size: 13, weight: .semibold))
+          .foregroundStyle(title.isEmpty ? .clear : .primary)
+          .lineLimit(1)
+
+        Spacer()
+
+        if note.likeScore > 0 {
+          Label("\(note.likeScore)", systemImage: "heart.fill")
+            .labelStyle(.titleAndIcon)
+            .font(.caption2.weight(.bold))
+            .foregroundStyle(Color.accentColor)
+        }
+      }
 
       Text(previewForLayout)
-        .font(.system(size: 10))
+        .font(.system(size: 11))
         .foregroundStyle(preview.isEmpty ? .clear : .secondary)
         .lineLimit(2)
         .fixedSize(horizontal: false, vertical: true)
+
+      Text(metadata)
+        .font(.caption2.weight(.medium))
+        .foregroundStyle(.tertiary)
+        .lineLimit(1)
     }
-    .frame(height: 40, alignment: .topLeading)
+    .frame(height: 66, alignment: .topLeading)
     .frame(maxWidth: .infinity, alignment: .topLeading)
-    .padding(.horizontal, 10)
-    .padding(.vertical, 5)
-    .background(selected ? Color.accentColor.opacity(0.18) : Color.clear)
+    .padding(.horizontal, 12)
+    .padding(.vertical, 7)
+    .background(
+      selected ? Color.accentColor.opacity(0.16) : Color.clear,
+      in: RoundedRectangle(cornerRadius: 8, style: .continuous)
+    )
+    .padding(.horizontal, 6)
+    .padding(.vertical, 2)
     .overlay(alignment: .bottom) {
       Divider()
-        .padding(.leading, 10)
+        .padding(.leading, 14)
     }
   }
 }
@@ -658,18 +729,22 @@ final class NoteListKeyHandlingView: NSView {
 }
 
 struct EmptyListView: View {
+  let presentation: ScratchBoardPresentation
+
   var body: some View {
     VStack(spacing: 10) {
-      Image(systemName: "doc.text")
-        .font(.system(size: 24))
-      Text("노트가 없습니다.")
+      Image(systemName: "tray")
+        .font(.system(size: 22, weight: .semibold))
+      Text(presentation.emptyListTitle)
         .font(.callout.weight(.semibold))
-      Text("새 노트를 만들거나 빠른 입력 단축키를 사용하세요.")
+      Text(presentation.emptyListMessage)
         .font(.caption2)
         .foregroundStyle(.secondary)
+        .multilineTextAlignment(.center)
     }
     .foregroundStyle(.secondary)
     .frame(maxWidth: .infinity)
+    .padding(.horizontal, 18)
     .padding(.top, 120)
   }
 }
@@ -678,13 +753,32 @@ struct EditorPane: View {
   let note: Note?
   @Binding var draftContent: String
   let counts: TextCounts
+  let presentation: ScratchBoardPresentation
   let focusNonce: Int
+  let openQuickInputAction: () -> Void
   let deleteAction: () -> Void
 
   var body: some View {
     VStack(spacing: 0) {
-      HStack {
+      HStack(alignment: .center, spacing: 12) {
+        VStack(alignment: .leading, spacing: 3) {
+          Text(presentation.selectedTitle)
+            .font(.system(size: 19, weight: .bold, design: .rounded))
+            .lineLimit(1)
+          Text(presentation.selectedMetadataLabel)
+            .font(.caption.weight(.medium))
+            .foregroundStyle(.secondary)
+            .lineLimit(1)
+        }
+
         Spacer()
+
+        Button(action: openQuickInputAction) {
+          Image(systemName: "bolt.fill")
+            .font(.system(size: 13, weight: .semibold))
+        }
+        .buttonStyle(ToolbarIconButtonStyle())
+        .help("빠른 입력으로 열기")
 
         Button(role: .destructive, action: deleteAction) {
           Image(systemName: "trash")
@@ -699,33 +793,45 @@ struct EditorPane: View {
 
       Divider()
 
-      if let note {
-        ZStack(alignment: .bottomTrailing) {
+      if note != nil {
+        ZStack(alignment: .topLeading) {
           CurrentLineTextEditor(
             text: $draftContent,
-            fontSize: 15,
-            contentInsets: NSSize(width: 22, height: 18),
+            fontSize: 16,
+            contentInsets: NSSize(width: 30, height: 26),
             focusTrigger: focusNonce
           )
             .frame(maxWidth: .infinity, maxHeight: .infinity)
 
-          HStack(spacing: 10) {
-            Text("수정일 \(formatTimestamp(note.updatedAt))")
-            Text("\(counts.characters)자")
-            Text("\(counts.words)단어")
+          if !presentation.editorPlaceholder.isEmpty {
+            Text(presentation.editorPlaceholder)
+              .font(.system(size: 16))
+              .foregroundStyle(.tertiary)
+              .padding(.horizontal, 34)
+              .padding(.vertical, 28)
+              .allowsHitTesting(false)
           }
-          .font(.caption2.weight(.semibold))
-          .foregroundStyle(.secondary)
-          .padding(.horizontal, 12)
-          .padding(.vertical, 8)
-          .background(.thinMaterial, in: Capsule())
-          .padding(18)
+
+          VStack {
+            Spacer()
+            HStack {
+              Spacer()
+              Text("\(counts.characters)자 · \(counts.words)단어")
+                .font(.caption2.weight(.semibold))
+                .foregroundStyle(.secondary)
+                .padding(.horizontal, 12)
+                .padding(.vertical, 8)
+                .background(.thinMaterial, in: Capsule())
+                .padding(18)
+            }
+          }
         }
+        .background(Color(nsColor: .textBackgroundColor))
       } else {
         VStack(spacing: 12) {
-          Image(systemName: "doc.text")
-            .font(.system(size: 28))
-          Text("선택된 노트가 없습니다.")
+          Image(systemName: "square.and.pencil")
+            .font(.system(size: 30, weight: .semibold))
+          Text(presentation.editorPlaceholder)
             .font(.callout.weight(.semibold))
             .foregroundStyle(.secondary)
         }
