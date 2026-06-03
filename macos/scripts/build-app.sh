@@ -23,7 +23,7 @@ MARKETING_VERSION="${MARKETING_VERSION:-$(
 BUNDLE_VERSION="${BUNDLE_VERSION:-$(
   /usr/bin/python3 -c 'import json, sys; print(json.load(open(sys.argv[1]))["expo"]["ios"]["buildNumber"])' "$PROJECT_DIR/app.json" 2>/dev/null || printf "2"
 )}"
-SHUFFLENOTE_ENABLE_ICLOUD_SIGNING="${SHUFFLENOTE_ENABLE_ICLOUD_SIGNING:-0}"
+SHUFFLENOTE_ENABLE_ICLOUD_SIGNING="${SHUFFLENOTE_ENABLE_ICLOUD_SIGNING:-auto}"
 SHUFFLENOTE_SIGNING_MODE="${SHUFFLENOTE_SIGNING_MODE:-development}"
 PROVISIONING_PROFILE="${PROVISIONING_PROFILE:-}"
 CODESIGN_IDENTITY="${CODESIGN_IDENTITY:-}"
@@ -127,7 +127,7 @@ validate_profile() {
   return 1
 }
 
-if [[ -z "$CODESIGN_IDENTITY" && "$SHUFFLENOTE_ENABLE_ICLOUD_SIGNING" == "1" ]]; then
+if [[ -z "$CODESIGN_IDENTITY" && "$SHUFFLENOTE_ENABLE_ICLOUD_SIGNING" != "0" ]]; then
   if [[ "$SHUFFLENOTE_SIGNING_MODE" == "app-store" ]]; then
     CODESIGN_IDENTITY="$(first_apple_distribution_identity)"
   else
@@ -139,6 +139,31 @@ if [[ "$SHUFFLENOTE_SIGNING_MODE" == "app-store" ]]; then
   ENTITLEMENTS="${ENTITLEMENTS:-$APP_STORE_ENTITLEMENTS}"
 else
   ENTITLEMENTS="${ENTITLEMENTS:-$DEVELOPMENT_ENTITLEMENTS}"
+fi
+
+if [[ "$SHUFFLENOTE_ENABLE_ICLOUD_SIGNING" == "auto" ]]; then
+  if [[ "$CODESIGN_IDENTITY" != "-" ]]; then
+    if [[ -z "$PROVISIONING_PROFILE" ]]; then
+      PROVISIONING_PROFILE="$(find_matching_profile || true)"
+    fi
+
+    if [[ -n "$PROVISIONING_PROFILE" && -f "$PROVISIONING_PROFILE" ]]; then
+      SHUFFLENOTE_ENABLE_ICLOUD_SIGNING=1
+    else
+      SHUFFLENOTE_ENABLE_ICLOUD_SIGNING=0
+      CODESIGN_IDENTITY="-"
+      cat >&2 <<EOF
+No matching macOS iCloud provisioning profile found; building without iCloud entitlements.
+Set PROVISIONING_PROFILE=/absolute/path/to/profile or SHUFFLENOTE_ENABLE_ICLOUD_SIGNING=1 to require iCloud signing.
+EOF
+    fi
+  else
+    SHUFFLENOTE_ENABLE_ICLOUD_SIGNING=0
+    cat >&2 <<EOF
+No Apple code signing identity found; building without iCloud entitlements.
+Set CODESIGN_IDENTITY and PROVISIONING_PROFILE, or SHUFFLENOTE_ENABLE_ICLOUD_SIGNING=0 to silence this fallback.
+EOF
+  fi
 fi
 
 cd "$ROOT_DIR"
