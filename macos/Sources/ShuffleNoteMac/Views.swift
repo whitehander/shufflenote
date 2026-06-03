@@ -8,6 +8,10 @@ private enum DesktopLayout {
   static let noteListMaxWidth: CGFloat = 390
   static let mainHeaderHeight: CGFloat = 54
   static let noteListBottomBarHeight: CGFloat = 48
+  static let editorContentHorizontalInset: CGFloat = 22
+  static let editorContentVerticalInset: CGFloat = 18
+  static let editorPlaceholderHorizontalInset: CGFloat = 26
+  static let editorPlaceholderVerticalInset: CGFloat = 20
 }
 
 struct MainView: View {
@@ -785,7 +789,10 @@ struct EditorPane: View {
           CurrentLineTextEditor(
             text: $draftContent,
             fontSize: 16,
-            contentInsets: NSSize(width: 30, height: 26),
+            contentInsets: NSSize(
+              width: DesktopLayout.editorContentHorizontalInset,
+              height: DesktopLayout.editorContentVerticalInset
+            ),
             focusTrigger: focusNonce
           )
             .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -794,8 +801,8 @@ struct EditorPane: View {
             Text(presentation.editorPlaceholder)
               .font(.system(size: 16))
               .foregroundStyle(.tertiary)
-              .padding(.horizontal, 34)
-              .padding(.vertical, 28)
+              .padding(.horizontal, DesktopLayout.editorPlaceholderHorizontalInset)
+              .padding(.vertical, DesktopLayout.editorPlaceholderVerticalInset)
               .allowsHitTesting(false)
           }
 
