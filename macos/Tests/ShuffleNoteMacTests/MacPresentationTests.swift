@@ -8,7 +8,8 @@ final class MacPresentationTests: XCTestCase {
   }
 
   func testNoteListRowSelectionUsesEqualInsetsOnEveryEdge() {
-    XCTAssertEqual(NoteListRowSelectionMetrics.edgeInset, 6)
+    XCTAssertEqual(NoteListRowSelectionMetrics.edgeInset, 0)
+    XCTAssertEqual(NoteListRowSelectionMetrics.cornerRadius, 0)
   }
 
   func testScratchBoardSummaryUsesSelectedNoteAndVisibleNotes() {

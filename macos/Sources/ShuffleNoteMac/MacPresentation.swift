@@ -14,7 +14,8 @@ enum NoteListChromePlacement {
 }
 
 enum NoteListRowSelectionMetrics {
-  static let edgeInset: Double = 6
+  static let edgeInset: Double = 0
+  static let cornerRadius: Double = 0
 }
 
 struct ScratchBoardPresentation: Equatable {

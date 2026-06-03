@@ -530,10 +530,7 @@ struct NoteListRow: View {
     .frame(maxWidth: .infinity, alignment: .topLeading)
     .padding(.horizontal, 12)
     .padding(.vertical, 7)
-    .background(
-      selected ? Color.accentColor.opacity(0.16) : Color.clear,
-      in: RoundedRectangle(cornerRadius: 8, style: .continuous)
-    )
+    .background(selected ? Color.accentColor.opacity(0.16) : Color.clear)
     .padding(CGFloat(NoteListRowSelectionMetrics.edgeInset))
     .overlay(alignment: .bottom) {
       Divider()
