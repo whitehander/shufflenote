@@ -1,8 +1,6 @@
 import Foundation
 
 struct ScratchBoardPresentation: Equatable {
-  let workspaceTitle: String
-  let workspaceSubtitle: String
   let visibleCountLabel: String
   let selectedTitle: String
   let selectedMetadataLabel: String
@@ -24,8 +22,6 @@ struct ScratchBoardPresentation: Equatable {
 
     guard let selectedNote else {
       return ScratchBoardPresentation(
-        workspaceTitle: "Scratch Board",
-        workspaceSubtitle: "빠르게 적고, 나중에 정리",
         visibleCountLabel: visibleCountLabel,
         selectedTitle: "바로 적기",
         selectedMetadataLabel: "새 스크래치를 시작하세요",
@@ -37,13 +33,10 @@ struct ScratchBoardPresentation: Equatable {
       )
     }
 
-    let counts = createCounts(for: draftContent)
     return ScratchBoardPresentation(
-      workspaceTitle: "Scratch Board",
-      workspaceSubtitle: "빠르게 적고, 나중에 정리",
       visibleCountLabel: visibleCountLabel,
       selectedTitle: title(for: selectedNote),
-      selectedMetadataLabel: "수정일 \(formatTimestamp(selectedNote.updatedAt)) · \(counts.characters)자 · \(counts.words)단어",
+      selectedMetadataLabel: "수정일 \(formatTimestamp(selectedNote.updatedAt))",
       editorPlaceholder: draftContent.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         ? "생각, 할 일, 링크를 바로 적어두세요."
         : "",
@@ -61,6 +54,6 @@ struct ScratchBoardPresentation: Equatable {
       .map(markdownListPreviewLine)
       .first { !$0.isEmpty }
 
-    return title ?? "제목 없는 스크래치"
+    return title ?? "제목없음"
   }
 }

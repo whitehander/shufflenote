@@ -14,8 +14,6 @@ final class MacPresentationTests: XCTestCase {
       content: "장보기\n우유",
       updatedAt: 1_700_000_060_000
     )
-    let counts = createCounts(for: selectedNote.content)
-
     let presentation = ScratchBoardPresentation.make(
       visibleNotes: [selectedNote, otherNote],
       totalNotes: 3,
@@ -24,16 +22,30 @@ final class MacPresentationTests: XCTestCase {
       searchText: "회의"
     )
 
-    XCTAssertEqual(presentation.workspaceTitle, "Scratch Board")
-    XCTAssertEqual(presentation.workspaceSubtitle, "빠르게 적고, 나중에 정리")
     XCTAssertEqual(presentation.visibleCountLabel, "검색 2 / 전체 3")
     XCTAssertEqual(presentation.selectedTitle, "오늘 회의")
-    XCTAssertEqual(
-      presentation.selectedMetadataLabel,
-      "수정일 \(formatTimestamp(selectedNote.updatedAt)) · \(counts.characters)자 · \(counts.words)단어"
-    )
+    XCTAssertEqual(presentation.selectedMetadataLabel, "수정일 \(formatTimestamp(selectedNote.updatedAt))")
     XCTAssertEqual(presentation.editorPlaceholder, "")
     XCTAssertEqual(presentation.emptyListTitle, "검색 결과 없음")
+  }
+
+  func testScratchBoardSummaryUsesUntitledFallbackForBlankSelectedNote() {
+    let selectedNote = makeNote(
+      id: "blank",
+      content: " \n ",
+      updatedAt: 1_700_000_000_000
+    )
+
+    let presentation = ScratchBoardPresentation.make(
+      visibleNotes: [selectedNote],
+      totalNotes: 1,
+      selectedNote: selectedNote,
+      draftContent: selectedNote.content,
+      searchText: ""
+    )
+
+    XCTAssertEqual(presentation.selectedTitle, "제목없음")
+    XCTAssertEqual(presentation.selectedMetadataLabel, "수정일 \(formatTimestamp(selectedNote.updatedAt))")
   }
 
   func testScratchBoardSummaryHandlesEmptyVisibleNotes() {

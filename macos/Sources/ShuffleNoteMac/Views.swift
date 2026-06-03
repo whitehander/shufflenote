@@ -6,7 +6,7 @@ private enum DesktopLayout {
   static let noteListDefaultWidth: CGFloat = 282
   static let noteListMinWidth: CGFloat = 238
   static let noteListMaxWidth: CGFloat = 390
-  static let mainHeaderHeight: CGFloat = 74
+  static let mainHeaderHeight: CGFloat = 54
 }
 
 struct MainView: View {
@@ -366,60 +366,46 @@ struct NoteListToolbar: View {
   let createNote: () -> Void
 
   var body: some View {
-    VStack(alignment: .leading, spacing: 8) {
-      HStack(alignment: .firstTextBaseline, spacing: 8) {
-        VStack(alignment: .leading, spacing: 1) {
-          Text(presentation.workspaceTitle)
-            .font(.system(size: 17, weight: .bold, design: .rounded))
-          Text(presentation.workspaceSubtitle)
-            .font(.caption.weight(.medium))
-            .foregroundStyle(.secondary)
-        }
-
-        Spacer()
-
-        Text(presentation.visibleCountLabel)
-          .font(.caption2.weight(.bold))
-          .foregroundStyle(.secondary)
-          .padding(.horizontal, 7)
-          .padding(.vertical, 4)
-          .background(.thinMaterial, in: Capsule())
+    HStack(spacing: 6) {
+      Button(action: createNote) {
+        Image(systemName: "square.and.pencil")
+          .font(.system(size: 13, weight: .semibold))
       }
+      .buttonStyle(ToolbarIconButtonStyle())
+      .help("새 노트")
 
-      HStack(spacing: 6) {
-        Button(action: createNote) {
-          Image(systemName: "square.and.pencil")
-            .font(.system(size: 13, weight: .semibold))
-        }
-        .buttonStyle(ToolbarIconButtonStyle())
-        .help("새 노트")
+      TextField("검색", text: $searchText)
+        .textFieldStyle(.plain)
+        .font(.system(size: 12))
+        .padding(.horizontal, 9)
+        .padding(.vertical, 6)
+        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+        .overlay(
+          RoundedRectangle(cornerRadius: 8, style: .continuous)
+            .stroke(Color(nsColor: .separatorColor).opacity(0.55), lineWidth: 1)
+        )
 
-        TextField("검색", text: $searchText)
-          .textFieldStyle(.plain)
-          .font(.system(size: 12))
-          .padding(.horizontal, 9)
-          .padding(.vertical, 6)
-          .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-          .overlay(
-            RoundedRectangle(cornerRadius: 8, style: .continuous)
-              .stroke(Color(nsColor: .separatorColor).opacity(0.55), lineWidth: 1)
-          )
+      SortMenu(sortKey: $sortKey)
 
-        SortMenu(sortKey: $sortKey)
+      Text(presentation.visibleCountLabel)
+        .font(.caption2.weight(.bold))
+        .foregroundStyle(.secondary)
+        .padding(.horizontal, 7)
+        .padding(.vertical, 4)
+        .background(.thinMaterial, in: Capsule())
 
-        Button {
-          settingsVisible.toggle()
-        } label: {
-          Image(systemName: "gearshape")
-            .font(.system(size: 14, weight: .semibold))
-        }
-        .buttonStyle(ToolbarIconButtonStyle())
-        .sheet(isPresented: $settingsVisible) {
-          SettingsModalView(preferences: preferences, cloudSyncController: cloudSyncController)
-            .frame(width: 440)
-        }
-        .help("설정")
+      Button {
+        settingsVisible.toggle()
+      } label: {
+        Image(systemName: "gearshape")
+          .font(.system(size: 14, weight: .semibold))
       }
+      .buttonStyle(ToolbarIconButtonStyle())
+      .sheet(isPresented: $settingsVisible) {
+        SettingsModalView(preferences: preferences, cloudSyncController: cloudSyncController)
+          .frame(width: 440)
+      }
+      .help("설정")
     }
     .padding(.horizontal, 10)
     .frame(height: DesktopLayout.mainHeaderHeight)
