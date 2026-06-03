@@ -64,7 +64,6 @@ final class MacVisualSnapshotTests: XCTestCase {
           counts: createCounts(for: selectedNote.content),
           presentation: presentation,
           focusNonce: 0,
-          openQuickInputAction: {},
           deleteAction: {}
         )
         .frame(width: 760)

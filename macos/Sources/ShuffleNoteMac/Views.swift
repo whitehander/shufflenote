@@ -118,7 +118,6 @@ struct OrganizerView: View {
         counts: draftCounts,
         presentation: presentation,
         focusNonce: editorFocusNonce,
-        openQuickInputAction: openSelectedNoteInQuickInput,
         deleteAction: deleteSelectedNote
       )
       .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -185,15 +184,6 @@ struct OrganizerView: View {
       return
     }
     deleteNoteAndSelectReplacement(note)
-  }
-
-  private func openSelectedNoteInQuickInput() {
-    saveDraftNow()
-    guard let note = selectedNote else {
-      quickInputController.showAndFocus()
-      return
-    }
-    quickInputController.show(note: note)
   }
 
   private func deleteNote(_ note: Note) {
@@ -754,7 +744,6 @@ struct EditorPane: View {
   let counts: TextCounts
   let presentation: ScratchBoardPresentation
   let focusNonce: Int
-  let openQuickInputAction: () -> Void
   let deleteAction: () -> Void
 
   var body: some View {
@@ -771,13 +760,6 @@ struct EditorPane: View {
         }
 
         Spacer()
-
-        Button(action: openQuickInputAction) {
-          Image(systemName: "bolt.fill")
-            .font(.system(size: 13, weight: .semibold))
-        }
-        .buttonStyle(ToolbarIconButtonStyle())
-        .help("빠른 입력으로 열기")
 
         Button(role: .destructive, action: deleteAction) {
           Image(systemName: "trash")
