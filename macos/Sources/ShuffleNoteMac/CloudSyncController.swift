@@ -134,7 +134,7 @@ final class CloudSyncController: ObservableObject {
 
       do {
         let report = try await service.syncNotes(
-          localNotes: store.cloudNoteSnapshots(),
+          localNotes: Self.syncableSnapshots(from: store.cloudNoteSnapshots()),
           deletedNotes: store.deletedNoteMarkers()
         )
         store.removeSyncedNotes(ids: report.deletedNoteIDs)
@@ -149,6 +149,10 @@ final class CloudSyncController: ObservableObject {
         return
       }
     } while pendingSync && preferences.iCloudSyncEnabled
+  }
+
+  static func syncableSnapshots(from snapshots: [CloudNoteSnapshot]) -> [CloudNoteSnapshot] {
+    snapshots.filter { !$0.isBlank }
   }
 }
 

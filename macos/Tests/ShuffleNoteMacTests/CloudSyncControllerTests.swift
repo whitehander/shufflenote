@@ -3,6 +3,31 @@ import XCTest
 
 @MainActor
 final class CloudSyncControllerTests: XCTestCase {
+  func testSyncableSnapshotsExcludeBlankNotes() {
+    let snapshots = [
+      CloudNoteSnapshot(
+        id: "blank",
+        content: " \n\t ",
+        createdAt: 1,
+        updatedAt: 1,
+        likeScore: 0,
+        characterCount: 0,
+        wordCount: 0
+      ),
+      CloudNoteSnapshot(
+        id: "filled",
+        content: "Hello",
+        createdAt: 2,
+        updatedAt: 2,
+        likeScore: 0,
+        characterCount: 0,
+        wordCount: 0
+      ),
+    ]
+
+    XCTAssertEqual(CloudSyncController.syncableSnapshots(from: snapshots).map(\.id), ["filled"])
+  }
+
   func testEnabledSyncWithoutCloudEntitlementDoesNotCreateService() {
     let store = makeStore()
     let defaultsName = "CloudSyncControllerTests-\(UUID().uuidString)"

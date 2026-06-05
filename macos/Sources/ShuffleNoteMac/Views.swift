@@ -919,6 +919,20 @@ struct SettingsModalView: View {
       Divider()
 
       VStack(alignment: .leading, spacing: 12) {
+        Text("시스템")
+          .font(.subheadline.weight(.semibold))
+
+        Toggle("로그인 시 자동 실행", isOn: $preferences.launchAtLoginEnabled)
+          .toggleStyle(.switch)
+
+        Toggle("자동 실행 때 메인 윈도우 표시", isOn: $preferences.showMainWindowAtLoginLaunch)
+          .toggleStyle(.switch)
+          .disabled(!preferences.launchAtLoginEnabled)
+      }
+
+      Divider()
+
+      VStack(alignment: .leading, spacing: 12) {
         Text("빠른 입력 닫기 동작")
           .font(.subheadline.weight(.semibold))
 

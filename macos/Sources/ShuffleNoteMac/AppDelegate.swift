@@ -36,8 +36,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     hotKeyManager?.start()
     registerGlobalHotKeys()
     observeGlobalHotKeyChanges()
+    observeLoginItemChanges()
+    applyLoginItemPreference()
 
-    showMainWindow()
+    if shouldShowMainWindowAtLaunch {
+      showMainWindow()
+    }
   }
 
   func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
@@ -82,6 +86,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     mainWindowController?.toggle()
   }
 
+  private var shouldShowMainWindowAtLaunch: Bool {
+    !preferences.launchAtLoginEnabled || preferences.showMainWindowAtLoginLaunch
+  }
+
   @objc private func openQuickInput() {
     quickInputController?.showAndFocus()
   }
@@ -110,6 +118,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         self?.registerGlobalHotKeys()
       }
       .store(in: &cancellables)
+  }
+
+  private func observeLoginItemChanges() {
+    preferences.$launchAtLoginEnabled
+      .dropFirst()
+      .removeDuplicates()
+      .sink { [weak self] _ in
+        self?.applyLoginItemPreference()
+      }
+      .store(in: &cancellables)
+  }
+
+  private func applyLoginItemPreference() {
+    guard LoginItemController.apply(enabled: preferences.launchAtLoginEnabled) else {
+      preferences.launchAtLoginEnabled = false
+      return
+    }
   }
 
   private func registerGlobalHotKeys() {

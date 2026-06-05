@@ -58,6 +58,9 @@ struct CloudNoteSnapshot: Equatable, Identifiable {
     )
   }
 
+  var isBlank: Bool {
+    content.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+  }
 }
 
 struct CloudNoteMergeResult: Equatable {

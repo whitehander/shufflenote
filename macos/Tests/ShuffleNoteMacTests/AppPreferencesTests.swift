@@ -21,6 +21,8 @@ final class AppPreferencesTests: XCTestCase {
     legacy.set(Int(kVK_ANSI_H), forKey: "toggleQuickInputHotKeyCode")
     legacy.set(Int(cmdKey | optionKey), forKey: "toggleQuickInputHotKeyModifiers")
     legacy.set(true, forKey: "iCloudSyncEnabled")
+    legacy.set(true, forKey: "launchAtLoginEnabled")
+    legacy.set(false, forKey: "showMainWindowAtLoginLaunch")
 
     let preferences = AppPreferences(defaults: current, legacyDefaults: legacy)
 
@@ -31,6 +33,8 @@ final class AppPreferencesTests: XCTestCase {
     XCTAssertEqual(preferences.toggleQuickInputHotKey.keyCode, UInt32(kVK_ANSI_H))
     XCTAssertEqual(preferences.toggleQuickInputHotKey.modifiers, UInt32(cmdKey | optionKey))
     XCTAssertTrue(preferences.iCloudSyncEnabled)
+    XCTAssertTrue(preferences.launchAtLoginEnabled)
+    XCTAssertFalse(preferences.showMainWindowAtLoginLaunch)
     XCTAssertTrue(current.bool(forKey: "legacyMacBundleDefaultsMigrated"))
   }
 
@@ -53,5 +57,18 @@ final class AppPreferencesTests: XCTestCase {
 
     XCTAssertEqual(preferences.quickCloseMode, .immediate)
     XCTAssertEqual(preferences.quickReopenDelaySeconds, 15.0)
+  }
+
+  func testLoginLaunchWindowIsVisibleByDefault() {
+    let currentName = "AppPreferencesTests-current-\(UUID().uuidString)"
+    let current = UserDefaults(suiteName: currentName)!
+    defer {
+      current.removePersistentDomain(forName: currentName)
+    }
+
+    let preferences = AppPreferences(defaults: current)
+
+    XCTAssertFalse(preferences.launchAtLoginEnabled)
+    XCTAssertTrue(preferences.showMainWindowAtLoginLaunch)
   }
 }

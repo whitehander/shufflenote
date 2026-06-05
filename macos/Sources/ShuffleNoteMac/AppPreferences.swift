@@ -35,6 +35,18 @@ final class AppPreferences: ObservableObject {
     }
   }
 
+  @Published var launchAtLoginEnabled: Bool {
+    didSet {
+      defaults.set(launchAtLoginEnabled, forKey: Keys.launchAtLoginEnabled)
+    }
+  }
+
+  @Published var showMainWindowAtLoginLaunch: Bool {
+    didSet {
+      defaults.set(showMainWindowAtLoginLaunch, forKey: Keys.showMainWindowAtLoginLaunch)
+    }
+  }
+
   private let defaults: UserDefaults
 
   private enum Keys {
@@ -47,6 +59,8 @@ final class AppPreferences: ObservableObject {
     static let toggleQuickInputHotKeyCode = "toggleQuickInputHotKeyCode"
     static let toggleQuickInputHotKeyModifiers = "toggleQuickInputHotKeyModifiers"
     static let iCloudSyncEnabled = "iCloudSyncEnabled"
+    static let launchAtLoginEnabled = "launchAtLoginEnabled"
+    static let showMainWindowAtLoginLaunch = "showMainWindowAtLoginLaunch"
     static let legacyMacBundleDefaultsMigrated = "legacyMacBundleDefaultsMigrated"
 
     static let migratableKeys = [
@@ -58,7 +72,9 @@ final class AppPreferences: ObservableObject {
       showMainWindowHotKeyModifiers,
       toggleQuickInputHotKeyCode,
       toggleQuickInputHotKeyModifiers,
-      iCloudSyncEnabled
+      iCloudSyncEnabled,
+      launchAtLoginEnabled,
+      showMainWindowAtLoginLaunch
     ]
   }
 
@@ -86,6 +102,8 @@ final class AppPreferences: ObservableObject {
     )
 
     iCloudSyncEnabled = defaults.bool(forKey: Keys.iCloudSyncEnabled)
+    launchAtLoginEnabled = defaults.bool(forKey: Keys.launchAtLoginEnabled)
+    showMainWindowAtLoginLaunch = defaults.object(forKey: Keys.showMainWindowAtLoginLaunch) as? Bool ?? true
   }
 
   func quickInputWindowPosition() -> WindowPosition? {
