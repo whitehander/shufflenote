@@ -28,6 +28,17 @@ SHUFFLENOTE_SIGNING_MODE="${SHUFFLENOTE_SIGNING_MODE:-development}"
 PROVISIONING_PROFILE="${PROVISIONING_PROFILE:-}"
 CODESIGN_IDENTITY="${CODESIGN_IDENTITY:-}"
 
+case "$SHUFFLENOTE_SIGNING_MODE" in
+  development | app-store) ;;
+  *)
+    cat >&2 <<EOF
+Unsupported SHUFFLENOTE_SIGNING_MODE: $SHUFFLENOTE_SIGNING_MODE
+Use development for local iPhone builds, or app-store for TestFlight/App Store sync.
+EOF
+    exit 1
+    ;;
+esac
+
 first_apple_development_identity() {
   security find-identity -p codesigning -v 2>/dev/null |
     awk -F '"' '/"Apple Development:/ { print $2; exit }'
@@ -137,8 +148,10 @@ fi
 CODESIGN_IDENTITY="${CODESIGN_IDENTITY:--}"
 if [[ "$SHUFFLENOTE_SIGNING_MODE" == "app-store" ]]; then
   ENTITLEMENTS="${ENTITLEMENTS:-$APP_STORE_ENTITLEMENTS}"
+  EXPECTED_CLOUDKIT_ENVIRONMENT="Production"
 else
   ENTITLEMENTS="${ENTITLEMENTS:-$DEVELOPMENT_ENTITLEMENTS}"
+  EXPECTED_CLOUDKIT_ENVIRONMENT="Development"
 fi
 
 if [[ "$SHUFFLENOTE_ENABLE_ICLOUD_SIGNING" == "auto" ]]; then
@@ -241,6 +254,26 @@ EOF
 
   cp "$PROVISIONING_PROFILE" "$APP_DIR/Contents/embedded.provisionprofile"
   codesign --force --deep --generate-entitlement-der --sign "$CODESIGN_IDENTITY" --entitlements "$ENTITLEMENTS" "$APP_DIR"
+fi
+
+if [[ "$SHUFFLENOTE_ENABLE_ICLOUD_SIGNING" == "1" ]]; then
+  SIGNED_ENTITLEMENTS_PLIST="$(mktemp)"
+  codesign -d --entitlements :- "$APP_DIR" > "$SIGNED_ENTITLEMENTS_PLIST" 2>/dev/null
+  SIGNED_CLOUDKIT_ENVIRONMENT="$(
+    /usr/libexec/PlistBuddy -c "Print :com.apple.developer.icloud-container-environment" "$SIGNED_ENTITLEMENTS_PLIST" 2>/dev/null ||
+      true
+  )"
+  rm -f "$SIGNED_ENTITLEMENTS_PLIST"
+
+  if [[ "$SIGNED_CLOUDKIT_ENVIRONMENT" != "$EXPECTED_CLOUDKIT_ENVIRONMENT" ]]; then
+    cat >&2 <<EOF
+Signed app has CloudKit environment "$SIGNED_CLOUDKIT_ENVIRONMENT", expected "$EXPECTED_CLOUDKIT_ENVIRONMENT".
+Local iPhone builds use Development; TestFlight/App Store builds use Production.
+EOF
+    exit 1
+  fi
+
+  echo "CloudKit environment: $SIGNED_CLOUDKIT_ENVIRONMENT"
 fi
 
 echo "$APP_DIR"

@@ -11,8 +11,11 @@ import type { DeletedNote, Note } from '@/types/note';
 
 const unavailableStatus: CloudKitAccountStatus = 'unavailable';
 
+const normalizeContent = (content: string): string => content.normalize('NFC');
+
 const normalizeNote = (note: Note): CloudKitNoteRecord => ({
   ...note,
+  content: normalizeContent(note.content),
   updatedAt: note.updatedAt ?? note.createdAt,
   latitude: note.latitude ?? null,
   longitude: note.longitude ?? null,
@@ -20,6 +23,7 @@ const normalizeNote = (note: Note): CloudKitNoteRecord => ({
 
 const normalizeCloudNote = (note: CloudKitNoteRecord): Note => ({
   ...note,
+  content: normalizeContent(note.content),
   updatedAt: note.updatedAt ?? note.createdAt,
   latitude: note.latitude ?? null,
   longitude: note.longitude ?? null,
