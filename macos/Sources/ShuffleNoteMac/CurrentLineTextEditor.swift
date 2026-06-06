@@ -1,4 +1,5 @@
 import AppKit
+import Carbon.HIToolbox
 import SwiftUI
 
 struct MarkdownListTextChange: Equatable {
@@ -79,6 +80,7 @@ struct CurrentLineTextEditor: NSViewRepresentable {
   var contentInsets = NSSize(width: 18, height: 16)
   var focusTrigger: Int?
   var moveCursorToEndOnFocus = false
+  var onCommandEnter: (() -> Void)?
 
   func makeCoordinator() -> Coordinator {
     Coordinator(self)
@@ -93,6 +95,7 @@ struct CurrentLineTextEditor: NSViewRepresentable {
     scrollView.borderType = .noBorder
 
     let textView = CurrentLineTextView()
+    textView.onCommandEnter = onCommandEnter
     textView.delegate = context.coordinator
     textView.layoutManager?.delegate = textView
     textView.string = text
@@ -126,6 +129,7 @@ struct CurrentLineTextEditor: NSViewRepresentable {
       return
     }
 
+    textView.onCommandEnter = onCommandEnter
     var needsDisplay = false
     if textView.string != text {
       let selectedLocation = min(textView.selectedRange().location, (text as NSString).length)
@@ -200,10 +204,25 @@ struct CurrentLineTextEditor: NSViewRepresentable {
 }
 
 final class CurrentLineTextView: NSTextView, @preconcurrency NSLayoutManagerDelegate {
+  var onCommandEnter: (() -> Void)?
   private let currentLineColor = NSColor.controlAccentColor.withAlphaComponent(0.10)
   private var isApplyingFixedLineStyle = false
   private var configuredFontSize: CGFloat?
   private var fixedLineHeight: CGFloat = 24
+
+  override func keyDown(with event: NSEvent) {
+    guard !handleCommandEnter(event) else {
+      return
+    }
+    super.keyDown(with: event)
+  }
+
+  override func performKeyEquivalent(with event: NSEvent) -> Bool {
+    if handleCommandEnter(event) {
+      return true
+    }
+    return super.performKeyEquivalent(with: event)
+  }
 
   override func insertNewline(_ sender: Any?) {
     guard !hasMarkedText(),
@@ -214,6 +233,18 @@ final class CurrentLineTextView: NSTextView, @preconcurrency NSLayoutManagerDele
     }
 
     applyMarkdownListChange(change)
+  }
+
+  private func handleCommandEnter(_ event: NSEvent) -> Bool {
+    guard event.modifierFlags.intersection(.deviceIndependentFlagsMask).contains(.command),
+          event.keyCode == UInt16(kVK_Return) || event.keyCode == UInt16(kVK_ANSI_KeypadEnter),
+          let onCommandEnter
+    else {
+      return false
+    }
+
+    onCommandEnter()
+    return true
   }
 
   @discardableResult

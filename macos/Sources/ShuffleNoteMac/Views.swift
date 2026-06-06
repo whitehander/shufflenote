@@ -1131,6 +1131,7 @@ struct ToolbarIconButtonStyle: ButtonStyle {
 struct QuickInputView: View {
   @ObservedObject var draft: QuickInputDraft
   @ObservedObject var preferences: AppPreferences
+  let onCommandEnter: () -> Void
 
   private var counts: TextCounts {
     createCounts(for: draft.content)
@@ -1143,7 +1144,8 @@ struct QuickInputView: View {
         fontSize: 15,
         contentInsets: NSSize(width: 18, height: 14),
         focusTrigger: draft.focusNonce,
-        moveCursorToEndOnFocus: true
+        moveCursorToEndOnFocus: true,
+        onCommandEnter: onCommandEnter
       )
       .frame(maxWidth: .infinity, maxHeight: .infinity)
 

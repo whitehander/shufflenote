@@ -1,10 +1,11 @@
 import AppKit
+import Carbon.HIToolbox
 import XCTest
 @testable import ShuffleNoteMac
 
 @MainActor
 final class QuickInputControllerTests: XCTestCase {
-  func testShortcutReopensQuickInputWhileDelayedReopenIsPending() {
+  func testShortcutResumesDraftWhileDelayedSaveIsPending() {
     let store = makeStore()
     let defaultsName = "QuickInputControllerTests-\(UUID().uuidString)"
     let defaults = UserDefaults(suiteName: defaultsName)!
@@ -14,7 +15,7 @@ final class QuickInputControllerTests: XCTestCase {
 
     let preferences = AppPreferences(defaults: defaults)
     preferences.quickCloseMode = .delayed
-    preferences.quickReopenDelaySeconds = 60
+    preferences.quickReopenDelaySeconds = 1
     let cloudSyncController = CloudSyncController(
       store: store,
       preferences: preferences,
@@ -32,24 +33,29 @@ final class QuickInputControllerTests: XCTestCase {
     controller.toggle()
 
     XCTAssertFalse(controller.isVisible)
-    XCTAssertEqual(store.notes.count, 1)
+    XCTAssertTrue(store.notes.isEmpty)
     XCTAssertEqual(quickInputDraft(from: controller).content, "Reopen by shortcut")
-    guard let savedNote = store.notes.first else {
-      XCTFail("Expected quick input to save one note")
-      return
-    }
-    XCTAssertEqual(savedNote.quickInputX ?? .nan, Double(origin.x), accuracy: 0.5)
-    XCTAssertEqual(savedNote.quickInputY ?? .nan, Double(origin.y), accuracy: 0.5)
 
     controller.toggle()
 
     XCTAssertTrue(controller.isVisible)
     XCTAssertEqual(quickInputDraft(from: controller).content, "Reopen by shortcut")
+    RunLoop.main.run(until: Date().addingTimeInterval(0.7))
+    XCTAssertTrue(store.notes.isEmpty)
 
     controller.toggle()
 
     XCTAssertFalse(controller.isVisible)
+    RunLoop.main.run(until: Date().addingTimeInterval(1.1))
     XCTAssertEqual(store.notes.count, 1)
+    guard let savedNote = store.notes.first else {
+      XCTFail("Expected quick input to save one note")
+      return
+    }
+    XCTAssertEqual(savedNote.content, "Reopen by shortcut")
+    XCTAssertEqual(savedNote.quickInputX ?? .nan, Double(origin.x), accuracy: 0.5)
+    XCTAssertEqual(savedNote.quickInputY ?? .nan, Double(origin.y), accuracy: 0.5)
+    XCTAssertEqual(quickInputDraft(from: controller).content, "")
   }
 
   func testCloudSyncWillBeginDoesNotSaveNewQuickInputDraft() {
@@ -78,7 +84,7 @@ final class QuickInputControllerTests: XCTestCase {
     XCTAssertTrue(store.notes.isEmpty)
   }
 
-  func testScheduledDelayedReopenFocusesBlankQuickInput() {
+  func testScheduledDelayedSaveLeavesQuickInputHiddenAndBlankForNextOpen() {
     let store = makeStore()
     let defaultsName = "QuickInputControllerTests-\(UUID().uuidString)"
     let defaults = UserDefaults(suiteName: defaultsName)!
@@ -109,11 +115,56 @@ final class QuickInputControllerTests: XCTestCase {
 
     RunLoop.main.run(until: Date().addingTimeInterval(0.7))
 
+    XCTAssertFalse(controller.isVisible)
+    XCTAssertEqual(store.notes.first?.content, "Wait for scheduled blank input")
+    XCTAssertEqual(quickInputDraft(from: controller).content, "")
+    controller.toggle()
+
     let panel = quickInputPanel(from: controller)
     let textView = quickInputTextView(in: panel)
     XCTAssertTrue(controller.isVisible)
-    XCTAssertEqual(quickInputDraft(from: controller).content, "")
     XCTAssertTrue(panel.firstResponder === textView)
+  }
+
+  func testCommandEnterSavesImmediatelyAndBypassesDelayedSave() throws {
+    let store = makeStore()
+    let defaultsName = "QuickInputControllerTests-\(UUID().uuidString)"
+    let defaults = UserDefaults(suiteName: defaultsName)!
+    defer {
+      defaults.removePersistentDomain(forName: defaultsName)
+    }
+
+    let preferences = AppPreferences(defaults: defaults)
+    preferences.quickCloseMode = .delayed
+    preferences.quickReopenDelaySeconds = 60
+    let cloudSyncController = CloudSyncController(
+      store: store,
+      preferences: preferences,
+      serviceFactory: { nil }
+    )
+    let controller = QuickInputController(
+      store: store,
+      preferences: preferences,
+      cloudSyncController: cloudSyncController
+    )
+
+    controller.showAndFocus()
+    RunLoop.main.run(until: Date().addingTimeInterval(0.1))
+    quickInputDraft(from: controller).content = "Keyboard submit bypasses delay"
+    let panel = quickInputPanel(from: controller)
+    let textView = try XCTUnwrap(quickInputTextView(in: panel))
+    let event = try XCTUnwrap(commandEnterEvent(windowNumber: panel.windowNumber))
+    let handled = textView.performKeyEquivalent(with: event)
+
+    XCTAssertTrue(handled)
+    XCTAssertFalse(controller.isVisible)
+    XCTAssertEqual(store.notes.map(\.content), ["Keyboard submit bypasses delay"])
+    XCTAssertEqual(quickInputDraft(from: controller).content, "")
+
+    controller.toggle()
+
+    XCTAssertTrue(controller.isVisible)
+    XCTAssertEqual(quickInputDraft(from: controller).content, "")
   }
 
   private func makeStore() -> NoteStore {
@@ -148,6 +199,21 @@ final class QuickInputControllerTests: XCTestCase {
 
   private func quickInputTextView(in panel: QuickInputPanel) -> CurrentLineTextView? {
     findTextView(in: panel.contentView)
+  }
+
+  private func commandEnterEvent(windowNumber: Int) -> NSEvent? {
+    NSEvent.keyEvent(
+      with: .keyDown,
+      location: .zero,
+      modifierFlags: [.command],
+      timestamp: 0,
+      windowNumber: windowNumber,
+      context: nil,
+      characters: "\r",
+      charactersIgnoringModifiers: "\r",
+      isARepeat: false,
+      keyCode: UInt16(kVK_Return)
+    )
   }
 
   private func findTextView(in view: NSView?) -> CurrentLineTextView? {

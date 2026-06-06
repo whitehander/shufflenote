@@ -53,18 +53,18 @@ enum QuickCloseMode: String, CaseIterable, Identifiable {
   var label: String {
     switch self {
     case .immediate:
-      "저장 후 바로 새 입력"
+      "바로 저장 후 닫기"
     case .delayed:
-      "저장 후 일정 시간 뒤 새 입력"
+      "일정 시간 뒤 저장"
     }
   }
 
   var description: String {
     switch self {
     case .immediate:
-      "빠른 입력 단축키를 다시 누르면 내용을 저장하고 빈 입력창에 바로 포커스를 둡니다."
+      "빠른 입력 창을 닫으면 내용을 바로 저장하고, 다음에 열 때 빈 입력창으로 시작합니다."
     case .delayed:
-      "빠른 입력 단축키를 다시 누르면 내용을 저장하고 창을 숨긴 뒤 설정한 시간 후 다시 엽니다."
+      "빠른 입력 창을 닫으면 창만 숨긴 뒤 설정한 시간이 지나면 저장하고, 다음에 열 때 빈 입력창으로 시작합니다."
     }
   }
 }

@@ -54,11 +54,10 @@ final class QuickInputController {
   private let draft = QuickInputDraft()
   private let panelDelegate = QuickInputPanelDelegate()
   private var panel: QuickInputPanel?
-  private var reopenWorkItem: DispatchWorkItem?
+  private var delayedSaveWorkItem: DispatchWorkItem?
   private var cancellables: Set<AnyCancellable> = []
   private var editingNoteID: String?
   private var editingOriginalContent: String?
-  private var delayedReopenNoteID: String?
   private var positionScope: QuickInputPositionScope = .general
   private var preferredPosition: WindowPosition?
 
@@ -87,13 +86,12 @@ final class QuickInputController {
   }
 
   func showAndFocus() {
-    if let delayedNote = consumeDelayedReopenNote() {
-      prepareToEdit(delayedNote)
+    if delayedSaveWorkItem != nil {
+      cancelDelayedSave()
       presentAndFocus()
       return
     }
 
-    cancelDelayedReopen()
     persistPanelPosition()
     let saveResult = saveCurrentDraft()
     editingNoteID = nil
@@ -106,7 +104,7 @@ final class QuickInputController {
   }
 
   func show(note: Note) {
-    cancelDelayedReopen()
+    cancelDelayedSave()
     persistPanelPosition()
     let saveResult = saveCurrentDraft()
     prepareToEdit(note)
@@ -115,8 +113,8 @@ final class QuickInputController {
   }
 
   private func presentAndFocus() {
-    reopenWorkItem?.cancel()
-    reopenWorkItem = nil
+    delayedSaveWorkItem?.cancel()
+    delayedSaveWorkItem = nil
     let panel = ensurePanel()
     position(panel)
     panel.orderFrontRegardless()
@@ -126,7 +124,7 @@ final class QuickInputController {
   }
 
   func hide() {
-    cancelDelayedReopen()
+    cancelDelayedSave()
     persistPanelPosition()
     let saveResult = saveCurrentDraft()
     editingNoteID = nil
@@ -146,52 +144,60 @@ final class QuickInputController {
     editingNoteID = nil
     editingOriginalContent = nil
     draft.content = ""
-    draft.focus()
     requestCloudSyncIfNeeded(saveResult.didChange)
     return saveResult
   }
 
   private func closeFromShortcut() {
-    let shouldSave = editingNoteID != nil || !draft.content.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-    guard shouldSave else {
-      hide()
+    guard hasSavableDraft else {
+      hideWithoutSaving()
       return
     }
 
     switch preferences.quickCloseMode {
     case .immediate:
-      _ = saveAndClear()
-      delayedReopenNoteID = nil
-      panel?.orderOut(nil)
-      DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { [weak self] in
-        self?.showAndFocus()
-      }
+      saveNowAndHide()
     case .delayed:
-      let saveResult = saveAndKeepRenderedDraft()
-      panel?.orderOut(nil)
-      delayedReopenNoteID = saveResult.note?.id
-      let delay = max(0.5, preferences.quickReopenDelaySeconds)
-      let workItem = DispatchWorkItem { [weak self] in
-        self?.reopenWorkItem = nil
-        self?.delayedReopenNoteID = nil
-        self?.showAndFocus()
-      }
-      reopenWorkItem = workItem
-      DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: workItem)
+      scheduleDelayedSaveAndHide()
     }
   }
 
-  private func saveAndKeepRenderedDraft() -> QuickInputSaveResult {
+  private func saveNowAndHide() {
+    cancelDelayedSave()
+    _ = saveAndClear()
+    panel?.orderOut(nil)
+  }
+
+  private func scheduleDelayedSaveAndHide() {
     persistPanelPosition()
-    let saveResult = saveCurrentDraft()
-    if let note = saveResult.note {
-      editingNoteID = note.id
-      editingOriginalContent = note.content
-      positionScope = .note(note.id)
-      preferredPosition = note.quickInputPosition
+    panel?.orderOut(nil)
+    let delay = max(0.5, preferences.quickReopenDelaySeconds)
+    let workItem = DispatchWorkItem { [weak self] in
+      self?.delayedSaveWorkItem = nil
+      _ = self?.saveAndClear()
     }
-    requestCloudSyncIfNeeded(saveResult.didChange)
-    return saveResult
+    delayedSaveWorkItem = workItem
+    DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: workItem)
+  }
+
+  private func hideWithoutSaving() {
+    cancelDelayedSave()
+    editingNoteID = nil
+    editingOriginalContent = nil
+    draft.content = ""
+    panel?.orderOut(nil)
+  }
+
+  private var hasSavableDraft: Bool {
+    editingNoteID != nil || !draft.content.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+  }
+
+  private func submitFromKeyboard() {
+    guard hasSavableDraft else {
+      hideWithoutSaving()
+      return
+    }
+    saveNowAndHide()
   }
 
   private func saveCurrentDraft() -> QuickInputSaveResult {
@@ -234,30 +240,24 @@ final class QuickInputController {
     preferredPosition = note.quickInputPosition
   }
 
-  private func consumeDelayedReopenNote() -> Note? {
-    guard let noteID = delayedReopenNoteID else {
-      return nil
-    }
-
-    cancelDelayedReopen()
-    return store.notes.first { $0.id == noteID }
-  }
-
-  private func cancelDelayedReopen() {
-    reopenWorkItem?.cancel()
-    reopenWorkItem = nil
-    delayedReopenNoteID = nil
+  private func cancelDelayedSave() {
+    delayedSaveWorkItem?.cancel()
+    delayedSaveWorkItem = nil
   }
 
   private func applyCurrentPanelPosition(to note: Note) -> Note {
-    guard let panel, panel.isVisible else {
+    let position: WindowPosition
+    if let panel, panel.isVisible {
+      position = WindowPosition(
+        x: Double(panel.frame.origin.x),
+        y: Double(panel.frame.origin.y)
+      )
+    } else if let preferredPosition {
+      position = preferredPosition
+    } else {
       return note
     }
 
-    let position = WindowPosition(
-      x: Double(panel.frame.origin.x),
-      y: Double(panel.frame.origin.y)
-    )
     store.updateQuickInputPosition(id: note.id, position: position)
     return store.notes.first { $0.id == note.id } ?? note
   }
@@ -301,7 +301,10 @@ final class QuickInputController {
     panel.contentView = NSHostingView(
       rootView: QuickInputView(
         draft: draft,
-        preferences: preferences
+        preferences: preferences,
+        onCommandEnter: { [weak self] in
+          self?.submitFromKeyboard()
+        }
       )
     )
     self.panel = panel
