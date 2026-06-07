@@ -47,7 +47,7 @@ final class CloudSyncControllerTests: XCTestCase {
     controller.syncNow()
 
     XCTAssertFalse(controller.syncing)
-    XCTAssertEqual(controller.lastError, "iCloud entitlement is not available in this build.")
+    XCTAssertEqual(controller.lastError, "iCloud Drive is not available in this build.")
   }
 
   private func makeStore() -> NoteStore {

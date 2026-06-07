@@ -76,7 +76,7 @@ profile_matches() {
   local application_identifier
   local platforms
   local containers
-  local cloudkit_environments
+  local icloud_services
   local name
   local devices
 
@@ -105,14 +105,10 @@ profile_matches() {
   )"
   [[ "$containers" == *"$CLOUDKIT_CONTAINER_IDENTIFIER"* ]] || return 1
 
-  cloudkit_environments="$(
-    /usr/libexec/PlistBuddy -c "Print :Entitlements:com.apple.developer.icloud-container-environment" "$profile_plist" 2>/dev/null || true
+  icloud_services="$(
+    /usr/libexec/PlistBuddy -c "Print :Entitlements:com.apple.developer.icloud-services" "$profile_plist" 2>/dev/null || true
   )"
-  if [[ "$SHUFFLENOTE_SIGNING_MODE" == "app-store" ]]; then
-    [[ "$cloudkit_environments" == *"Production"* ]]
-  else
-    [[ "$cloudkit_environments" == *"Development"* ]]
-  fi
+  [[ "$icloud_services" == *"CloudDocuments"* ]]
 }
 
 find_matching_profile() {
@@ -170,10 +166,8 @@ fi
 CODESIGN_IDENTITY="${CODESIGN_IDENTITY:--}"
 if [[ "$SHUFFLENOTE_SIGNING_MODE" == "app-store" ]]; then
   ENTITLEMENTS="${ENTITLEMENTS:-$APP_STORE_ENTITLEMENTS}"
-  EXPECTED_CLOUDKIT_ENVIRONMENT="Production"
 else
   ENTITLEMENTS="${ENTITLEMENTS:-$DEVELOPMENT_ENTITLEMENTS}"
-  EXPECTED_CLOUDKIT_ENVIRONMENT="Development"
 fi
 
 if [[ "$SHUFFLENOTE_ENABLE_ICLOUD_SIGNING" == "auto" ]]; then
@@ -244,6 +238,20 @@ cat > "$APP_DIR/Contents/Info.plist" <<PLIST
   <true/>
   <key>SHUFFLENOTE_CLOUDKIT_CONTAINER_ID</key>
   <string>$CLOUDKIT_CONTAINER_IDENTIFIER</string>
+  <key>SHUFFLENOTE_ICLOUD_CONTAINER_ID</key>
+  <string>$CLOUDKIT_CONTAINER_IDENTIFIER</string>
+  <key>NSUbiquitousContainers</key>
+  <dict>
+    <key>$CLOUDKIT_CONTAINER_IDENTIFIER</key>
+    <dict>
+      <key>NSUbiquitousContainerIsDocumentScopePublic</key>
+      <true/>
+      <key>NSUbiquitousContainerName</key>
+      <string>ShuffleNote</string>
+      <key>NSUbiquitousContainerSupportedFolderLevels</key>
+      <string>Any</string>
+    </dict>
+  </dict>
 </dict>
 </plist>
 PLIST
@@ -280,21 +288,26 @@ fi
 if [[ "$SHUFFLENOTE_ENABLE_ICLOUD_SIGNING" == "1" ]]; then
   SIGNED_ENTITLEMENTS_PLIST="$(mktemp)"
   codesign -d --entitlements :- "$APP_DIR" > "$SIGNED_ENTITLEMENTS_PLIST" 2>/dev/null
-  SIGNED_CLOUDKIT_ENVIRONMENT="$(
-    /usr/libexec/PlistBuddy -c "Print :com.apple.developer.icloud-container-environment" "$SIGNED_ENTITLEMENTS_PLIST" 2>/dev/null ||
+  SIGNED_ICLOUD_CONTAINERS="$(
+    /usr/libexec/PlistBuddy -c "Print :com.apple.developer.icloud-container-identifiers" "$SIGNED_ENTITLEMENTS_PLIST" 2>/dev/null ||
+      true
+  )"
+  SIGNED_ICLOUD_SERVICES="$(
+    /usr/libexec/PlistBuddy -c "Print :com.apple.developer.icloud-services" "$SIGNED_ENTITLEMENTS_PLIST" 2>/dev/null ||
       true
   )"
   rm -f "$SIGNED_ENTITLEMENTS_PLIST"
 
-  if [[ "$SIGNED_CLOUDKIT_ENVIRONMENT" != "$EXPECTED_CLOUDKIT_ENVIRONMENT" ]]; then
+  if [[ "$SIGNED_ICLOUD_CONTAINERS" != *"$CLOUDKIT_CONTAINER_IDENTIFIER"* ||
+        "$SIGNED_ICLOUD_SERVICES" != *"CloudDocuments"* ]]; then
     cat >&2 <<EOF
-Signed app has CloudKit environment "$SIGNED_CLOUDKIT_ENVIRONMENT", expected "$EXPECTED_CLOUDKIT_ENVIRONMENT".
-Local iPhone builds use Development; TestFlight/App Store builds use Production.
+Signed app is missing the required iCloud Drive entitlements.
+Expected container $CLOUDKIT_CONTAINER_IDENTIFIER and service CloudDocuments.
 EOF
     exit 1
   fi
 
-  echo "CloudKit environment: $SIGNED_CLOUDKIT_ENVIRONMENT"
+  echo "iCloud service: CloudDocuments"
 fi
 
 echo "$APP_DIR"

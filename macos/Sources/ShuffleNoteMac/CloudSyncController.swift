@@ -1,4 +1,3 @@
-import CloudKit
 import Combine
 import Foundation
 
@@ -59,7 +58,7 @@ final class CloudSyncController: ObservableObject {
     guard let service = resolvedService() else {
       pendingSync = false
       syncing = false
-      lastError = "iCloud entitlement is not available in this build."
+      lastError = "iCloud Drive is not available in this build."
       return
     }
 
@@ -80,7 +79,7 @@ final class CloudSyncController: ObservableObject {
         timer = nil
         pendingSync = false
         syncing = false
-        lastError = "iCloud entitlement is not available in this build."
+        lastError = "iCloud Drive is not available in this build."
         return
       }
       ensureTimer()

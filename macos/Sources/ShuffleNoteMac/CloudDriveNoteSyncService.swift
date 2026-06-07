@@ -13,7 +13,10 @@ final class CloudDriveNoteSyncService: CloudNoteSyncService, @unchecked Sendable
     guard let rootURL = fileManager.url(forUbiquityContainerIdentifier: nil) else {
       return nil
     }
-    return CloudDriveNoteSyncService(rootURL: rootURL, fileManager: fileManager)
+    return CloudDriveNoteSyncService(
+      rootURL: rootURL.appendingPathComponent("Documents", isDirectory: true),
+      fileManager: fileManager
+    )
   }
 
   func syncNotes(
