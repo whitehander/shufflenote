@@ -23,7 +23,8 @@ MARKETING_VERSION="${MARKETING_VERSION:-$(
 BUNDLE_VERSION="${BUNDLE_VERSION:-$(
   /usr/bin/python3 -c 'import json, sys; print(json.load(open(sys.argv[1]))["expo"]["ios"]["buildNumber"])' "$PROJECT_DIR/app.json" 2>/dev/null || printf "2"
 )}"
-SHUFFLENOTE_ENABLE_ICLOUD_SIGNING="${SHUFFLENOTE_ENABLE_ICLOUD_SIGNING:-auto}"
+SHUFFLENOTE_ENABLE_ICLOUD_SIGNING="${SHUFFLENOTE_ENABLE_ICLOUD_SIGNING:-1}"
+SHUFFLENOTE_ALLOW_NO_ICLOUD_SIGNING="${SHUFFLENOTE_ALLOW_NO_ICLOUD_SIGNING:-0}"
 SHUFFLENOTE_SIGNING_MODE="${SHUFFLENOTE_SIGNING_MODE:-development}"
 PROVISIONING_PROFILE="${PROVISIONING_PROFILE:-}"
 CODESIGN_IDENTITY="${CODESIGN_IDENTITY:-}"
@@ -38,6 +39,27 @@ EOF
     exit 1
     ;;
 esac
+
+case "$SHUFFLENOTE_ENABLE_ICLOUD_SIGNING" in
+  0 | 1 | auto) ;;
+  *)
+    cat >&2 <<EOF
+Unsupported SHUFFLENOTE_ENABLE_ICLOUD_SIGNING: $SHUFFLENOTE_ENABLE_ICLOUD_SIGNING
+Use 1 to require iCloud signing, auto to discover signing inputs, or 0 only with SHUFFLENOTE_ALLOW_NO_ICLOUD_SIGNING=1.
+EOF
+    exit 1
+    ;;
+esac
+
+if [[ "$SHUFFLENOTE_ENABLE_ICLOUD_SIGNING" == "0" && "$SHUFFLENOTE_ALLOW_NO_ICLOUD_SIGNING" != "1" ]]; then
+  cat >&2 <<EOF
+iCloud signing is required for ShuffleNote macOS builds.
+Refusing to build without iCloud entitlements because that app will show iCloud errors.
+If you intentionally need an ad-hoc no-iCloud diagnostic build, set both:
+  SHUFFLENOTE_ENABLE_ICLOUD_SIGNING=0 SHUFFLENOTE_ALLOW_NO_ICLOUD_SIGNING=1
+EOF
+  exit 1
+fi
 
 first_apple_development_identity() {
   security find-identity -p codesigning -v 2>/dev/null |
@@ -163,19 +185,18 @@ if [[ "$SHUFFLENOTE_ENABLE_ICLOUD_SIGNING" == "auto" ]]; then
     if [[ -n "$PROVISIONING_PROFILE" && -f "$PROVISIONING_PROFILE" ]]; then
       SHUFFLENOTE_ENABLE_ICLOUD_SIGNING=1
     else
-      SHUFFLENOTE_ENABLE_ICLOUD_SIGNING=0
-      CODESIGN_IDENTITY="-"
       cat >&2 <<EOF
-No matching macOS iCloud provisioning profile found; building without iCloud entitlements.
-Set PROVISIONING_PROFILE=/absolute/path/to/profile or SHUFFLENOTE_ENABLE_ICLOUD_SIGNING=1 to require iCloud signing.
+No matching macOS iCloud provisioning profile found; refusing to build without iCloud entitlements.
+Set PROVISIONING_PROFILE=/absolute/path/to/profile for an iCloud-capable build.
 EOF
+      exit 1
     fi
   else
-    SHUFFLENOTE_ENABLE_ICLOUD_SIGNING=0
     cat >&2 <<EOF
-No Apple code signing identity found; building without iCloud entitlements.
-Set CODESIGN_IDENTITY and PROVISIONING_PROFILE, or SHUFFLENOTE_ENABLE_ICLOUD_SIGNING=0 to silence this fallback.
+No Apple code signing identity found; refusing to build without iCloud entitlements.
+Set CODESIGN_IDENTITY and PROVISIONING_PROFILE for an iCloud-capable build.
 EOF
+    exit 1
   fi
 fi
 
@@ -247,7 +268,7 @@ EOF
     cat >&2 <<EOF
 No macOS iCloud provisioning profile found for $BUNDLE_IDENTIFIER.
 Download a matching macOS profile for team $DEVELOPMENT_TEAM and container $CLOUDKIT_CONTAINER_IDENTIFIER,
-set PROVISIONING_PROFILE=/absolute/path/to/profile, or run with CODESIGN_IDENTITY=- SHUFFLENOTE_ENABLE_ICLOUD_SIGNING=0 for an ad-hoc local build.
+set PROVISIONING_PROFILE=/absolute/path/to/profile.
 EOF
     exit 1
   fi
