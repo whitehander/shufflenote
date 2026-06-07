@@ -188,9 +188,9 @@ export const useNotesStore = create<NotesState>((set, get) => ({
         try {
           const deletedNotes = fetchDeletedNotes();
           const result = await CloudKitService.syncNotes(get().notes, deletedNotes);
-          removeSyncedNotes(result.deletedNoteIDs ?? []);
+          removeSyncedNotes([...(result.deletedNoteIDs ?? [])]);
           replaceSyncedNotes(result.notes);
-          clearSyncedDeletedNotes(result.clearedDeletedNoteIDs ?? []);
+          clearSyncedDeletedNotes([...(result.clearedDeletedNoteIDs ?? [])]);
           const notes = fetchNotes();
           set({
             notes,

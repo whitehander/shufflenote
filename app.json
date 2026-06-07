@@ -20,22 +20,24 @@
       "supportsTablet": true,
       "buildNumber": "5",
       "entitlements": {
-        "aps-environment": "production",
         "com.apple.developer.icloud-container-identifiers": [
           "iCloud.com.whitehander.shufflenote"
         ],
         "com.apple.developer.icloud-services": [
-          "CloudKit"
+          "CloudDocuments"
         ]
       },
       "infoPlist": {
         "ITSAppUsesNonExemptEncryption": false,
         "NSLocationWhenInUseUsageDescription": "노트를 작성한 장소를 저장하고 가까운 노트를 필터링하기 위해 위치 접근 권한이 필요합니다.",
-        "SHUFFLENOTE_CLOUDKIT_CONTAINER_ID": "iCloud.com.whitehander.shufflenote",
-        "UIBackgroundModes": [
-          "fetch",
-          "remote-notification"
-        ]
+        "NSUbiquitousContainers": {
+          "iCloud.com.whitehander.shufflenote": {
+            "NSUbiquitousContainerIsDocumentScopePublic": true,
+            "NSUbiquitousContainerName": "ShuffleNote",
+            "NSUbiquitousContainerSupportedFolderLevels": "Any"
+          }
+        },
+        "SHUFFLENOTE_ICLOUD_CONTAINER_ID": "iCloud.com.whitehander.shufflenote"
       },
       "bundleIdentifier": "com.whitehander.shufflenote"
     },

@@ -8,32 +8,32 @@ export type CloudKitAccountStatus =
   | 'unavailable';
 
 export interface CloudKitNoteRecord {
-  id: string;
-  content: string;
-  createdAt: number;
-  updatedAt: number;
-  likeScore: number;
-  latitude?: number | null;
-  longitude?: number | null;
-  characterCount: number;
-  wordCount: number;
+  readonly id: string;
+  readonly content: string;
+  readonly createdAt: number;
+  readonly updatedAt: number;
+  readonly likeScore: number;
+  readonly latitude?: number | null;
+  readonly longitude?: number | null;
+  readonly characterCount: number;
+  readonly wordCount: number;
 }
 
 export interface CloudKitDeletedNoteRecord {
-  id: string;
-  deletedAt: number;
+  readonly id: string;
+  readonly deletedAt: number;
 }
 
 export interface CloudKitSyncResult {
-  notes: CloudKitNoteRecord[];
-  uploadedCount: number;
-  downloadedCount: number;
-  deletedNoteIDs: string[];
-  deletedCount: number;
-  clearedDeletedNoteIDs: string[];
-  changed: boolean;
+  readonly notes: readonly CloudKitNoteRecord[];
+  readonly uploadedCount: number;
+  readonly downloadedCount: number;
+  readonly deletedNoteIDs: readonly string[];
+  readonly deletedCount: number;
+  readonly clearedDeletedNoteIDs: readonly string[];
+  readonly changed: boolean;
 }
 
 export interface CloudKitRemoteChangeEvent {
-  reason: 'remoteNotification' | 'foreground';
+  readonly reason: 'remoteNotification' | 'foreground';
 }

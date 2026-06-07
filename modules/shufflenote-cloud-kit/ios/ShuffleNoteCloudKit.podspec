@@ -1,8 +1,8 @@
 Pod::Spec.new do |s|
   s.name           = 'ShuffleNoteCloudKit'
   s.version        = '1.0.0'
-  s.summary        = 'CloudKit sync for ShuffleNote'
-  s.description    = 'CloudKit note synchronization module for ShuffleNote'
+  s.summary        = 'iCloud Drive sync for ShuffleNote'
+  s.description    = 'iCloud Drive Markdown note synchronization module for ShuffleNote'
   s.author         = 'Whitehander'
   s.homepage       = 'https://docs.expo.dev/modules/'
   s.platforms      = {
@@ -19,5 +19,10 @@ Pod::Spec.new do |s|
     'DEFINES_MODULE' => 'YES',
   }
 
-  s.source_files = "**/*.{h,m,mm,swift,hpp,cpp}"
+  s.source_files = [
+    "ShuffleNoteCloudKitModule.swift",
+    "ShuffleNoteCloudRecords.swift",
+    "ShuffleNoteICloudDriveStore.swift",
+    "ShuffleNoteMarkdownCodec.swift"
+  ]
 end
