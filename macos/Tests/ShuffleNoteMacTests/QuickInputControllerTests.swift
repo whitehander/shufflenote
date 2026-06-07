@@ -152,9 +152,8 @@ final class QuickInputControllerTests: XCTestCase {
     RunLoop.main.run(until: Date().addingTimeInterval(0.1))
     quickInputDraft(from: controller).content = "Keyboard submit bypasses delay"
     let panel = quickInputPanel(from: controller)
-    let textView = try XCTUnwrap(quickInputTextView(in: panel))
     let event = try XCTUnwrap(commandEnterEvent(windowNumber: panel.windowNumber))
-    let handled = textView.performKeyEquivalent(with: event)
+    let handled = panel.performKeyEquivalent(with: event)
 
     XCTAssertTrue(handled)
     XCTAssertFalse(controller.isVisible)

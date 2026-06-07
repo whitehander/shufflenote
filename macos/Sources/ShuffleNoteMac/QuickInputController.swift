@@ -1,4 +1,5 @@
 import AppKit
+import Carbon.HIToolbox
 import Combine
 import SwiftUI
 
@@ -15,12 +16,28 @@ final class QuickInputDraft: ObservableObject {
 @MainActor
 final class QuickInputPanel: NSPanel {
   var closeHandler: (() -> Void)?
+  var submitHandler: (() -> Void)?
 
   override var canBecomeKey: Bool { true }
   override var canBecomeMain: Bool { false }
 
   override func performClose(_ sender: Any?) {
     closeHandler?()
+  }
+
+  override func performKeyEquivalent(with event: NSEvent) -> Bool {
+    guard event.isCommandEnter else {
+      return super.performKeyEquivalent(with: event)
+    }
+    submitHandler?()
+    return true
+  }
+}
+
+private extension NSEvent {
+  var isCommandEnter: Bool {
+    modifierFlags.intersection(.deviceIndependentFlagsMask).contains(.command)
+      && (keyCode == UInt16(kVK_Return) || keyCode == UInt16(kVK_ANSI_KeypadEnter))
   }
 }
 
@@ -290,6 +307,9 @@ final class QuickInputController {
     panel.backgroundColor = NSColor.windowBackgroundColor
     panel.closeHandler = { [weak self] in
       self?.closeUsingPreference()
+    }
+    panel.submitHandler = { [weak self] in
+      self?.submitFromKeyboard()
     }
     panel.delegate = panelDelegate
     panelDelegate.didMove = { [weak self, weak panel] movedPanel in
