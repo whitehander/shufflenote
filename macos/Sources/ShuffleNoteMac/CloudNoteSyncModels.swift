@@ -75,6 +75,25 @@ struct CloudNoteMergeResult: Equatable {
   }
 }
 
+struct CloudSyncReport: Equatable {
+  let notes: [CloudNoteSnapshot]
+  let uploadedCount: Int
+  let downloadedCount: Int
+  let deletedNoteIDs: [String]
+  let deletedCount: Int
+  let clearedDeletedNoteIDs: [String]
+  let changed: Bool
+}
+
+typealias CloudKitSyncReport = CloudSyncReport
+
+protocol CloudNoteSyncService: AnyObject, Sendable {
+  func syncNotes(
+    localNotes: [CloudNoteSnapshot],
+    deletedNotes: [DeletedNoteMarker]
+  ) async throws -> CloudSyncReport
+}
+
 enum CloudNoteMerger {
   static func merge(
     localNotes: [CloudNoteSnapshot],

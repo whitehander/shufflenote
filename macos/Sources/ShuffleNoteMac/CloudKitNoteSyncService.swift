@@ -8,17 +8,7 @@ private let cloudKitRecordType = "Note"
 private let cloudKitSubscriptionID = "ShuffleNoteMacZoneSubscription"
 private let cloudKitChangeTokenDefaultsKey = "ShuffleNoteMacCloudKitServerChangeToken"
 
-struct CloudKitSyncReport: Equatable {
-  let notes: [CloudNoteSnapshot]
-  let uploadedCount: Int
-  let downloadedCount: Int
-  let deletedNoteIDs: [String]
-  let deletedCount: Int
-  let clearedDeletedNoteIDs: [String]
-  let changed: Bool
-}
-
-final class CloudKitNoteSyncService: @unchecked Sendable {
+final class CloudKitNoteSyncService: CloudNoteSyncService, @unchecked Sendable {
   private let cloudContainer: CKContainer
   private let userDefaults: UserDefaults
 

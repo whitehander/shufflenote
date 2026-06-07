@@ -13,8 +13,8 @@ final class CloudSyncController: ObservableObject {
 
   private let store: NoteStore
   private let preferences: AppPreferences
-  private let serviceFactory: () -> CloudKitNoteSyncService?
-  private var service: CloudKitNoteSyncService?
+  private let serviceFactory: () -> (any CloudNoteSyncService)?
+  private var service: (any CloudNoteSyncService)?
   private var timer: Timer?
   private var activeSyncTask: Task<Void, Never>?
   private var pendingSync = false
@@ -23,7 +23,7 @@ final class CloudSyncController: ObservableObject {
   init(
     store: NoteStore,
     preferences: AppPreferences,
-    serviceFactory: @escaping () -> CloudKitNoteSyncService? = { CloudKitNoteSyncService.makeIfAvailable() }
+    serviceFactory: @escaping () -> (any CloudNoteSyncService)? = { CloudDriveNoteSyncService.makeIfAvailable() }
   ) {
     self.store = store
     self.preferences = preferences
@@ -93,7 +93,7 @@ final class CloudSyncController: ObservableObject {
     }
   }
 
-  private func resolvedService() -> CloudKitNoteSyncService? {
+  private func resolvedService() -> (any CloudNoteSyncService)? {
     if let service {
       return service
     }
@@ -118,7 +118,7 @@ final class CloudSyncController: ObservableObject {
     }
   }
 
-  private func runSyncLoop(service: CloudKitNoteSyncService) async {
+  private func runSyncLoop(service: any CloudNoteSyncService) async {
     defer {
       activeSyncTask = nil
       if !preferences.iCloudSyncEnabled {
