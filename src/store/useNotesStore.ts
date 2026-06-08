@@ -13,7 +13,7 @@ import {
   fetchPreferences,
   updatePreferences as persistPreferences,
 } from '@/services/database';
-import { CloudKitService } from '@/services/cloudKit';
+import { ICloudDriveService } from '@/services/iCloudDrive';
 import {
   DEFAULT_AUTO_NEW_NOTE_DELAY_SECONDS,
   DEFAULT_AUTO_NEW_NOTE_ENABLED,
@@ -187,7 +187,7 @@ export const useNotesStore = create<NotesState>((set, get) => ({
 
         try {
           const deletedNotes = fetchDeletedNotes();
-          const result = await CloudKitService.syncNotes(get().notes, deletedNotes);
+          const result = await ICloudDriveService.syncNotes(get().notes, deletedNotes);
           removeSyncedNotes([...(result.deletedNoteIDs ?? [])]);
           replaceSyncedNotes(result.notes);
           clearSyncedDeletedNotes([...(result.clearedDeletedNoteIDs ?? [])]);
@@ -209,7 +209,7 @@ export const useNotesStore = create<NotesState>((set, get) => ({
           };
         } catch (error) {
           const message = error instanceof Error ? error.message : String(error);
-          console.error('CloudKit sync failed:', message);
+          console.error('iCloud Drive sync failed:', message);
           set((state) => ({
             cloudSync: {
               ...state.cloudSync,
