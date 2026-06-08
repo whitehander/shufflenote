@@ -24,6 +24,7 @@ import { useNotesStore } from '@/store/useNotesStore';
 import { useTheme } from '@/theme';
 import { useTranslation } from '@/i18n';
 import { triggerButtonHaptic } from '@/utils/haptics';
+import { createNativeTabAppearance } from '@/navigation/nativeTabAppearance';
 
 const MAIN_ROUTES = [
   { key: 'writing', icon: 'create' as const, sfSymbol: 'square.and.pencil' },
@@ -102,6 +103,7 @@ export const AppNavigator = () => {
     0,
   );
   const shuffleNativeTabsContentInset = compactNativeTabsContentInset + SHUFFLE_CONTENT_BOTTOM_LIFT;
+  const nativeTabAppearance = createNativeTabAppearance(colors);
 
   const getTopContentInset = (route: RouteKey) => {
     if (route === 'shuffle') {
@@ -465,8 +467,10 @@ export const AppNavigator = () => {
             icon={{ ios: { type: 'sfSymbol', name: route.sfSymbol } }}
             isFocused={activeRoute === route.key}
             overrideScrollViewContentInsetAdjustmentBehavior
-            scrollEdgeEffects={{ bottom: 'automatic' }}
+            scrollEdgeAppearance={nativeTabAppearance}
+            scrollEdgeEffects={{ bottom: 'hidden' }}
             style={{ backgroundColor: screenBackgroundColor }}
+            standardAppearance={nativeTabAppearance}
             tabBarItemAccessibilityLabel={label}
             tabKey={route.key}
             title={label}
