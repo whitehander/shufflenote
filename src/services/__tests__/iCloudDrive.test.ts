@@ -25,6 +25,14 @@ const deletedNote: DeletedNote = {
   deletedAt: 1_700_000_020_000,
 };
 
+const blankNote: Note = {
+  ...sampleNote,
+  id: 'blank-note',
+  content: ' \n\t ',
+  characterCount: 0,
+  wordCount: 0,
+};
+
 const assert = (condition: boolean, message: string): void => {
   if (!condition) {
     throw new Error(message);
@@ -75,6 +83,39 @@ const tests: readonly TestCase[] = [
     },
   },
   {
+    name: 'syncNotes excludes blank notes before native iCloud Drive upload',
+    run: async () => {
+      const uploadedIDs: string[] = [];
+      const client: NativeICloudDriveClient = {
+        checkAccountStatus: async () => 'available',
+        registerForRemoteNotifications: async () => ({ success: true }),
+        ensureSubscription: async () => ({ success: true }),
+        syncNotes: async (notes) => {
+          uploadedIDs.push(...notes.map((note) => note.id));
+          return {
+            notes,
+            uploadedCount: notes.length,
+            downloadedCount: 0,
+            deletedNoteIDs: [],
+            deletedCount: 0,
+            clearedDeletedNoteIDs: [],
+            changed: true,
+          };
+        },
+        saveNotes: async (notes) => ({ success: true, savedCount: notes.length }),
+        fetchNotes: async () => ({ notes: [] }),
+        deleteAllNotes: async () => ({ success: true, deletedCount: 0 }),
+        addListener: () => ({ remove: () => undefined }),
+      };
+
+      const service = createICloudDriveService({ platformOS: 'ios', nativeClient: client });
+      await service.syncNotes([blankNote, sampleNote]);
+
+      equal(uploadedIDs.length, 1, 'only non-blank notes should be uploaded');
+      equal(uploadedIDs[0], sampleNote.id, 'blank note should be excluded from native iCloud Drive sync');
+    },
+  },
+  {
     name: 'syncNotes returns local notes when iCloud Drive is unavailable',
     run: async () => {
       const service = createICloudDriveService({ platformOS: 'android', nativeClient: null });
@@ -92,6 +133,7 @@ const tests: readonly TestCase[] = [
       const services = appConfig.expo.ios.entitlements['com.apple.developer.icloud-services'];
       const containers = appConfig.expo.ios.infoPlist.NSUbiquitousContainers;
 
+      equal(appConfig.expo.ios.usesIcloudStorage, true, 'iOS config should enable iCloud storage');
       assert(services.includes('CloudDocuments'), 'iOS entitlements should include CloudDocuments');
       assert(
         Object.prototype.hasOwnProperty.call(containers, 'iCloud.com.whitehander.shufflenote'),

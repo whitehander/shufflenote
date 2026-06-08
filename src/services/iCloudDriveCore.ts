@@ -57,6 +57,9 @@ const normalizeDeletedNote = (note: DeletedNote): ICloudDriveDeletedNoteRecord =
   deletedAt: note.deletedAt,
 });
 
+const syncableNotes = (notes: readonly Note[]): readonly Note[] =>
+  notes.filter((note) => note.content.trim().length > 0);
+
 export class ICloudDriveUnavailableError extends Error {
   constructor(status: ICloudDriveAccountStatus) {
     super(`iCloud Drive not available: ${status}`);
@@ -120,9 +123,10 @@ export const createICloudDriveService = ({ platformOS, nativeClient }: ICloudDri
         throw new ICloudDriveUnavailableError(accountStatus);
       }
 
+      const notesToSync = syncableNotes(notes);
       await client.registerForRemoteNotifications();
       const result = await client.syncNotes(
-        notes.map(normalizeNote),
+        notesToSync.map(normalizeNote),
         deletedNotes.map(normalizeDeletedNote),
       );
       return {
@@ -145,7 +149,7 @@ export const createICloudDriveService = ({ platformOS, nativeClient }: ICloudDri
         throw new ICloudDriveUnavailableError(accountStatus);
       }
 
-      return client.saveNotes(notes.map(normalizeNote));
+      return client.saveNotes(syncableNotes(notes).map(normalizeNote));
     },
 
     async fetchNotesFromCloud(): Promise<readonly Note[]> {

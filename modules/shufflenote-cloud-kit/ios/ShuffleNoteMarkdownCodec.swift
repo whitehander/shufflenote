@@ -10,7 +10,7 @@ struct ShuffleNoteMarkdownCodec {
 
     var lines = [
       "---",
-      "id: \(quoted(id))",
+      "id: \(id)",
       "createdAt: \(noteCreatedAt(note))",
       "updatedAt: \(noteUpdatedAt(note))",
       "likeScore: \(intValue(note["likeScore"]) ?? 0)",
@@ -26,6 +26,7 @@ struct ShuffleNoteMarkdownCodec {
     }
 
     lines.append("---")
+    lines.append("")
     lines.append(content)
     return lines.joined(separator: "\n")
   }
@@ -41,7 +42,10 @@ struct ShuffleNoteMarkdownCodec {
     }
 
     let metadata = String(normalized[normalized.index(normalized.startIndex, offsetBy: 4)..<frontmatterEnd.lowerBound])
-    let content = String(normalized[frontmatterEnd.upperBound...])
+    var content = String(normalized[frontmatterEnd.upperBound...])
+    if content.hasPrefix("\n") {
+      content.removeFirst()
+    }
     let fields = parseFrontmatter(metadata)
     let id = fields["id"] ?? fallbackID
     guard
@@ -93,13 +97,6 @@ struct ShuffleNoteMarkdownCodec {
       fields[key] = unquoted(rawValue)
     }
     return fields
-  }
-
-  private static func quoted(_ value: String) -> String {
-    let escaped = value
-      .replacingOccurrences(of: "\\", with: "\\\\")
-      .replacingOccurrences(of: "\"", with: "\\\"")
-    return "\"\(escaped)\""
   }
 
   private static func unquoted(_ value: String) -> String {

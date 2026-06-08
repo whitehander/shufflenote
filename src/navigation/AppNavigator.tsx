@@ -19,7 +19,7 @@ import { WritingScreen } from '@/features/writing/screens/WritingScreen';
 import { ShuffleScreen } from '@/features/shuffle/screens/ShuffleScreen';
 import { AllNotesScreen } from '@/features/all-notes/screens/AllNotesScreen';
 import SettingsScreen from '@/features/settings/screens/SettingsScreen';
-import { CloudKitService } from '@/services/cloudKit';
+import { ICloudDriveService } from '@/services/iCloudDrive';
 import { useNotesStore } from '@/store/useNotesStore';
 import { useTheme } from '@/theme';
 import { useTranslation } from '@/i18n';
@@ -177,11 +177,11 @@ export const AppNavigator = () => {
 
   useEffect(() => {
     if (iCloudSyncEnabled) {
-      void CloudKitService.ensureSubscription().catch((error) => {
-        console.error('CloudKit subscription setup failed:', error instanceof Error ? error.message : String(error));
+      void ICloudDriveService.ensureSubscription().catch((error) => {
+        console.error('iCloud Drive setup failed:', error instanceof Error ? error.message : String(error));
       });
     }
-    const subscription = CloudKitService.subscribeToRemoteChanges(() => {
+    const subscription = ICloudDriveService.subscribeToRemoteChanges(() => {
       void syncWithCloud();
     });
 
