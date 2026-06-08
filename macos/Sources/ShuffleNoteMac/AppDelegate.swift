@@ -37,6 +37,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     registerGlobalHotKeys()
     observeGlobalHotKeyChanges()
     observeLoginItemChanges()
+    observeAppearanceChanges()
     applyLoginItemPreference()
 
     if shouldShowMainWindowAtLaunch {
@@ -76,6 +77,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     window.contentView = NSHostingView(rootView: rootView)
     window.center()
     mainWindowController = MainWindowController(window: window)
+    mainWindowController?.applyPreferredAppearance(preferences.preferredAppearance)
   }
 
   private func showMainWindow() {
@@ -126,6 +128,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
       .removeDuplicates()
       .sink { [weak self] _ in
         self?.applyLoginItemPreference()
+      }
+      .store(in: &cancellables)
+  }
+
+  private func observeAppearanceChanges() {
+    preferences.$preferredAppearance
+      .removeDuplicates()
+      .sink { [weak self] preferredAppearance in
+        NSApp.appearance = preferredAppearance.nsAppearance
+        self?.mainWindowController?.applyPreferredAppearance(preferredAppearance)
       }
       .store(in: &cancellables)
   }

@@ -17,6 +17,17 @@ final class AppPreferences: ObservableObject {
     }
   }
 
+  @Published var preferredAppearance: PreferredAppearance {
+    didSet {
+      switch preferredAppearance {
+      case .system:
+        defaults.removeObject(forKey: Keys.preferredAppearance)
+      case .light, .dark:
+        defaults.set(preferredAppearance.rawValue, forKey: Keys.preferredAppearance)
+      }
+    }
+  }
+
   @Published var showMainWindowHotKey: GlobalHotKey {
     didSet {
       saveHotKey(showMainWindowHotKey, keyCodeKey: Keys.showMainWindowHotKeyCode, modifiersKey: Keys.showMainWindowHotKeyModifiers)
@@ -52,6 +63,7 @@ final class AppPreferences: ObservableObject {
   private enum Keys {
     static let quickCloseMode = "quickCloseMode"
     static let quickReopenDelaySeconds = "quickReopenDelaySeconds"
+    static let preferredAppearance = "preferredAppearance"
     static let quickInputWindowX = "quickInputWindowX"
     static let quickInputWindowY = "quickInputWindowY"
     static let showMainWindowHotKeyCode = "showMainWindowHotKeyCode"
@@ -66,6 +78,7 @@ final class AppPreferences: ObservableObject {
     static let migratableKeys = [
       quickCloseMode,
       quickReopenDelaySeconds,
+      preferredAppearance,
       quickInputWindowX,
       quickInputWindowY,
       showMainWindowHotKeyCode,
@@ -87,6 +100,9 @@ final class AppPreferences: ObservableObject {
 
     let storedDelay = defaults.double(forKey: Keys.quickReopenDelaySeconds)
     quickReopenDelaySeconds = storedDelay > 0 ? storedDelay : 5
+
+    let storedAppearance = defaults.string(forKey: Keys.preferredAppearance)
+    preferredAppearance = storedAppearance.flatMap(PreferredAppearance.init(rawValue:)) ?? .system
 
     showMainWindowHotKey = Self.loadHotKey(
       defaults: defaults,

@@ -4,6 +4,48 @@ import XCTest
 
 @MainActor
 final class AppPreferencesTests: XCTestCase {
+  func testPreferredAppearanceDefaultsToSystemAndDoesNotPersistUntilChanged() {
+    let currentName = "AppPreferencesTests-current-\(UUID().uuidString)"
+    let current = UserDefaults(suiteName: currentName)!
+    defer {
+      current.removePersistentDomain(forName: currentName)
+    }
+
+    let preferences = AppPreferences(defaults: current)
+
+    XCTAssertEqual(preferences.preferredAppearance, .system)
+    XCTAssertNil(current.object(forKey: "preferredAppearance"))
+  }
+
+  func testPreferredAppearancePersistsLightAndDarkSelections() {
+    let currentName = "AppPreferencesTests-current-\(UUID().uuidString)"
+    let current = UserDefaults(suiteName: currentName)!
+    defer {
+      current.removePersistentDomain(forName: currentName)
+    }
+
+    let preferences = AppPreferences(defaults: current)
+
+    preferences.preferredAppearance = .dark
+    XCTAssertEqual(current.string(forKey: "preferredAppearance"), "dark")
+
+    preferences.preferredAppearance = .light
+    XCTAssertEqual(current.string(forKey: "preferredAppearance"), "light")
+  }
+
+  func testInvalidPreferredAppearanceFallsBackToSystem() {
+    let currentName = "AppPreferencesTests-current-\(UUID().uuidString)"
+    let current = UserDefaults(suiteName: currentName)!
+    defer {
+      current.removePersistentDomain(forName: currentName)
+    }
+    current.set("solarized", forKey: "preferredAppearance")
+
+    let preferences = AppPreferences(defaults: current)
+
+    XCTAssertEqual(preferences.preferredAppearance, .system)
+  }
+
   func testMigratesLegacyMacBundleDefaultsWhenCurrentDomainIsEmpty() {
     let currentName = "AppPreferencesTests-current-\(UUID().uuidString)"
     let legacyName = "AppPreferencesTests-legacy-\(UUID().uuidString)"
@@ -71,4 +113,5 @@ final class AppPreferencesTests: XCTestCase {
     XCTAssertFalse(preferences.launchAtLoginEnabled)
     XCTAssertTrue(preferences.showMainWindowAtLoginLaunch)
   }
+
 }

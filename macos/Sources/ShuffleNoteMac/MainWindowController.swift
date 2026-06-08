@@ -25,4 +25,8 @@ final class MainWindowController {
       show()
     }
   }
+
+  func applyPreferredAppearance(_ preferredAppearance: PreferredAppearance) {
+    window.appearance = preferredAppearance.nsAppearance
+  }
 }
