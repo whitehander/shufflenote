@@ -633,7 +633,13 @@ platform :ios do
     ensure_app_privacy_details!
 
     ipa = resolve_ipa(lane_options, required: false)
-    options = with_screenshots(deliver_base_options, required: false)
+    options = if ENV["SN_SKIP_SCREENSHOTS"] == "1"
+                deliver_base_options.merge(skip_screenshots: true)
+              else
+                with_screenshots(deliver_base_options, required: false)
+              end
+    options[:skip_metadata] = true if ENV["SN_SKIP_METADATA"] == "1"
+    options[:reject_if_possible] = true if ENV["SN_REJECT_IF_POSSIBLE"] == "1"
 
     if ipa
       deliver(options.merge(ipa: ipa, submit_for_review: true))
