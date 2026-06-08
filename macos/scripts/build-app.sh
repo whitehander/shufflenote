@@ -108,7 +108,7 @@ profile_matches() {
   icloud_services="$(
     /usr/libexec/PlistBuddy -c "Print :Entitlements:com.apple.developer.icloud-services" "$profile_plist" 2>/dev/null || true
   )"
-  [[ "$icloud_services" == *"CloudDocuments"* ]]
+  [[ "$icloud_services" == *"CloudDocuments"* || "$icloud_services" == *"*"* ]]
 }
 
 find_matching_profile() {
