@@ -59,6 +59,7 @@ let shots: [Shot] = [
 let repo = URL(fileURLWithPath: FileManager.default.currentDirectoryPath)
 let screenshotRoot = repo.appendingPathComponent("docs/app-store/assets/screenshots")
 let marketingBackground = NSImage(contentsOf: repo.appendingPathComponent("docs/app-store/assets/source/marketing-background.png"))
+let exactIPhone17ProFrameRenderer = URL(fileURLWithPath: "/Users/whitehander/.agents/skills/app-store-screenshots/scripts/render-ios-device-frame.swift")
 let targetGroups = [
   TargetGroup(directory: "iphone-6.9", rawDirectory: "raw/iphone-17-pro-max", size: CGSize(width: 1320, height: 2868)),
   TargetGroup(directory: "iphone-6.7", rawDirectory: "raw/iphone-14-pro-max", size: CGSize(width: 1290, height: 2796)),
@@ -181,9 +182,63 @@ func drawChips(_ chips: [String], canvas: CGSize, accent: NSColor) {
   }
 }
 
-func drawDeviceScreenshot(_ image: NSImage, canvas: CGSize, accent: NSColor) {
+func colorArgument(_ color: NSColor) -> String {
+  let rgb = color.usingColorSpace(.deviceRGB) ?? color
+  return String(format: "%.4f,%.4f,%.4f", rgb.redComponent, rgb.greenComponent, rgb.blueComponent)
+}
+
+func renderExactIPhone17ProFrame(sourceURL: URL, canvas: CGSize, accent: NSColor) throws -> NSImage {
+  guard FileManager.default.fileExists(atPath: exactIPhone17ProFrameRenderer.path) else {
+    throw NSError(
+      domain: "screenshots",
+      code: 5,
+      userInfo: [NSLocalizedDescriptionKey: "Missing exact iPhone 17 Pro frame renderer at \(exactIPhone17ProFrameRenderer.path)"]
+    )
+  }
+
+  let temporaryURL = FileManager.default.temporaryDirectory
+    .appendingPathComponent("shufflenote-iphone17-pro-frame-\(UUID().uuidString).png")
+  let scale = canvas.width / 1320
+  let process = Process()
+  process.executableURL = URL(fileURLWithPath: "/usr/bin/swift")
+  process.arguments = [
+    exactIPhone17ProFrameRenderer.path,
+    "--input", sourceURL.path,
+    "--output", temporaryURL.path,
+    "--canvas-size", "\(Int(canvas.width))x\(Int(canvas.height))",
+    "--screen-width", String(format: "%.3f", canvas.width * 0.63),
+    "--screen-top", String(format: "%.3f", 765 * scale),
+    "--accent", colorArgument(accent),
+  ]
+  let pipe = Pipe()
+  process.standardOutput = pipe
+  process.standardError = pipe
+  try process.run()
+  process.waitUntilExit()
+
+  if process.terminationStatus != 0 {
+    let data = pipe.fileHandleForReading.readDataToEndOfFile()
+    let output = String(data: data, encoding: .utf8) ?? "unknown renderer failure"
+    throw NSError(domain: "screenshots", code: 6, userInfo: [NSLocalizedDescriptionKey: output])
+  }
+
+  guard let frame = NSImage(contentsOf: temporaryURL) else {
+    throw NSError(domain: "screenshots", code: 7, userInfo: [NSLocalizedDescriptionKey: "Could not load rendered iPhone 17 Pro frame \(temporaryURL.path)"])
+  }
+  try? FileManager.default.removeItem(at: temporaryURL)
+  return frame
+}
+
+func drawDeviceScreenshot(_ image: NSImage, sourceURL: URL, canvas: CGSize, accent: NSColor) throws {
   let scale = canvas.width / 1320
   let isTabletCanvas = canvas.width >= 1800
+
+  if !isTabletCanvas {
+    let frame = try renderExactIPhone17ProFrame(sourceURL: sourceURL, canvas: canvas, accent: accent)
+    frame.draw(in: CGRect(origin: .zero, size: canvas), from: CGRect(origin: .zero, size: frame.size), operation: .sourceOver, fraction: 1)
+    return
+  }
+
   let screenshotWidth = canvas.width * (isTabletCanvas ? 0.48 : 0.64)
   let screenshotHeight = screenshotWidth * image.size.height / image.size.width
   let top = (isTabletCanvas ? 720 : 790) * scale
@@ -303,7 +358,7 @@ for group in targetGroups {
     drawText(shot.title, in: rectFromTop(side, 156 * scale, size.width - side * 2, 256 * scale, canvas: size), font: font(84 * scale, weight: .heavy), color: NSColor.white, lineHeight: 102 * scale)
     drawText(shot.subtitle, in: rectFromTop(side, 450 * scale, size.width - side * 2, 118 * scale, canvas: size), font: font(36 * scale, weight: .bold), color: NSColor.white.withAlphaComponent(0.88), lineHeight: 52 * scale)
     drawChips(shot.chips, canvas: size, accent: shot.accent)
-    drawDeviceScreenshot(source, canvas: size, accent: shot.accent)
+    try drawDeviceScreenshot(source, sourceURL: sourceURL, canvas: size, accent: shot.accent)
     drawAppBadge(canvas: size, accent: shot.accent)
 
     image.unlockFocus()
