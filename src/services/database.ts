@@ -171,6 +171,7 @@ export const updateNoteContent = (
   id: string,
   content: string,
   counts: { characters: number; words: number },
+  coords?: { latitude: number; longitude: number },
   updatedAt = Date.now(),
 ) => {
   bootstrapDatabase();
@@ -180,11 +181,15 @@ export const updateNoteContent = (
      SET content = ?,
          characterCount = ?,
          wordCount = ?,
+         latitude = COALESCE(?, latitude),
+         longitude = COALESCE(?, longitude),
          updatedAt = ?
      WHERE id = ?`,
     content,
     counts.characters,
     counts.words,
+    coords?.latitude ?? null,
+    coords?.longitude ?? null,
     updatedAt,
     id,
   );

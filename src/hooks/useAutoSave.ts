@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { AppState } from 'react-native';
 import { DEFAULT_AUTO_SAVE_INTERVAL } from '@/constants';
+import { shouldSaveOnAppStateChange } from '@/hooks/autoSavePolicy';
 
 interface AutoSaveOptions {
   interval?: number;
@@ -44,6 +45,9 @@ export const useAutoSave = ({ interval = DEFAULT_AUTO_SAVE_INTERVAL, enabled = t
 
   useEffect(() => {
     const subscription = AppState.addEventListener('change', (nextState) => {
+      if (enabled && shouldSaveOnAppStateChange(appState.current, nextState)) {
+        void onSaveRef.current();
+      }
       if (appState.current.match(/inactive|background/) && nextState === 'active') {
         restart();
       }

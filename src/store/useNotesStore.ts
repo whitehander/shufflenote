@@ -51,7 +51,12 @@ interface NotesState {
   hydrate: () => void;
   addNote: (content: string, counts: { characters: number; words: number }, coords?: { latitude: number; longitude: number }) => string;
   deleteNote: (id: string) => void;
-  updateNote: (id: string, content: string, counts: { characters: number; words: number }) => void;
+  updateNote: (
+    id: string,
+    content: string,
+    counts: { characters: number; words: number },
+    coords?: { latitude: number; longitude: number },
+  ) => void;
   setLikeScore: (id: string, delta: number) => void;
   updatePreferences: (prefs: Partial<UserPreferences>) => void;
   setICloudSyncEnabled: (enabled: boolean) => Promise<CloudSyncResult | null>;
@@ -120,12 +125,22 @@ export const useNotesStore = create<NotesState>((set, get) => ({
       void get().syncWithCloud();
     }
   },
-  updateNote: (id, content, counts) => {
+  updateNote: (id, content, counts, coords) => {
     const updatedAt = Date.now();
-    updateNoteContent(id, content, counts, updatedAt);
+    updateNoteContent(id, content, counts, coords, updatedAt);
     set({
       notes: get().notes.map((note) =>
-        note.id === id ? { ...note, content, characterCount: counts.characters, wordCount: counts.words, updatedAt } : note
+        note.id === id
+          ? {
+              ...note,
+              content,
+              characterCount: counts.characters,
+              wordCount: counts.words,
+              latitude: coords?.latitude ?? note.latitude,
+              longitude: coords?.longitude ?? note.longitude,
+              updatedAt,
+            }
+          : note
       ),
     });
     if (get().preferences.iCloudSyncEnabled) {

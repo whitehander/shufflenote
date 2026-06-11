@@ -32,6 +32,10 @@ const translations: Record<LanguageOption, TranslationTree> = {
       location: {
         none: '위치 정보 없음',
         loading: '위치 확인 중...',
+        pickerTitle: '위치 선택',
+        useCurrent: '현재 위치로 이동',
+        locating: '현재 위치 확인 중...',
+        choose: '위치 선택',
       },
       counter: '{{characters}}자 · {{words}}단어',
     },
@@ -172,6 +176,7 @@ const translations: Record<LanguageOption, TranslationTree> = {
       export: '내보내기',
       success: '성공',
       error: '오류',
+      confirm: '확인',
     },
   },
   en: {
@@ -197,6 +202,10 @@ const translations: Record<LanguageOption, TranslationTree> = {
       location: {
         none: 'No location',
         loading: 'Resolving location...',
+        pickerTitle: 'Choose Location',
+        useCurrent: 'Use Current Location',
+        locating: 'Locating...',
+        choose: 'Choose location',
       },
       counter: '{{characters}} chars · {{words}} words',
     },
@@ -337,6 +346,7 @@ const translations: Record<LanguageOption, TranslationTree> = {
       export: 'Export',
       success: 'Success',
       error: 'Error',
+      confirm: 'Confirm',
     },
   },
 };
