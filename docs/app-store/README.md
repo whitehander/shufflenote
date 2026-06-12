@@ -1,6 +1,6 @@
-# ShuffleNote 1.1.0 App Store 제출 패키지
+# ShuffleNote 1.1.2 App Store 제출 패키지
 
-이 폴더는 App Store Connect에서 iOS 1.1.0 심사 제출 직전까지 필요한 자료를 모은다.
+이 폴더는 App Store Connect에서 iOS/macOS 1.1.2 심사 제출 직전까지 필요한 자료를 모은다.
 
 ## 제출 에셋
 
@@ -8,6 +8,7 @@
 - iPhone 6.9인치 설명형 스크린샷: `docs/app-store/assets/screenshots/iphone-6.9`
 - iPhone 6.7인치 설명형 스크린샷: `docs/app-store/assets/screenshots/iphone-6.7`
 - iPad Pro 12.9/13인치 설명형 스크린샷: `docs/app-store/assets/screenshots/ipad-12.9`
+- macOS 데스크톱 설명형 스크린샷: `docs/app-store/assets/screenshots/macos`
 - 시뮬레이터 원본 캡처: `docs/app-store/assets/screenshots/raw`
 - imagegen 홍보 배경: `docs/app-store/assets/source/marketing-background.png`
 
@@ -26,18 +27,18 @@ Apple 기준으로 iPhone/iPad 앱은 디스플레이 규격별 1-10장의 PNG/J
 - 심사 메모: `review-notes-ko.md`
 - 등록 체크리스트: `submission-checklist.md`
 - 테스트 데이터 설명: `test-data.md`
-- 1.1.0 릴리즈 노트: `release-notes-1.1.0.md`
+- 1.1.2 릴리즈 노트: `release-notes-1.1.2.md`
 
 ## 앱 설정 반영
 
 - `expo.name`: `ShuffleNote`
-- `expo.version`: `1.1.0`
-- `ios.buildNumber`: `5`
+- `expo.version`: `1.1.2`
+- `ios.buildNumber`: `7`
 - `ios.bundleIdentifier`: `com.whitehander.shufflenote`
 - `ios.supportsTablet`: `true`
 - `macOS CFBundleIdentifier`: `com.whitehander.shufflenote`
-- `macOS CFBundleVersion`: `2`
-- `macOS App Store version`: `1.0.0`
+- `macOS CFBundleVersion`: `7`
+- `macOS App Store version`: `1.1.2`
 - `ITSAppUsesNonExemptEncryption`: `false`
 - CloudKit 컨테이너: `iCloud.com.whitehander.shufflenote`
 - 지원 URL: `https://whitehander.kr/apps/shufflenote/support/`
@@ -46,18 +47,17 @@ Apple 기준으로 iPhone/iPad 앱은 디스플레이 규격별 1-10장의 PNG/J
 
 ## iPhone/macOS 동일 앱 레코드
 
-App Store Connect 앱 `ShuffleNote`는 앱 ID `6774368620`, SKU `shufflenote`, 번들 ID `com.whitehander.shufflenote`를 사용한다. iOS와 macOS는 같은 앱 레코드에 묶여 있다. 이번 iOS 제출 준비 버전은 `1.1.0`이고, macOS는 별도 릴리즈를 준비하기 전까지 기존 `1.0.0` 플랫폼 버전을 유지한다.
+App Store Connect 앱 `ShuffleNote`는 앱 ID `6774368620`, SKU `shufflenote`, 번들 ID `com.whitehander.shufflenote`를 사용한다. iOS와 macOS는 같은 앱 레코드에 묶여 있다. 이번 제출 준비 버전은 양쪽 모두 `1.1.2`다.
 
-2026-06-02 기준 App Store Connect 상태:
+2026-06-12 18:09 KST 기준 App Store Connect 상태:
 
-- iOS App Store version `1.0.0`: `READY_FOR_SALE`
-- macOS App Store version `1.0.0`: `WAITING_FOR_REVIEW`
-- iOS App Store version `1.1.0`: `PREPARE_FOR_SUBMISSION`
-- iOS pre-release build `1.1.0 (4)`: `VALID`, iPad 지원 빌드
-- iOS pre-release build `1.1.0 (5)`: `VALID`, iPhone/iPad 지원 빌드, iOS App Store version `1.1.0`에 선택 완료
-- `1.1.0 (5)` TestFlight `What to Test` 노트는 `ko`, `en-US` 모두 등록 완료.
-- iOS `1.1.0` App Store 메타데이터, 릴리즈노트, 심사 정보, 연령 등급, 한국어 iPhone/iPad 스크린샷 8장은 App Store Connect에 업로드 완료.
-- 2026-06-02 19:54 기준 스크린샷 처리 상태는 `APP_IPHONE_67` 4장 `UPLOAD_COMPLETE`, `APP_IPAD_PRO_3GEN_129` 1장 `COMPLETE`/3장 `UPLOAD_COMPLETE`다. 파일은 존재하지만 Apple의 비동기 처리 완료까지 Media Manager에서 상태가 갱신될 수 있다.
+- iOS App Store version `1.1.2`: `PREPARE_FOR_SUBMISSION`
+- macOS App Store version `1.1.2`: `PREPARE_FOR_SUBMISSION`
+- iOS pre-release build `1.1.2 (7)`: `VALID`, build ID `700fc105-3229-4d5e-a146-bbcbc781c611`
+- macOS pre-release build `1.1.2 (7)`: `VALID`, build ID `96f8ccb1-059f-4066-9f69-d5f847f0cabd`
+- iOS `1.1.2` App Store 메타데이터, 릴리즈노트, 심사 정보, 연령 등급, 한국어 iPhone/iPad 스크린샷 8장은 App Store Connect에 업로드 완료.
+- macOS `1.1.2` App Store 메타데이터, 릴리즈노트, 심사 정보, 연령 등급, 한국어 데스크톱 스크린샷 3장은 App Store Connect에 업로드 완료.
+- 2026-06-12 18:06 KST 기준 스크린샷 처리 상태는 `APP_IPHONE_67` 4장 `COMPLETE`, `APP_IPAD_PRO_3GEN_129` 4장 `COMPLETE`, `APP_DESKTOP` 3장 `COMPLETE`다.
 
 macOS 빌드는 별도 `.mac` 번들 ID를 사용하지 않는다. `npm run macos:bundle`은 같은 번들 ID로 로컬 실행용 ad-hoc 앱을 만들고, `npm run macos:bundle:icloud`는 같은 번들 ID와 `iCloud.com.whitehander.shufflenote` 컨테이너로 로컬에 설치된 `MAC_APP_DEVELOPMENT` 프로비저닝 프로필을 찾아 `Contents/embedded.provisionprofile`에 포함한다.
 
@@ -86,7 +86,30 @@ codesign -dvvv --entitlements :- macos/build/ShuffleNoteMac.app
 security cms -D -i macos/build/ShuffleNoteMac.app/Contents/embedded.provisionprofile
 ```
 
-주의: 현재 SwiftPM 수동 번들에 iCloud restricted entitlement를 직접 서명한 개발 빌드는 `launchd`가 실행을 거절한다. 로컬 실행은 ad-hoc 번들로 확인하고, iCloud entitlement가 필요한 Mac App Store 업로드 빌드는 동일 번들 ID를 쓰는 별도 Xcode macOS 타깃/archive 경로에서 생성한다.
+주의: 현재 SwiftPM 수동 번들에 iCloud restricted entitlement를 직접 서명한 개발 빌드는 `launchd`가 실행을 거절할 수 있다. 로컬 실행은 ad-hoc 번들로 확인하고, Mac App Store 업로드 빌드는 `app-store` signing mode로 Production 프로비저닝 프로필을 포함해 생성한 뒤 `altool --validate-app`으로 검증한다.
+
+macOS App Store 업로드 빌드 `1.1.2 (7)`:
+
+```bash
+MARKETING_VERSION=1.1.2 \
+BUNDLE_VERSION=7 \
+SHUFFLENOTE_ENABLE_ICLOUD_SIGNING=1 \
+SHUFFLENOTE_SIGNING_MODE=app-store \
+PROVISIONING_PROFILE=/Users/whitehander/Project/shufflenote/macos/build/profiles/ShuffleNoteMac_AppStore.mobileprovision \
+DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer \
+sh macos/scripts/build-app.sh
+
+COPYFILE_DISABLE=1 \
+DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer \
+xcrun productbuild \
+  --sign "3rd Party Mac Developer Installer: SANGMIN JUNG (52S49Y5M5W)" \
+  --component /Users/whitehander/Project/shufflenote/macos/build/ShuffleNoteMac.app \
+  /Applications \
+  /Users/whitehander/Project/shufflenote/build/macos/ShuffleNoteMac-1.1.2-7-Production.pkg
+```
+
+- 패키지: `build/macos/ShuffleNoteMac-1.1.2-7-Production.pkg`
+- SHA-256: `f00eca40993f590dceb45e186cc24ad5fd0cb03d083a6310c29a4d63b470cd5f`
 
 ## 생성 명령
 

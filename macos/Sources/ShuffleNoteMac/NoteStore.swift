@@ -9,8 +9,8 @@ final class NoteStore: ObservableObject {
   private var db: OpaquePointer?
   private let databaseURL: URL
 
-  init(databaseURL: URL = NoteStore.defaultDatabaseURL()) {
-    self.databaseURL = databaseURL
+  init(databaseURL: URL? = nil) {
+    self.databaseURL = databaseURL ?? Self.defaultDatabaseURL()
     openDatabase()
     bootstrapDatabase()
     migrateDatabase()

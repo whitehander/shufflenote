@@ -408,7 +408,10 @@ def ensure_mac_app_store_version!
   config = store_config
   version = app_version(config)
   versions = app_store_versions(token, app_id)
-  mac_version = versions.find { |item| item.dig("attributes", "platform") == "MAC_OS" }
+  mac_version = versions.find do |item|
+    item.dig("attributes", "platform") == "MAC_OS" &&
+      item.dig("attributes", "versionString") == version
+  end
 
   if mac_version
     UI.success(
