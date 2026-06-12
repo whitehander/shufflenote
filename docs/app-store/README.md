@@ -49,12 +49,14 @@ Apple 기준으로 iPhone/iPad 앱은 디스플레이 규격별 1-10장의 PNG/J
 
 App Store Connect 앱 `ShuffleNote`는 앱 ID `6774368620`, SKU `shufflenote`, 번들 ID `com.whitehander.shufflenote`를 사용한다. iOS와 macOS는 같은 앱 레코드에 묶여 있다. 이번 제출 준비 버전은 양쪽 모두 `1.1.2`다.
 
-2026-06-12 18:09 KST 기준 App Store Connect 상태:
+2026-06-12 18:19 KST 기준 App Store Connect 상태:
 
-- iOS App Store version `1.1.2`: `PREPARE_FOR_SUBMISSION`
-- macOS App Store version `1.1.2`: `PREPARE_FOR_SUBMISSION`
+- iOS App Store version `1.1.2`: `WAITING_FOR_REVIEW`
+- macOS App Store version `1.1.2`: `WAITING_FOR_REVIEW`
 - iOS pre-release build `1.1.2 (7)`: `VALID`, build ID `700fc105-3229-4d5e-a146-bbcbc781c611`
 - macOS pre-release build `1.1.2 (7)`: `VALID`, build ID `96f8ccb1-059f-4066-9f69-d5f847f0cabd`
+- iOS review submission `c42c0924-605e-4410-ab5a-4047973eff51`: `WAITING_FOR_REVIEW`, submitted `2026-06-12 18:18:21 KST`
+- macOS review submission `837802e4-409a-48a7-9257-e9e32e0650d6`: `WAITING_FOR_REVIEW`, submitted `2026-06-12 18:19:36 KST`
 - iOS `1.1.2` App Store 메타데이터, 릴리즈노트, 심사 정보, 연령 등급, 한국어 iPhone/iPad 스크린샷 8장은 App Store Connect에 업로드 완료.
 - macOS `1.1.2` App Store 메타데이터, 릴리즈노트, 심사 정보, 연령 등급, 한국어 데스크톱 스크린샷 3장은 App Store Connect에 업로드 완료.
 - 2026-06-12 18:06 KST 기준 스크린샷 처리 상태는 `APP_IPHONE_67` 4장 `COMPLETE`, `APP_IPAD_PRO_3GEN_129` 4장 `COMPLETE`, `APP_DESKTOP` 3장 `COMPLETE`다.
