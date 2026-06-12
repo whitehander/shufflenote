@@ -1,0 +1,50 @@
+{
+  "version": 1,
+  "createdAt": "2026-06-07T15:00:27.861Z",
+  "updatedAt": "2026-06-07T15:20:49.537Z",
+  "briefPath": ".omo/ulw-loop/019ea297-3337-7452-9316-8436d20a4d2e/brief.md",
+  "goalsPath": ".omo/ulw-loop/019ea297-3337-7452-9316-8436d20a4d2e/goals.json",
+  "ledgerPath": ".omo/ulw-loop/019ea297-3337-7452-9316-8436d20a4d2e/ledger.jsonl",
+  "codexGoalMode": "aggregate",
+  "goals": [
+    {
+      "id": "G001-shufflenote-icloud-icloud-drive-mark",
+      "title": "ShuffleNote의 iCloud 동기화를 iCloud Drive 기반 Markdown 파일 저장 방식으로 전환한다. 모든...",
+      "objective": "ShuffleNote의 iCloud 동기화를 iCloud Drive 기반 Markdown 파일 저장 방식으로 전환한다. 모든 노트는 사용자가 iCloud Drive에서 직접 읽고 백업할 수 있는 .md 파일이어야 하며, 앱 전용 정보는 YAML frontmatter에 저장한다. iOS Expo 앱과 macOS SwiftPM 앱 모두 적용한다. 테스트는 TDD로 RED→GREEN 증거를 남기고 실제 표면 QA를 실행한다.",
+      "status": "pending",
+      "successCriteria": [
+        {
+          "id": "C001",
+          "scenario": "tmux: create temporary iCloud Drive-style directory, run macOS SwiftPM filtered test ShuffleNoteMacTests/CloudDriveNoteSyncServiceTests/testSyncWritesEveryNoteAsReadableMarkdownWithYamlFrontmatter, then inspect generated Notes/note-1.md contains YAML frontmatter keys id/createdAt/updatedAt/likeScore/characterCount/wordCount and Markdown body. PASS iff swift test exits 0 and transcript includes the file content.",
+          "userModel": "happy",
+          "expectedEvidence": ".omo/ulw-loop/evidence/G001-C001-happy-markdown-roundtrip.tmux.txt",
+          "capturedEvidence": ".omo/ulw-loop/evidence/G001-C001-happy-markdown-roundtrip.tmux.txt",
+          "status": "pass",
+          "capturedAt": "2026-06-07T15:20:49.531Z"
+        },
+        {
+          "id": "C002",
+          "scenario": "tmux: create temporary iCloud Drive-style directory containing Notes/bad.md with malformed YAML frontmatter and Notes/external.md without frontmatter, run macOS SwiftPM filtered test ShuffleNoteMacTests/CloudDriveMarkdownCodecTests/testMalformedFrontmatterIsIgnoredButPlainMarkdownImportsAsExternalNote. PASS iff malformed app metadata is ignored without crash and plain Markdown imports with generated stable metadata.",
+          "userModel": "edge",
+          "expectedEvidence": ".omo/ulw-loop/evidence/G001-C002-edge-frontmatter.tmux.txt",
+          "capturedEvidence": ".omo/ulw-loop/evidence/G001-C002-edge-frontmatter.tmux.txt",
+          "status": "pass",
+          "capturedAt": "2026-06-07T15:20:49.518Z"
+        },
+        {
+          "id": "C003",
+          "scenario": "tmux: run macOS SwiftPM filtered tests ShuffleNoteMacTests/CloudNoteSyncTests/testMergeUsesNewestNoteAndPreservesPrecomposedKoreanContent and ShuffleNoteMacTests/CloudDriveNoteSyncServiceTests/testLocalDeletionRemovesMarkdownAndClearsDeletedMarker; then run npm run typecheck. PASS iff existing merge behavior remains green, local delete removes the .md file, deleted marker is cleared, and TypeScript compiles.",
+          "userModel": "regression",
+          "expectedEvidence": ".omo/ulw-loop/evidence/G001-C003-regression-delete-typecheck.tmux.txt",
+          "capturedEvidence": ".omo/ulw-loop/evidence/G001-C003-regression-delete-typecheck.tmux.txt",
+          "status": "pass",
+          "capturedAt": "2026-06-07T15:20:49.537Z"
+        }
+      ],
+      "attempt": 0,
+      "createdAt": "2026-06-07T15:00:27.861Z",
+      "updatedAt": "2026-06-07T15:20:49.537Z"
+    }
+  ],
+  "codexObjective": "Complete the durable ulw-loop plan in .omo/ulw-loop/019ea297-3337-7452-9316-8436d20a4d2e/goals.json, including later accepted/appended stories, under the original brief constraints; use .omo/ulw-loop/019ea297-3337-7452-9316-8436d20a4d2e/ledger.jsonl as the audit trail."
+}

@@ -39,6 +39,12 @@ macos/build/
 # local env files
 .env*.local
 
+# local agent runtime output
+.omo/build/
+.omo/ulw-loop/build/
+.omo/ulw-loop/evidence/
+.omo/ulw-loop/tmp/
+
 # typescript
 *.tsbuildinfo
 

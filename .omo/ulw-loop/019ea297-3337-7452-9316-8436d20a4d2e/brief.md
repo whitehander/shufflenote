@@ -1,0 +1,1 @@
+ShuffleNote의 iCloud 동기화를 iCloud Drive 기반 Markdown 파일 저장 방식으로 전환한다. 모든 노트는 사용자가 iCloud Drive에서 직접 읽고 백업할 수 있는 .md 파일이어야 하며, 앱 전용 정보는 YAML frontmatter에 저장한다. iOS Expo 앱과 macOS SwiftPM 앱 모두 적용한다. 테스트는 TDD로 RED→GREEN 증거를 남기고 실제 표면 QA를 실행한다.
