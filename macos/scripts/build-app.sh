@@ -3,10 +3,11 @@ set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 PROJECT_DIR="$(cd "$ROOT_DIR/.." && pwd)"
-APP_DIR="$ROOT_DIR/build/ShuffleNoteMac.app"
+APP_DIR="$ROOT_DIR/build/ShuffleNote.app"
 EXECUTABLE="$ROOT_DIR/.build/release/ShuffleNoteMac"
 DEVELOPMENT_ENTITLEMENTS="$ROOT_DIR/ShuffleNoteMac.entitlements"
 APP_STORE_ENTITLEMENTS="$ROOT_DIR/ShuffleNoteMac.AppStore.entitlements"
+INFO_PLIST_TEMPLATE="$ROOT_DIR/Resources/Info.plist.template"
 BUNDLE_IDENTIFIER="${BUNDLE_IDENTIFIER:-com.whitehander.shufflenote}"
 CLOUDKIT_CONTAINER_IDENTIFIER="${CLOUDKIT_CONTAINER_IDENTIFIER:-iCloud.com.whitehander.shufflenote}"
 DEVELOPMENT_TEAM="${DEVELOPMENT_TEAM:-52S49Y5M5W}"
@@ -201,60 +202,14 @@ rm -rf "$APP_DIR"
 mkdir -p "$APP_DIR/Contents/MacOS"
 mkdir -p "$APP_DIR/Contents/Resources"
 
-cp "$EXECUTABLE" "$APP_DIR/Contents/MacOS/ShuffleNoteMac"
+cp "$EXECUTABLE" "$APP_DIR/Contents/MacOS/ShuffleNote"
 cp "$ROOT_DIR/Resources/AppIcon.icns" "$APP_DIR/Contents/Resources/AppIcon.icns"
-cat > "$APP_DIR/Contents/Info.plist" <<PLIST
-<?xml version="1.0" encoding="UTF-8"?>
-<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<plist version="1.0">
-<dict>
-  <key>CFBundleExecutable</key>
-  <string>ShuffleNoteMac</string>
-  <key>CFBundleIdentifier</key>
-  <string>$BUNDLE_IDENTIFIER</string>
-  <key>CFBundleName</key>
-  <string>ShuffleNote</string>
-  <key>CFBundleDisplayName</key>
-  <string>ShuffleNote</string>
-  <key>CFBundleIconFile</key>
-  <string>AppIcon</string>
-  <key>CFBundlePackageType</key>
-  <string>APPL</string>
-  <key>CFBundleShortVersionString</key>
-  <string>$MARKETING_VERSION</string>
-  <key>CFBundleSupportedPlatforms</key>
-  <array>
-    <string>MacOSX</string>
-  </array>
-  <key>CFBundleVersion</key>
-  <string>$BUNDLE_VERSION</string>
-  <key>ITSAppUsesNonExemptEncryption</key>
-  <false/>
-  <key>LSApplicationCategoryType</key>
-  <string>public.app-category.productivity</string>
-  <key>LSMinimumSystemVersion</key>
-  <string>13.0</string>
-  <key>NSHighResolutionCapable</key>
-  <true/>
-  <key>SHUFFLENOTE_CLOUDKIT_CONTAINER_ID</key>
-  <string>$CLOUDKIT_CONTAINER_IDENTIFIER</string>
-  <key>SHUFFLENOTE_ICLOUD_CONTAINER_ID</key>
-  <string>$CLOUDKIT_CONTAINER_IDENTIFIER</string>
-  <key>NSUbiquitousContainers</key>
-  <dict>
-    <key>$CLOUDKIT_CONTAINER_IDENTIFIER</key>
-    <dict>
-      <key>NSUbiquitousContainerIsDocumentScopePublic</key>
-      <true/>
-      <key>NSUbiquitousContainerName</key>
-      <string>ShuffleNote</string>
-      <key>NSUbiquitousContainerSupportedFolderLevels</key>
-      <string>Any</string>
-    </dict>
-  </dict>
-</dict>
-</plist>
-PLIST
+sed \
+  -e "s|__BUNDLE_IDENTIFIER__|$BUNDLE_IDENTIFIER|g" \
+  -e "s|__MARKETING_VERSION__|$MARKETING_VERSION|g" \
+  -e "s|__BUNDLE_VERSION__|$BUNDLE_VERSION|g" \
+  -e "s|__CLOUDKIT_CONTAINER_IDENTIFIER__|$CLOUDKIT_CONTAINER_IDENTIFIER|g" \
+  "$INFO_PLIST_TEMPLATE" > "$APP_DIR/Contents/Info.plist"
 
 if [[ "$CODESIGN_IDENTITY" == "-" || "$SHUFFLENOTE_ENABLE_ICLOUD_SIGNING" != "1" ]]; then
   codesign --force --deep --sign "$CODESIGN_IDENTITY" "$APP_DIR"
