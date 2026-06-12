@@ -48,6 +48,30 @@ final class NoteStoreCloudSyncTests: XCTestCase {
     XCTAssertEqual(syncedNote.quickInputY, 240)
   }
 
+  func testReplacingSyncedNoteUsesRemoteContentWhenLocalNoteIsBlank() throws {
+    let store = makeStore()
+    let note = try XCTUnwrap(store.addNote(content: "임시 노트"))
+    Thread.sleep(forTimeInterval: 0.01)
+    store.updateNote(id: note.id, content: "")
+    let blankNote = try XCTUnwrap(store.notes.first)
+    XCTAssertGreaterThan(blankNote.updatedAt, note.createdAt)
+
+    store.replaceSyncedNotes([
+      CloudNoteSnapshot(
+        id: note.id,
+        content: "ollama launch codex",
+        createdAt: note.createdAt,
+        updatedAt: note.createdAt,
+        likeScore: 0,
+        characterCount: 19,
+        wordCount: 3
+      )
+    ])
+
+    let syncedNote = try XCTUnwrap(store.notes.first)
+    XCTAssertEqual(syncedNote.content, "ollama launch codex")
+  }
+
   private func makeStore() -> NoteStore {
     let directory = FileManager.default.temporaryDirectory
       .appendingPathComponent(UUID().uuidString, isDirectory: true)

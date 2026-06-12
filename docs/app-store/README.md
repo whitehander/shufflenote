@@ -33,11 +33,11 @@ Apple 기준으로 iPhone/iPad 앱은 디스플레이 규격별 1-10장의 PNG/J
 
 - `expo.name`: `ShuffleNote`
 - `expo.version`: `1.1.2`
-- `ios.buildNumber`: `7`
+- `ios.buildNumber`: `8`
 - `ios.bundleIdentifier`: `com.whitehander.shufflenote`
 - `ios.supportsTablet`: `true`
 - `macOS CFBundleIdentifier`: `com.whitehander.shufflenote`
-- `macOS CFBundleVersion`: `7`
+- `macOS CFBundleVersion`: `8`
 - `macOS App Store version`: `1.1.2`
 - `ITSAppUsesNonExemptEncryption`: `false`
 - CloudKit 컨테이너: `iCloud.com.whitehander.shufflenote`
@@ -49,14 +49,14 @@ Apple 기준으로 iPhone/iPad 앱은 디스플레이 규격별 1-10장의 PNG/J
 
 App Store Connect 앱 `ShuffleNote`는 앱 ID `6774368620`, SKU `shufflenote`, 번들 ID `com.whitehander.shufflenote`를 사용한다. iOS와 macOS는 같은 앱 레코드에 묶여 있다. 이번 제출 준비 버전은 양쪽 모두 `1.1.2`다.
 
-2026-06-12 18:19 KST 기준 App Store Connect 상태:
+2026-06-12 21:46 KST 기준 App Store Connect 상태:
 
 - iOS App Store version `1.1.2`: `WAITING_FOR_REVIEW`
 - macOS App Store version `1.1.2`: `WAITING_FOR_REVIEW`
-- iOS pre-release build `1.1.2 (7)`: `VALID`, build ID `700fc105-3229-4d5e-a146-bbcbc781c611`
-- macOS pre-release build `1.1.2 (7)`: `VALID`, build ID `96f8ccb1-059f-4066-9f69-d5f847f0cabd`
-- iOS review submission `c42c0924-605e-4410-ab5a-4047973eff51`: `WAITING_FOR_REVIEW`, submitted `2026-06-12 18:18:21 KST`
-- macOS review submission `837802e4-409a-48a7-9257-e9e32e0650d6`: `WAITING_FOR_REVIEW`, submitted `2026-06-12 18:19:36 KST`
+- iOS pre-release build `1.1.2 (8)`: `VALID`, App Store eligible, delivery UUID `5861fab6-4d05-428a-bbc3-791e917a0f69`
+- macOS pre-release build `1.1.2 (8)`: `VALID`, App Store eligible, delivery UUID `d5f4d933-42d2-4630-93ef-90711f23e35c`
+- iOS review submission: build `1.1.2 (8)` selected and submitted for review at `2026-06-12 21:42 KST`.
+- macOS review submission: build `1.1.2 (8)` selected and submitted for review at `2026-06-12 21:46 KST`.
 - iOS `1.1.2` App Store 메타데이터, 릴리즈노트, 심사 정보, 연령 등급, 한국어 iPhone/iPad 스크린샷 8장은 App Store Connect에 업로드 완료.
 - macOS `1.1.2` App Store 메타데이터, 릴리즈노트, 심사 정보, 연령 등급, 한국어 데스크톱 스크린샷 3장은 App Store Connect에 업로드 완료.
 - 2026-06-12 18:06 KST 기준 스크린샷 처리 상태는 `APP_IPHONE_67` 4장 `COMPLETE`, `APP_IPAD_PRO_3GEN_129` 4장 `COMPLETE`, `APP_DESKTOP` 3장 `COMPLETE`다.
@@ -90,11 +90,11 @@ security cms -D -i macos/build/ShuffleNoteMac.app/Contents/embedded.provisionpro
 
 주의: 현재 SwiftPM 수동 번들에 iCloud restricted entitlement를 직접 서명한 개발 빌드는 `launchd`가 실행을 거절할 수 있다. 로컬 실행은 ad-hoc 번들로 확인하고, Mac App Store 업로드 빌드는 `app-store` signing mode로 Production 프로비저닝 프로필을 포함해 생성한 뒤 `altool --validate-app`으로 검증한다.
 
-macOS App Store 업로드 빌드 `1.1.2 (7)`:
+macOS App Store 업로드 빌드 `1.1.2 (8)`:
 
 ```bash
 MARKETING_VERSION=1.1.2 \
-BUNDLE_VERSION=7 \
+BUNDLE_VERSION=8 \
 SHUFFLENOTE_ENABLE_ICLOUD_SIGNING=1 \
 SHUFFLENOTE_SIGNING_MODE=app-store \
 PROVISIONING_PROFILE=/Users/whitehander/Project/shufflenote/macos/build/profiles/ShuffleNoteMac_AppStore.mobileprovision \
@@ -107,11 +107,11 @@ xcrun productbuild \
   --sign "3rd Party Mac Developer Installer: SANGMIN JUNG (52S49Y5M5W)" \
   --component /Users/whitehander/Project/shufflenote/macos/build/ShuffleNoteMac.app \
   /Applications \
-  /Users/whitehander/Project/shufflenote/build/macos/ShuffleNoteMac-1.1.2-7-Production.pkg
+  /Users/whitehander/Project/shufflenote/build/macos/ShuffleNoteMac-1.1.2-8-Production.pkg
 ```
 
-- 패키지: `build/macos/ShuffleNoteMac-1.1.2-7-Production.pkg`
-- SHA-256: `f00eca40993f590dceb45e186cc24ad5fd0cb03d083a6310c29a4d63b470cd5f`
+- 패키지: `build/macos/ShuffleNoteMac-1.1.2-8-Production.pkg`
+- SHA-256: `8241456a6b69e888c73e44d46b80ba310280b9856d2566f58e257d7146460581`
 
 ## 생성 명령
 

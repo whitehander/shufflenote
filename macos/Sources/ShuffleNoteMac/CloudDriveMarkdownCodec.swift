@@ -98,7 +98,21 @@ enum CloudDriveMarkdownCodec {
   }
 
   private static func int64Field(_ name: String, in fields: [String: String]) -> Int64? {
-    fields[name].flatMap(Int64.init)
+    guard let value = fields[name] else {
+      return nil
+    }
+    if let integer = Int64(value) {
+      return integer
+    }
+    guard
+      let double = Double(value),
+      double.isFinite,
+      double >= Double(Int64.min),
+      double <= Double(Int64.max)
+    else {
+      return nil
+    }
+    return Int64(double)
   }
 
   private static func intField(_ name: String, in fields: [String: String]) -> Int? {

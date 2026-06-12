@@ -701,6 +701,7 @@ platform :mac do
       device: "APP_DESKTOP",
       target_path: FASTLANE_MAC_SCREENSHOTS_PATH
     )
+    options[:reject_if_possible] = true if ENV["SN_REJECT_IF_POSSIBLE"] == "1"
 
     if pkg
       deliver(options.merge(pkg: pkg, submit_for_review: true))

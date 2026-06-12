@@ -200,6 +200,10 @@ final class NoteStore: ObservableObject {
           characterCount = excluded.characterCount,
           wordCount = excluded.wordCount
         WHERE excluded.updatedAt >= notes.updatedAt
+          OR (
+            TRIM(notes.content) = ''
+            AND TRIM(excluded.content) != ''
+          )
         """,
         bindings: [
           .text(snapshot.id),
