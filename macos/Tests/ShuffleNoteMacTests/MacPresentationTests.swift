@@ -87,6 +87,18 @@ final class MacPresentationTests: XCTestCase {
     XCTAssertEqual(presentation.emptyListMessage, "새 노트를 만들거나 빠른 입력 단축키로 바로 기록하세요.")
   }
 
+  func testDeleteSelectionFallsBackToFirstNoteWhenDeletingLastVisibleNote() throws {
+    let firstNote = makeNote(id: "first", content: "첫 노트", updatedAt: 1)
+    let lastNote = makeNote(id: "last", content: "마지막 노트", updatedAt: 2)
+
+    let replacement = try XCTUnwrap(NoteDeletionSelection.replacement(
+      in: [firstNote, lastNote],
+      deleting: lastNote
+    ))
+
+    XCTAssertEqual(replacement.id, firstNote.id)
+  }
+
   private func makeNote(
     id: String,
     content: String,

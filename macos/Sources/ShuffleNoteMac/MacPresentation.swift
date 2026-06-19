@@ -31,6 +31,21 @@ enum NoteListRowLayoutMetrics {
   static let bottomPadding: Double = 10
 }
 
+enum NoteDeletionSelection {
+  static func replacement(in visibleNotes: [Note], deleting note: Note) -> Note? {
+    guard let deletedIndex = visibleNotes.firstIndex(where: { $0.id == note.id }) else {
+      return nil
+    }
+
+    let nextIndex = visibleNotes.index(after: deletedIndex)
+    if nextIndex < visibleNotes.endIndex {
+      return visibleNotes[nextIndex]
+    }
+
+    return visibleNotes.first { $0.id != note.id }
+  }
+}
+
 struct ScratchBoardPresentation: Equatable {
   let visibleCountLabel: String
   let selectedTitle: String

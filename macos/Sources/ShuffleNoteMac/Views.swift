@@ -217,14 +217,7 @@ struct OrganizerView: View {
   }
 
   private func replacementAfterDeleting(_ note: Note) -> Note? {
-    guard let deletedIndex = filteredNotes.firstIndex(where: { $0.id == note.id }) else {
-      return nil
-    }
-    let nextIndex = filteredNotes.index(after: deletedIndex)
-    guard nextIndex < filteredNotes.endIndex else {
-      return nil
-    }
-    return filteredNotes[nextIndex]
+    NoteDeletionSelection.replacement(in: filteredNotes, deleting: note)
   }
 
   private func createBlankNoteFromDeletion() {
