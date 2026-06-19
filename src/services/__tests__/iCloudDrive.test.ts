@@ -1,4 +1,9 @@
-import { createICloudDriveService, type NativeICloudDriveClient } from '../iCloudDriveCore';
+import {
+  retainedDeletedNoteIDsForSync,
+  syncedNotesExcludingDeletedIDs,
+  createICloudDriveService,
+  type NativeICloudDriveClient,
+} from '../iCloudDriveCore';
 import appConfig from '../../../app.json';
 import storeConfig from '../../../store.config.json';
 import type { DeletedNote, Note } from '../../types/note';
@@ -25,6 +30,11 @@ const deletedNote: DeletedNote = {
   deletedAt: 1_700_000_020_000,
 };
 
+const recentlyDeletedNote: DeletedNote = {
+  id: 'recent-note',
+  deletedAt: 1_700_000_040_000,
+};
+
 const blankNote: Note = {
   ...sampleNote,
   id: 'blank-note',
@@ -46,6 +56,37 @@ const equal = <T>(actual: T, expected: T, message: string): void => {
 };
 
 const tests: readonly TestCase[] = [
+  {
+    name: 'retainedDeletedNoteIDsForSync keeps recently cleared deletions during iCloud Drive lag window',
+    run: () => {
+      const now = recentlyDeletedNote.deletedAt + 60_000;
+      const retainedIDs = retainedDeletedNoteIDsForSync([recentlyDeletedNote], [recentlyDeletedNote.id], now);
+
+      equal(retainedIDs.length, 1, 'recently cleared delete marker should stay local');
+      equal(retainedIDs[0], recentlyDeletedNote.id, 'recent delete marker should keep blocking stale iCloud notes');
+    },
+  },
+  {
+    name: 'retainedDeletedNoteIDsForSync clears aged iCloud Drive delete markers',
+    run: () => {
+      const now = deletedNote.deletedAt + 8 * 24 * 60 * 60 * 1_000;
+      const retainedIDs = retainedDeletedNoteIDsForSync([deletedNote], [deletedNote.id], now);
+
+      equal(retainedIDs.length, 0, 'aged delete marker should clear after retention window');
+    },
+  },
+  {
+    name: 'syncedNotesExcludingDeletedIDs filters stale cloud notes deleted during active sync',
+    run: () => {
+      const notes = syncedNotesExcludingDeletedIDs(
+        [sampleNote, { ...sampleNote, id: recentlyDeletedNote.id }],
+        [recentlyDeletedNote],
+      );
+
+      equal(notes.length, 1, 'stale cloud note should not be applied over a local delete marker');
+      equal(notes[0]?.id, sampleNote.id, 'non-deleted cloud note should still be applied');
+    },
+  },
   {
     name: 'syncNotes writes readable iCloud Drive markdown records through native client',
     run: async () => {

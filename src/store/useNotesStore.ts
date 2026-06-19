@@ -13,7 +13,11 @@ import {
   fetchPreferences,
   updatePreferences as persistPreferences,
 } from '@/services/database';
-import { ICloudDriveService } from '@/services/iCloudDrive';
+import {
+  ICloudDriveService,
+  retainedDeletedNoteIDsForSync,
+  syncedNotesExcludingDeletedIDs,
+} from '@/services/iCloudDrive';
 import {
   DEFAULT_AUTO_NEW_NOTE_DELAY_SECONDS,
   DEFAULT_AUTO_NEW_NOTE_ENABLED,
@@ -203,9 +207,17 @@ export const useNotesStore = create<NotesState>((set, get) => ({
         try {
           const deletedNotes = fetchDeletedNotes();
           const result = await ICloudDriveService.syncNotes(get().notes, deletedNotes);
-          removeSyncedNotes([...(result.deletedNoteIDs ?? [])]);
-          replaceSyncedNotes(result.notes);
-          clearSyncedDeletedNotes([...(result.clearedDeletedNoteIDs ?? [])]);
+          const latestDeletedNotes = fetchDeletedNotes();
+          const retainedDeletedNoteIDSet = new Set(
+            retainedDeletedNoteIDsForSync(latestDeletedNotes, result.clearedDeletedNoteIDs ?? []),
+          );
+          const clearedDeletedNoteIDs = (result.clearedDeletedNoteIDs ?? []).filter(
+            (id) => !retainedDeletedNoteIDSet.has(id),
+          );
+          const latestDeletedNoteIDs = latestDeletedNotes.map((note) => note.id);
+          removeSyncedNotes([...(result.deletedNoteIDs ?? []), ...latestDeletedNoteIDs]);
+          replaceSyncedNotes([...syncedNotesExcludingDeletedIDs(result.notes, latestDeletedNotes)]);
+          clearSyncedDeletedNotes(clearedDeletedNoteIDs);
           const notes = fetchNotes();
           set({
             notes,
@@ -219,7 +231,7 @@ export const useNotesStore = create<NotesState>((set, get) => ({
             uploadedCount: result.uploadedCount,
             downloadedCount: result.downloadedCount,
             deletedCount: result.deletedCount,
-            clearedDeletedCount: result.clearedDeletedNoteIDs?.length ?? 0,
+            clearedDeletedCount: clearedDeletedNoteIDs.length,
             changed: result.changed,
           };
         } catch (error) {

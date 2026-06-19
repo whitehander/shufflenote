@@ -5,6 +5,8 @@ import { createICloudDriveService } from './iCloudDriveCore';
 export {
   createICloudDriveService,
   ICloudDriveUnavailableError,
+  retainedDeletedNoteIDsForSync,
+  syncedNotesExcludingDeletedIDs,
   type ICloudDriveAccountStatus,
   type ICloudDriveNoteSyncResult,
   type ICloudDriveRemoteChangeEvent,

@@ -8,7 +8,7 @@ import type {
 import type { DeletedNote, Note } from '../types/note';
 
 export type { ICloudDriveAccountStatus, ICloudDriveRemoteChangeEvent, ICloudDriveSyncResult };
-export type ICloudDriveNoteSyncResult = Omit<ICloudDriveSyncResult, 'notes'> & { readonly notes: Note[] };
+export type ICloudDriveNoteSyncResult = Omit<ICloudDriveSyncResult, 'notes'> & { readonly notes: readonly Note[] };
 
 export interface NativeICloudDriveClient {
   readonly checkAccountStatus: () => Promise<ICloudDriveAccountStatus>;
@@ -33,6 +33,7 @@ interface ICloudDriveServiceOptions {
 }
 
 const unavailableStatus: ICloudDriveAccountStatus = 'unavailable';
+const DELETE_TOMBSTONE_RETENTION_MS = 7 * 24 * 60 * 60 * 1_000;
 
 const normalizeContent = (content: string): string => content.normalize('NFC');
 
@@ -59,6 +60,26 @@ const normalizeDeletedNote = (note: DeletedNote): ICloudDriveDeletedNoteRecord =
 
 const syncableNotes = (notes: readonly Note[]): readonly Note[] =>
   notes.filter((note) => note.content.trim().length > 0);
+
+export const retainedDeletedNoteIDsForSync = (
+  deletedNotes: readonly DeletedNote[],
+  clearedDeletedNoteIDs: readonly string[],
+  now = Date.now(),
+): readonly string[] => {
+  const clearedIDSet = new Set(clearedDeletedNoteIDs);
+  return deletedNotes
+    .filter((note) => clearedIDSet.has(note.id))
+    .filter((note) => now - note.deletedAt < DELETE_TOMBSTONE_RETENTION_MS)
+    .map((note) => note.id);
+};
+
+export const syncedNotesExcludingDeletedIDs = (
+  notes: readonly Note[],
+  deletedNotes: readonly DeletedNote[],
+): readonly Note[] => {
+  const deletedIDSet = new Set(deletedNotes.map((note) => note.id));
+  return notes.filter((note) => !deletedIDSet.has(note.id));
+};
 
 export class ICloudDriveUnavailableError extends Error {
   constructor(status: ICloudDriveAccountStatus) {
@@ -131,7 +152,7 @@ export const createICloudDriveService = ({ platformOS, nativeClient }: ICloudDri
       );
       return {
         ...result,
-        notes: result.notes.map(normalizeCloudNote),
+        notes: syncedNotesExcludingDeletedIDs(result.notes.map(normalizeCloudNote), deletedNotes),
         deletedNoteIDs: result.deletedNoteIDs ?? [],
         deletedCount: result.deletedCount ?? 0,
         clearedDeletedNoteIDs: result.clearedDeletedNoteIDs ?? [],
