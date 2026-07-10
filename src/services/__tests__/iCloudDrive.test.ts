@@ -59,20 +59,19 @@ const tests: readonly TestCase[] = [
   {
     name: 'retainedDeletedNoteIDsForSync keeps recently cleared deletions during iCloud Drive lag window',
     run: () => {
-      const now = recentlyDeletedNote.deletedAt + 60_000;
-      const retainedIDs = retainedDeletedNoteIDsForSync([recentlyDeletedNote], [recentlyDeletedNote.id], now);
+      const retainedIDs = retainedDeletedNoteIDsForSync([recentlyDeletedNote], [recentlyDeletedNote.id]);
 
       equal(retainedIDs.length, 1, 'recently cleared delete marker should stay local');
       equal(retainedIDs[0], recentlyDeletedNote.id, 'recent delete marker should keep blocking stale iCloud notes');
     },
   },
   {
-    name: 'retainedDeletedNoteIDsForSync clears aged iCloud Drive delete markers',
+    name: 'retainedDeletedNoteIDsForSync keeps aged iCloud Drive delete markers',
     run: () => {
-      const now = deletedNote.deletedAt + 8 * 24 * 60 * 60 * 1_000;
-      const retainedIDs = retainedDeletedNoteIDsForSync([deletedNote], [deletedNote.id], now);
+      const retainedIDs = retainedDeletedNoteIDsForSync([deletedNote], [deletedNote.id]);
 
-      equal(retainedIDs.length, 0, 'aged delete marker should clear after retention window');
+      equal(retainedIDs.length, 1, 'aged delete marker should keep blocking stale iCloud notes');
+      equal(retainedIDs[0], deletedNote.id, 'aged delete marker should remain local');
     },
   },
   {

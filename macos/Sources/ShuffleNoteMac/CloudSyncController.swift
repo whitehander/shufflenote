@@ -136,9 +136,26 @@ final class CloudSyncController: ObservableObject {
           localNotes: Self.syncableSnapshots(from: store.cloudNoteSnapshots()),
           deletedNotes: store.deletedNoteMarkers()
         )
-        store.removeSyncedNotes(ids: report.deletedNoteIDs)
-        store.replaceSyncedNotes(report.notes)
-        store.clearSyncedDeletedNotes(ids: report.clearedDeletedNoteIDs)
+        let latestDeletedNotes = store.deletedNoteMarkers()
+        let retainedDeletedNoteIDSet = Set(
+          CloudNoteDeletionProtection.retainedDeletedNoteIDs(
+            from: latestDeletedNotes,
+            clearedDeletedNoteIDs: report.clearedDeletedNoteIDs
+          )
+        )
+        let clearedDeletedNoteIDs = report.clearedDeletedNoteIDs.filter {
+          !retainedDeletedNoteIDSet.contains($0)
+        }
+        let latestDeletedNoteIDs = latestDeletedNotes.map(\.id)
+
+        store.removeSyncedNotes(ids: report.deletedNoteIDs + latestDeletedNoteIDs)
+        store.replaceSyncedNotes(
+          CloudNoteDeletionProtection.excludingDeletedNotes(
+            report.notes,
+            deletedNotes: latestDeletedNotes
+          )
+        )
+        store.clearSyncedDeletedNotes(ids: clearedDeletedNoteIDs)
         lastResult = report
         lastSyncedAt = Date()
         syncing = false

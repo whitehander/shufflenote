@@ -33,8 +33,6 @@ interface ICloudDriveServiceOptions {
 }
 
 const unavailableStatus: ICloudDriveAccountStatus = 'unavailable';
-const DELETE_TOMBSTONE_RETENTION_MS = 7 * 24 * 60 * 60 * 1_000;
-
 const normalizeContent = (content: string): string => content.normalize('NFC');
 
 const normalizeNote = (note: Note): ICloudDriveNoteRecord => ({
@@ -64,12 +62,10 @@ const syncableNotes = (notes: readonly Note[]): readonly Note[] =>
 export const retainedDeletedNoteIDsForSync = (
   deletedNotes: readonly DeletedNote[],
   clearedDeletedNoteIDs: readonly string[],
-  now = Date.now(),
 ): readonly string[] => {
   const clearedIDSet = new Set(clearedDeletedNoteIDs);
   return deletedNotes
     .filter((note) => clearedIDSet.has(note.id))
-    .filter((note) => now - note.deletedAt < DELETE_TOMBSTONE_RETENTION_MS)
     .map((note) => note.id);
 };
 

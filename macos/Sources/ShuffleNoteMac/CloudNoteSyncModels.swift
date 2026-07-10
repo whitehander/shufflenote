@@ -85,6 +85,26 @@ struct CloudSyncReport: Equatable {
   let changed: Bool
 }
 
+enum CloudNoteDeletionProtection {
+  static func retainedDeletedNoteIDs(
+    from deletedNotes: [DeletedNoteMarker],
+    clearedDeletedNoteIDs: [String]
+  ) -> [String] {
+    let clearedIDSet = Set(clearedDeletedNoteIDs)
+    return deletedNotes
+      .filter { clearedIDSet.contains($0.id) }
+      .map(\.id)
+  }
+
+  static func excludingDeletedNotes(
+    _ notes: [CloudNoteSnapshot],
+    deletedNotes: [DeletedNoteMarker]
+  ) -> [CloudNoteSnapshot] {
+    let deletedIDSet = Set(deletedNotes.map(\.id))
+    return notes.filter { !deletedIDSet.contains($0.id) }
+  }
+}
+
 typealias CloudKitSyncReport = CloudSyncReport
 
 protocol CloudNoteSyncService: AnyObject, Sendable {
