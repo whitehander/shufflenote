@@ -5,6 +5,64 @@ import XCTest
 
 @MainActor
 final class QuickInputControllerTests: XCTestCase {
+  func testFirstQuickInputTextCreatesAndUpdatesNoteImmediately() {
+    let store = makeStore()
+    let defaultsName = "QuickInputControllerTests-\(UUID().uuidString)"
+    let defaults = UserDefaults(suiteName: defaultsName)!
+    defer {
+      defaults.removePersistentDomain(forName: defaultsName)
+    }
+
+    let preferences = AppPreferences(defaults: defaults)
+    let cloudSyncController = CloudSyncController(
+      store: store,
+      preferences: preferences,
+      serviceFactory: { nil }
+    )
+    let controller = QuickInputController(
+      store: store,
+      preferences: preferences,
+      cloudSyncController: cloudSyncController
+    )
+
+    controller.showAndFocus()
+    XCTAssertTrue(store.notes.isEmpty)
+
+    quickInputDraft(from: controller).content = "첫"
+    XCTAssertEqual(store.notes.map(\.content), ["첫"])
+
+    quickInputDraft(from: controller).content = "첫 번째 빠른 입력"
+    XCTAssertEqual(store.notes.map(\.content), ["첫 번째 빠른 입력"])
+  }
+
+  func testClearingNewQuickInputRemovesItsNoteImmediately() {
+    let store = makeStore()
+    let defaultsName = "QuickInputControllerTests-\(UUID().uuidString)"
+    let defaults = UserDefaults(suiteName: defaultsName)!
+    defer {
+      defaults.removePersistentDomain(forName: defaultsName)
+    }
+
+    let preferences = AppPreferences(defaults: defaults)
+    let cloudSyncController = CloudSyncController(
+      store: store,
+      preferences: preferences,
+      serviceFactory: { nil }
+    )
+    let controller = QuickInputController(
+      store: store,
+      preferences: preferences,
+      cloudSyncController: cloudSyncController
+    )
+
+    controller.showAndFocus()
+    quickInputDraft(from: controller).content = "임시 입력"
+    XCTAssertEqual(store.notes.map(\.content), ["임시 입력"])
+
+    quickInputDraft(from: controller).content = ""
+    XCTAssertTrue(store.notes.isEmpty)
+  }
+
   func testShortcutResumesDraftWhileDelayedSaveIsPending() {
     let store = makeStore()
     let defaultsName = "QuickInputControllerTests-\(UUID().uuidString)"
@@ -33,7 +91,7 @@ final class QuickInputControllerTests: XCTestCase {
     controller.toggle()
 
     XCTAssertFalse(controller.isVisible)
-    XCTAssertTrue(store.notes.isEmpty)
+    XCTAssertEqual(store.notes.map(\.content), ["Reopen by shortcut"])
     XCTAssertEqual(quickInputDraft(from: controller).content, "Reopen by shortcut")
 
     controller.toggle()
@@ -41,7 +99,7 @@ final class QuickInputControllerTests: XCTestCase {
     XCTAssertTrue(controller.isVisible)
     XCTAssertEqual(quickInputDraft(from: controller).content, "Reopen by shortcut")
     RunLoop.main.run(until: Date().addingTimeInterval(0.7))
-    XCTAssertTrue(store.notes.isEmpty)
+    XCTAssertEqual(store.notes.map(\.content), ["Reopen by shortcut"])
 
     controller.toggle()
 
@@ -58,7 +116,7 @@ final class QuickInputControllerTests: XCTestCase {
     XCTAssertEqual(quickInputDraft(from: controller).content, "")
   }
 
-  func testCloudSyncWillBeginDoesNotSaveNewQuickInputDraft() {
+  func testOpeningQuickInputAndBeginningCloudSyncDoesNotCreateBlankNote() {
     let store = makeStore()
     let defaultsName = "QuickInputControllerTests-\(UUID().uuidString)"
     let defaults = UserDefaults(suiteName: defaultsName)!
@@ -77,7 +135,7 @@ final class QuickInputControllerTests: XCTestCase {
       preferences: preferences,
       cloudSyncController: cloudSyncController
     )
-    quickInputDraft(from: controller).content = "Draft that should not sync yet"
+    controller.showAndFocus()
 
     NotificationCenter.default.post(name: .cloudSyncWillBegin, object: cloudSyncController)
 

@@ -75,6 +75,7 @@ final class QuickInputController {
   private var cancellables: Set<AnyCancellable> = []
   private var editingNoteID: String?
   private var editingOriginalContent: String?
+  private var createdQuickInputNoteID: String?
   private var positionScope: QuickInputPositionScope = .general
   private var preferredPosition: WindowPosition?
 
@@ -86,6 +87,12 @@ final class QuickInputController {
     NotificationCenter.default.publisher(for: .cloudSyncWillBegin)
       .sink { [weak self] _ in
         _ = self?.saveExistingDraftForCloudSync()
+      }
+      .store(in: &cancellables)
+
+    draft.$content
+      .sink { [weak self] content in
+        _ = self?.saveDraft(content: content)
       }
       .store(in: &cancellables)
   }
@@ -113,6 +120,7 @@ final class QuickInputController {
     let saveResult = saveCurrentDraft()
     editingNoteID = nil
     editingOriginalContent = nil
+    createdQuickInputNoteID = nil
     draft.content = ""
     positionScope = .general
     preferredPosition = preferences.quickInputWindowPosition()
@@ -146,6 +154,7 @@ final class QuickInputController {
     let saveResult = saveCurrentDraft()
     editingNoteID = nil
     editingOriginalContent = nil
+    createdQuickInputNoteID = nil
     draft.content = ""
     requestCloudSyncIfNeeded(saveResult.didChange)
     panel?.orderOut(nil)
@@ -160,6 +169,7 @@ final class QuickInputController {
     let saveResult = saveCurrentDraft()
     editingNoteID = nil
     editingOriginalContent = nil
+    createdQuickInputNoteID = nil
     draft.content = ""
     requestCloudSyncIfNeeded(saveResult.didChange)
     return saveResult
@@ -201,6 +211,7 @@ final class QuickInputController {
     cancelDelayedSave()
     editingNoteID = nil
     editingOriginalContent = nil
+    createdQuickInputNoteID = nil
     draft.content = ""
     panel?.orderOut(nil)
   }
@@ -218,25 +229,41 @@ final class QuickInputController {
   }
 
   private func saveCurrentDraft() -> QuickInputSaveResult {
+    saveDraft(content: draft.content)
+  }
+
+  private func saveDraft(content: String) -> QuickInputSaveResult {
     if let editingNoteID {
-      guard draft.content != editingOriginalContent else {
+      if content.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+         editingNoteID == createdQuickInputNoteID {
+        store.deleteNote(id: editingNoteID)
+        self.editingNoteID = nil
+        editingOriginalContent = nil
+        createdQuickInputNoteID = nil
+        return QuickInputSaveResult(didChange: true, note: nil)
+      }
+
+      guard content != editingOriginalContent else {
         return QuickInputSaveResult(
           didChange: false,
           note: store.notes.first { $0.id == editingNoteID }
         )
       }
-      store.updateNote(id: editingNoteID, content: draft.content)
-      editingOriginalContent = draft.content
+      store.updateNote(id: editingNoteID, content: content)
+      editingOriginalContent = content
       return QuickInputSaveResult(
         didChange: true,
         note: store.notes.first { $0.id == editingNoteID }
       )
     }
 
-    guard let note = store.addNote(content: draft.content) else {
+    guard let note = store.addNote(content: content) else {
       return QuickInputSaveResult(didChange: false, note: nil)
     }
     let positionedNote = applyCurrentPanelPosition(to: note)
+    editingNoteID = positionedNote.id
+    editingOriginalContent = positionedNote.content
+    createdQuickInputNoteID = positionedNote.id
     return QuickInputSaveResult(didChange: true, note: positionedNote)
   }
 
@@ -250,6 +277,7 @@ final class QuickInputController {
   private func prepareToEdit(_ note: Note) {
     editingNoteID = note.id
     editingOriginalContent = note.content
+    createdQuickInputNoteID = nil
     if draft.content != note.content {
       draft.content = note.content
     }
