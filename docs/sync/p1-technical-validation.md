@@ -19,8 +19,10 @@
 - `./plugins/withShuffleNoteSyncCore`가 Expo prebuild에서 `ShuffleNoteCloudKit` CocoaPods target에 로컬 Swift package product를 연결하고, CloudDocuments와 CloudKit 서비스를 생성 entitlement에 포함한다.
 - Luna가 `npx expo prebuild --platform ios --no-install` 및 `pod install`을 통과했고, 생성 프로젝트에 package reference/product/framework build file이 각각 하나씩 존재함을 확인했다.
 - `DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer xcodebuild -workspace ios/ShuffleNote.xcworkspace -scheme ShuffleNote -configuration Debug -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO ARCHS=arm64 ONLY_ACTIVE_ARCH=YES -quiet build` — 전체 iOS 앱 빌드 성공. 초기 C++ 링크 실패는 React Native prebuilt core에 debug 심볼 구현이 빠진 문제였고, config plugin이 source build를 고정한 뒤 해결됐다.
-- 연결된 `Mark‘s iPhone 16`에 Release 앱을 Apple Development identity와 기존 profile로 빌드하고 설치·실행했다. 서명 entitlement에는 `CloudDocuments`, `CloudKit`, `iCloud.com.whitehander.shufflenote`가 있고 profile은 해당 기기를 포함한다. profile은 Development와 Production 컨테이너 환경을 허용한다.
-- smoke method를 JS에서 일회 호출하도록 한 임시 Release 빌드는 설치 후 실행 시 signal 5로 종료했고 결과 로그를 얻지 못했다. 테스트 호출 코드와 JS binding은 작업 트리에서 제거했다. 종료 원인이 core 함수인지 호출 harness인지 확인되지 않아 iPhone smoke와 CloudKit read/write는 미검증으로 남긴다.
+- 연결된 `Mark‘s iPhone 16`에 Release 앱을 Apple Development identity와 기존 profile로 빌드·설치했다. 서명 entitlement에는 `CloudDocuments`, `CloudKit`, `iCloud.com.whitehander.shufflenote`가 있고 profile은 해당 기기를 포함한다. profile은 Development와 Production 컨테이너 환경을 허용한다. 최초 launch 명령 자체는 앱 실행 성공을 증명하지 않았으며 아래 crash report 결과로 상태를 정정한다.
+- P1 smoke를 실기기에서 호출하려던 Release가 SIGTRAP으로 끝났다. crash report를 회수해 확인한 faulting frame은 `___UIApplicationEvaluateRuntimeIssueForNoSceneLifecycleAdoption_block_invoke`였고, smoke 환경 변수 없이 실행해도 같은 실패가 났다. 이전 빌드의 crash report에서도 같은 UIKit 프레임이 확인되어 SyncCore 호출 실패로 보지 않는다. 원인은 `UIApplicationSceneManifest` 누락과 scene configuration 부재였다. Apple은 최신 SDK로 빌드한 앱이 iOS 27부터 scene 생명주기를 채택하지 않으면 실행되지 않는다고 명시한다. [UIKit scene lifecycle 전환 문서](https://developer.apple.com/documentation/uikit/transitioning-to-the-uikit-scene-based-life-cycle?changes=_4)
+- `8577c2c Adopt iOS scene lifecycle for device launch`에서 Expo config/prebuild가 `UIApplicationSceneManifest`와 `SceneDelegate`를 생성하고 기존 React Native factory를 scene window에서 시작하게 했다. fresh prebuild 후 설정·생성물 검사, iOS 27 simulator Debug/Release 빌드, Release 설치·실행 및 scene key window 확인이 통과했고 no-scene SIGTRAP은 재현되지 않았다.
+- scene 전환 후 iPhone 16 Release 빌드와 설치도 통과했다. 기기가 잠긴 상태에서의 첫 실행은 CoreDevice 10002로 거부됐고, 다음 재시도는 device tunnel timeout으로 끝났다. 실기기 smoke 결과 JSON은 아직 회수하지 못했으며 CloudKit/iPhone↔Mac 검증으로 간주하지 않는다.
 - 별도 임시 UI harness로 iOS Simulator에서 native smoke method를 실제 호출했다. JSON 결과는 `success: true`, `didConverge: true`, `containsSeed: true`, `containsPhoneEdit: true`, `containsMacEdit: true`였고 최종 본문 `iPhone 초안 🌙 +phone +mac`이 표시됐다. 이는 simulator에서의 native bridge 실행, 양방향 CRDT merge 및 save/reload만 검증하며 실기기나 CloudKit 경로 증거는 아니다. harness는 소스에서 제거했다.
 
 ### CloudKit Development CKAsset probe
@@ -33,7 +35,7 @@
 
 ## P1에 남은 통과 조건
 
-- iPhone 실기기에서 `runSyncCoreSmokeTest`를 재현하고 signed CloudKit private database 작업을 검증한다. 기존 일회 호출 Release는 signal 5로 끝났으며 원인은 조사 중이다.
+- iPhone 실기기에서 `runSyncCoreSmokeTest`를 실제 호출하고 signed CloudKit private database 작업을 검증한다. scene blocker는 simulator에서 해소했으며, 물리 기기 접근이 회복되면 결과 JSON을 회수한다.
 - iPhone과 Mac에서 같은 CRDT bytes를 교환해 두 방향 수렴·재실행을 확인한다.
 - React Native UTF-16 range 변환 및 한글 IME composition, 선택, 커서, undo/redo를 검증한다.
 - CKAsset 실측은 여러 번과 네트워크 조건별로 반복하되, CloudKit 지연 상한을 약속하지 않는다.
