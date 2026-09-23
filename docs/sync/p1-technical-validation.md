@@ -39,10 +39,17 @@
 - 같은 record를 두 번 읽은 후 한 복사본을 저장하고 stale 복사본을 저장했을 때 각 크기에서 `serverRecordChanged`가 반환됐다. 이는 `CKDatabase.save` 기본 충돌 정책의 동작 확인이다. 최종 어댑터는 계획대로 `ifServerRecordUnchanged`를 명시해야 한다.
 - 테스트 전용 zone은 성공 종료 후 삭제했다. 이 결과는 Mac 개발 환경 한 곳의 POC이며 양쪽 기기 동기화 증거가 아니다.
 
+### iPhone CloudKit private database probe
+
+- iPhone 16 Release 앱의 서명 entitlement에서 `CloudKit`과 `iCloud.com.whitehander.shufflenote`를 확인했다. CloudKit 계정 상태는 `available`이었다.
+- Development private database의 무작위 test zone에 65,536-byte CKAsset을 저장한 뒤 같은 record를 다시 읽었다. 원본과 수신 payload hash는 모두 `7df71ef445707abc`로 일치했다.
+- 테스트 zone `P1CloudKitSmoke-FD6E99A3-F7C1-4DBC-9112-493D8D2ED6B0` 삭제 결과도 `zoneDeleted: true`로 확인했다. 레코드 이름은 `SmokeRecord-E31BBD1B-98DB-4171-98C1-B0099C202639`다.
+- 측정 결과 JSON의 시각은 `2026-09-23T22:52:48Z`이며, 이는 현지 `2026-09-24 07:52:48 KST`다. 이는 단일 기기에서의 signed private DB/CKAsset read-write 증거이며 iOS↔Mac 수렴이나 동기화 지연 성능을 증명하지 않는다.
+- 임시 CloudKit harness를 제거한 뒤 안정 Release 앱을 다시 빌드·설치·실행했다. 검증 JSON `p1-cloudkit-smoke-result.json`과 `p1-sync-core-smoke-result.json`은 앱 Documents에 남아 있다. 기존 노트 DB나 사용자 문서는 수정하지 않았다.
+
 ## P1에 남은 통과 조건
 
-- iPhone 실기기에서 signed CloudKit private database read/write를 검증한다. 64 KiB CKAsset probe 재시도에서 앱은 빌드·설치됐고 entitlement도 확인됐지만, launch가 CoreDevice 10002 (`FBSOpenApplicationServiceDomain`: `Locked`)로 거부되어 probe 코드는 실행되지 않았고 test zone/record도 생성되지 않았다. 임시 CloudKit harness를 제거하고 안정 Release 앱을 다시 설치했다. 기기 목록에 `available (paired)`가 표시되는 것만으로 잠금 해제가 보장되지는 않으므로 실제 launch 전 잠금 상태를 확인해야 한다.
-- iPhone과 Mac에서 같은 CRDT bytes를 교환해 두 방향 수렴·재실행을 확인한다.
+- iPhone과 Mac에서 같은 CRDT bytes를 CloudKit으로 교환해 두 방향 수렴·재실행을 확인한다. 현재 iPhone private DB CKAsset 단일 기기 왕복만 확인됐다.
 - UTF-16 range helper를 실제 React Native editor/native bridge 경로에 연결하고 한글 IME composition, 선택, 커서, undo/redo를 검증한다.
 - CKAsset 실측은 여러 번과 네트워크 조건별로 반복하되, CloudKit 지연 상한을 약속하지 않는다.
 
