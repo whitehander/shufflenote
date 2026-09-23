@@ -5,6 +5,7 @@ import { useAutoSave } from '@/hooks/useAutoSave';
 import { useTranslation } from '@/i18n';
 import { useNotesStore } from '@/store/useNotesStore';
 import type { Note } from '@/types/note';
+import type { EditorTextChange } from '@/features/writing/editorTextChange';
 import { shouldApplyCurrentLocationLabel } from '@/features/writing/locationPickerState';
 import { persistWritingDraft, type NoteCounts } from '@/features/writing/writingDraftPersistence';
 import { createCounts, formatLocationLabel } from '@/features/writing/writingText';
@@ -213,7 +214,7 @@ export const useWritingDraft = ({
   }, [preferences.isLocationEnabled, t, language]);
 
   const handleChangeText = useCallback(
-    (text: string) => {
+    (text: string, _editChange?: EditorTextChange) => {
       const nextDraft = { ...latestDraftRef.current, content: text, counts: createCounts(text) };
       latestDraftRef.current = { ...nextDraft, notes: useNotesStore.getState().notes };
       setContent(text);

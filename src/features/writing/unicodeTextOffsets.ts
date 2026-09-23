@@ -19,7 +19,7 @@ export const utf16RangeToUnicodeScalarRange = (
   };
 };
 
-const isValidUtf16Range = (text: string, range: TextRange): boolean => {
+export const isValidUtf16Range = (text: string, range: TextRange): boolean => {
   return (
     Number.isInteger(range.start) &&
     Number.isInteger(range.end) &&
@@ -32,7 +32,15 @@ const isValidUtf16Range = (text: string, range: TextRange): boolean => {
   );
 };
 
-const isWellFormedUtf16 = (text: string): boolean => {
+export const unicodeScalarLength = (text: string): number | undefined => {
+  if (!isWellFormedUtf16(text)) {
+    return undefined;
+  }
+
+  return countUnicodeScalarsBeforeUtf16Offset(text, text.length);
+};
+
+export const isWellFormedUtf16 = (text: string): boolean => {
   for (let offset = 0; offset < text.length; offset += 1) {
     const codeUnit = text.charCodeAt(offset);
 

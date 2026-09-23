@@ -8,12 +8,13 @@ import type {
   TextInputSelectionChangeEventData,
 } from 'react-native';
 import type { ThemeMode } from '@/theme';
+import { createEditorTextChange, type EditorTextChange } from '@/features/writing/editorTextChange';
 
 interface MarkdownWysiwygEditorProps {
   backgroundColor: string;
   colorScheme: ThemeMode;
   inputAccessoryViewID?: TextInputProps['inputAccessoryViewID'];
-  onChangeText: (text: string) => void;
+  onChangeText: (text: string, editChange?: EditorTextChange) => void;
   panHandlers?: GestureResponderHandlers;
   placeholder: string;
   placeholderTextColor: string;
@@ -75,14 +76,16 @@ export const MarkdownWysiwygEditor = ({
         return;
       }
 
-      const transformedChange = transformListChange(value, nextText, selectionRef.current);
+      const clampedSelection = clampSelection(selectionRef.current, value.length);
+      const editChange = createEditorTextChange(value, nextText, clampedSelection);
+      const transformedChange = transformListChange(value, editChange);
       if (transformedChange) {
         overrideSelection(transformedChange.selection);
         onChangeText(transformedChange.text);
         return;
       }
 
-      onChangeText(nextText);
+      onChangeText(nextText, editChange);
     },
     [onChangeText, overrideSelection, value],
   );
@@ -141,22 +144,18 @@ export const MarkdownWysiwygEditor = ({
   );
 };
 
-const transformListChange = (previousText: string, nextText: string, selection: TextSelection) => {
-  const clampedSelection = clampSelection(selection, previousText.length);
-  const insertedTextFromSelection = getInsertedText(previousText, nextText, clampedSelection);
-  const inferredInsertion = inferSingleCharacterInsertion(previousText, nextText);
-  const insertedText = insertedTextFromSelection ?? inferredInsertion?.insertedText;
-  const effectiveSelection = insertedTextFromSelection ? clampedSelection : inferredInsertion?.selection;
+const transformListChange = (previousText: string, editChange: EditorTextChange | undefined) => {
+  const effectiveSelection = getCollapsedReplacementSelection(editChange);
 
-  if (!insertedText || !effectiveSelection) {
+  if (!editChange?.insertedText || !effectiveSelection) {
     return null;
   }
 
-  if (insertedText === '\n') {
+  if (editChange.insertedText === '\n') {
     return transformListEnter(previousText, effectiveSelection);
   }
 
-  if (insertedText === ' ') {
+  if (editChange.insertedText === ' ') {
     return transformEmptyListExit(previousText, effectiveSelection);
   }
 
@@ -209,42 +208,14 @@ const removeCurrentListTag = (text: string, lineRange: { start: number; end: num
   };
 };
 
-const getInsertedText = (previousText: string, nextText: string, selection: TextSelection) => {
-  const replacedLength = selection.end - selection.start;
-  const insertedLength = nextText.length - (previousText.length - replacedLength);
-  if (insertedLength <= 0) {
-    return null;
-  }
-
-  const previousPrefix = previousText.slice(0, selection.start);
-  const previousSuffix = previousText.slice(selection.end);
-  if (!nextText.startsWith(previousPrefix) || !nextText.endsWith(previousSuffix)) {
-    return null;
-  }
-
-  return nextText.slice(selection.start, selection.start + insertedLength);
-};
-
-const inferSingleCharacterInsertion = (previousText: string, nextText: string) => {
-  if (nextText.length !== previousText.length + 1) {
-    return null;
-  }
-
-  let insertionIndex = 0;
-  while (insertionIndex < previousText.length && previousText[insertionIndex] === nextText[insertionIndex]) {
-    insertionIndex += 1;
-  }
-
-  let previousEnd = previousText.length - 1;
-  let nextEnd = nextText.length - 1;
-  while (previousEnd >= insertionIndex && previousText[previousEnd] === nextText[nextEnd]) {
-    previousEnd -= 1;
-    nextEnd -= 1;
+const getCollapsedReplacementSelection = (editChange: EditorTextChange | undefined): TextSelection | undefined => {
+  if (!editChange || editChange.replacedUtf16Range.start !== editChange.replacedUtf16Range.end) {
+    return undefined;
   }
 
   return {
-    insertedText: nextText[insertionIndex],
-    selection: { start: insertionIndex, end: insertionIndex },
+    start: editChange.replacedUtf16Range.start,
+    end: editChange.replacedUtf16Range.end,
   };
 };
 
@@ -263,8 +234,8 @@ const isEmptyListItem = (lineBeforeCursor: string, lineAfterCursor: string) => {
 };
 
 const clampSelection = (selection: TextSelection, textLength: number) => {
-  const start = Math.min(selection.start, textLength);
-  const end = Math.min(selection.end, textLength);
+  const start = Math.max(0, Math.min(selection.start, textLength));
+  const end = Math.max(start, Math.min(selection.end, textLength));
   return { start, end };
 };
 

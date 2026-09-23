@@ -2,6 +2,7 @@ import type { PanResponderInstance } from 'react-native';
 import { Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import { GlassSurface } from '@/components/GlassSurface';
 import { MarkdownWysiwygEditor } from '@/components/MarkdownWysiwygEditor';
+import type { EditorTextChange } from '@/features/writing/editorTextChange';
 import type { ThemeColors, ThemeMode } from '@/theme';
 import { shouldUseLightText } from '@/features/writing/writingText';
 
@@ -13,7 +14,7 @@ interface WritingEditorSurfaceProps {
   readonly inputAccessoryViewID: string;
   readonly locationLabel: string;
   readonly locationAccessibilityLabel: string;
-  readonly onChangeText: (text: string) => void;
+  readonly onChangeText: (text: string, editChange?: EditorTextChange) => void;
   readonly onOpenLocationPicker: () => void;
   readonly panResponder: PanResponderInstance;
   readonly placeholder: string;

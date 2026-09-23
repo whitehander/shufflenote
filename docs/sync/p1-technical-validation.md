@@ -28,8 +28,12 @@
 ### 편집 범위 인덱스
 
 - `npm run test:writing` — UTF-16 range를 Unicode-scalar range로 바꾸는 primitive 테스트를 통과했다. ASCII, 한글, 결합 문자, 가족 emoji, 범위 경계, 잘못된 범위, surrogate pair 내부 경계, lone surrogate를 검사한다.
+- `src/features/writing/editorTextChange.ts`가 React Native `TextInput`의 UTF-16 selection/문자열 변경을 native bridge로 넘길 수 있는 Unicode-scalar edit range로 변환한다. selection 기반 삽입·대체와 selection이 맞지 않는 undo/redo·자동수정형 diff를 모두 다루며, malformed UTF-16에서는 bridge operation을 만들지 않는다.
+- 정상 TextInput 변경의 `EditorTextChange`는 `MarkdownWysiwygEditor`에서 `WritingEditorSurface`를 거쳐 `useWritingDraft.handleChangeText`까지 전달된다. P2/P4 저장소 연결 전이라 아직 native commit 호출에는 사용하지 않는다.
+- `src/components/MarkdownWysiwygEditor.tsx`의 자동 목록 변환은 위 어댑터를 사용한다. 따라서 surrogate pair 내부 selection이나 깨진 문자열 위에서 목록 변환용 slice를 만들지 않는다. 앱이 추가로 변환한 목록 본문은 현재 native operation으로 넘기지 않아 잘못된 CRDT range 생성을 피한다.
+- `npm run test:writing`에 `editorTextChange.test.ts`가 포함됐다. emoji 선택 대체, 결합문자 뒤 위치, 현재 selection 밖에서 발생한 emoji 삭제 undo, 자동수정/원격 반영형 diff, malformed UTF-16 거부를 확인했다.
 - `npm run typecheck` — 통과했다.
-- helper는 아직 실제 React Native editor/native bridge 경로에 연결되지 않았다. 따라서 IME 조합, selection, cursor 왕복, undo/redo 동작은 검증되지 않았다.
+- 아직 작은 `UITextView` adapter나 RN native hook으로 `markedTextRange`/조합 상태를 노출하지는 않았다. 따라서 한글 IME 조합 중 원격 화면 patch 지연, 실제 커서 anchor 왕복, 플랫폼 undo/redo 스택 보존은 P1 gate로 남아 있다.
 
 ### CloudKit Development CKAsset probe
 
@@ -59,7 +63,7 @@
 
 ## P1에 남은 통과 조건
 
-- UTF-16 range helper를 실제 React Native editor/native bridge 경로에 연결하고 한글 IME composition, 선택, 커서, undo/redo를 검증한다.
+- 한글 IME composition 상태를 native에서 노출하고, 조합 중 원격 화면 patch 지연, 선택·커서 anchor 왕복, undo/redo 스택 보존을 실기기에서 검증한다.
 - CKAsset 실측은 여러 번과 네트워크 조건별로 반복하되, CloudKit 지연 상한을 약속하지 않는다.
 
 위 조건을 통과하기 전에는 로컬 SQLite/outbox 구현(P2)을 시작하지 않는다.
