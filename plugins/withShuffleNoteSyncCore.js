@@ -1,6 +1,6 @@
 const fs = require('fs');
 const path = require('path');
-const { withDangerousMod, withEntitlementsPlist } = require('@expo/config-plugins');
+const { withDangerousMod, withEntitlementsPlist, withPodfileProperties } = require('@expo/config-plugins');
 
 const MARKER_START = '# @generated begin shufflenote-sync-core-package';
 const MARKER_END = '# @generated end shufflenote-sync-core-package';
@@ -13,6 +13,13 @@ def shufflenote_link_sync_core_package(installer)
 
   package_path = '../../packages/ShuffleNoteSyncCore'
   package_name = 'ShuffleNoteSyncCore'
+
+  target.frameworks_build_phase.files.delete_if do |build_file|
+    product_ref = build_file.respond_to?(:product_ref) ? build_file.product_ref : nil
+    matches = product_ref.respond_to?(:product_name) && product_ref.product_name == package_name
+    build_file.remove_from_project if matches
+    matches
+  end
 
   project.root_object.package_references.delete_if do |package_reference|
     display_name = package_reference.respond_to?(:display_name) ? package_reference.display_name.to_s : ''
@@ -27,15 +34,6 @@ def shufflenote_link_sync_core_package(installer)
   target.package_product_dependencies.delete_if do |dependency|
     matches = dependency.product_name == package_name
     dependency.remove_from_project if matches
-    matches
-  end
-
-  target.frameworks_build_phase.files.delete_if do |build_file|
-    product_ref = build_file.respond_to?(:product_ref) ? build_file.product_ref : nil
-    file_ref = build_file.respond_to?(:file_ref) ? build_file.file_ref : nil
-    matches = (product_ref.respond_to?(:product_name) && product_ref.product_name == package_name) ||
-      (product_ref.nil? && file_ref.nil?)
-    build_file.remove_from_project if matches
     matches
   end
 
@@ -68,16 +66,16 @@ function addHelper(contents) {
 }
 
 function addPostInstallCall(contents) {
-  if (/^\s*shufflenote_link_sync_core_package\(installer\)/m.test(contents)) {
-    return contents;
-  }
-
+  const withoutExistingCalls = contents.replace(/^\s*shufflenote_link_sync_core_package\(installer\)\n/gm, '');
   const postInstallPattern = /(post_install do \|installer\|\n)/;
-  if (!postInstallPattern.test(contents)) {
+  if (!postInstallPattern.test(withoutExistingCalls)) {
     throw new Error('Could not find Podfile post_install hook for ShuffleNoteSyncCore linkage');
   }
 
-  return contents.replace(postInstallPattern, '$1    shufflenote_link_sync_core_package(installer)\n');
+  return withoutExistingCalls.replace(
+    postInstallPattern,
+    '$1    shufflenote_link_sync_core_package(installer)\n'
+  );
 }
 
 function escapeRegExp(value) {
@@ -97,6 +95,17 @@ function withSyncCorePodfile(config) {
   ]);
 }
 
+function withReactNativeSourceBuild(config) {
+  return withPodfileProperties(config, (modConfig) => {
+    // React Native 0.83.6 prebuilt React.framework is missing Fabric debug
+    // symbols referenced by ExpoModulesCore/RNGestureHandler/RNScreens on the
+    // current Xcode 27 simulator link path. Building RN core from source keeps
+    // React-debug and React-rendererdebug in the app link set.
+    modConfig.modResults['ios.buildReactNativeFromSource'] = 'true';
+    return modConfig;
+  });
+}
+
 function withCloudKitEntitlement(config) {
   return withEntitlementsPlist(config, (modConfig) => {
     const key = 'com.apple.developer.icloud-services';
@@ -112,5 +121,5 @@ function withCloudKitEntitlement(config) {
 }
 
 module.exports = function withShuffleNoteSyncCore(config) {
-  return withSyncCorePodfile(withCloudKitEntitlement(config));
+  return withSyncCorePodfile(withCloudKitEntitlement(withReactNativeSourceBuild(config)));
 };
