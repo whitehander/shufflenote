@@ -21,6 +21,7 @@
 - `DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer xcodebuild -workspace ios/ShuffleNote.xcworkspace -scheme ShuffleNote -configuration Debug -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO ARCHS=arm64 ONLY_ACTIVE_ARCH=YES -quiet build` — 전체 iOS 앱 빌드 성공. 초기 C++ 링크 실패는 React Native prebuilt core에 debug 심볼 구현이 빠진 문제였고, config plugin이 source build를 고정한 뒤 해결됐다.
 - 연결된 `Mark‘s iPhone 16`에 Release 앱을 Apple Development identity와 기존 profile로 빌드하고 설치·실행했다. 서명 entitlement에는 `CloudDocuments`, `CloudKit`, `iCloud.com.whitehander.shufflenote`가 있고 profile은 해당 기기를 포함한다. profile은 Development와 Production 컨테이너 환경을 허용한다.
 - smoke method를 JS에서 일회 호출하도록 한 임시 Release 빌드는 설치 후 실행 시 signal 5로 종료했고 결과 로그를 얻지 못했다. 테스트 호출 코드와 JS binding은 작업 트리에서 제거했다. 종료 원인이 core 함수인지 호출 harness인지 확인되지 않아 iPhone smoke와 CloudKit read/write는 미검증으로 남긴다.
+- 별도 임시 UI harness로 iOS Simulator에서 native smoke method를 실제 호출했다. JSON 결과는 `success: true`, `didConverge: true`, `containsSeed: true`, `containsPhoneEdit: true`, `containsMacEdit: true`였고 최종 본문 `iPhone 초안 🌙 +phone +mac`이 표시됐다. 이는 simulator에서의 native bridge 실행, 양방향 CRDT merge 및 save/reload만 검증하며 실기기나 CloudKit 경로 증거는 아니다. harness는 소스에서 제거했다.
 
 ### CloudKit Development CKAsset probe
 
@@ -32,7 +33,7 @@
 
 ## P1에 남은 통과 조건
 
-- iOS 실기기에서 `runSyncCoreSmokeTest`를 실제 호출하고 signed CloudKit private database 작업을 검증한다.
+- iPhone 실기기에서 `runSyncCoreSmokeTest`를 재현하고 signed CloudKit private database 작업을 검증한다. 기존 일회 호출 Release는 signal 5로 끝났으며 원인은 조사 중이다.
 - iPhone과 Mac에서 같은 CRDT bytes를 교환해 두 방향 수렴·재실행을 확인한다.
 - React Native UTF-16 range 변환 및 한글 IME composition, 선택, 커서, undo/redo를 검증한다.
 - CKAsset 실측은 여러 번과 네트워크 조건별로 반복하되, CloudKit 지연 상한을 약속하지 않는다.
