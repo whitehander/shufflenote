@@ -29,7 +29,7 @@ final class ShuffleNoteSyncDocumentTests: XCTestCase {
       actor: ShuffleNoteSyncActor("actor-mac"),
       savedBytes: reloadedMac.save()
     )
-    try phoneAfterSecondRestart.insert("!", at: UInt64(try phoneAfterSecondRestart.text.utf16.count))
+    try phoneAfterSecondRestart.insert("!", at: UInt64(try phoneAfterSecondRestart.text.unicodeScalars.count))
     try macAfterSecondRestart.merge(phoneAfterSecondRestart)
     try phoneAfterSecondRestart.merge(macAfterSecondRestart)
     XCTAssertEqual(try phoneAfterSecondRestart.text, "one brave two world!")
@@ -61,7 +61,7 @@ final class ShuffleNoteSyncDocumentTests: XCTestCase {
     XCTAssertEqual(try phoneAfterRestart.text, "hello newworld")
   }
 
-  func testUtf16OffsetsPreserveUnicodeOnInsertDeleteReplaceAndMerge() throws {
+  func testUnicodeScalarOffsetsSurviveReloadAndPreserveUnicode() throws {
     let seedText = "A🌙가e\u{301}👨‍👩‍👧‍👦Z"
     let seed = try ShuffleNoteSyncDocument(actor: ShuffleNoteSyncActor("actor-seed"), text: seedText)
     let seedBytes = seed.save()
@@ -69,9 +69,9 @@ final class ShuffleNoteSyncDocumentTests: XCTestCase {
     var phone = try ShuffleNoteSyncDocument(actor: ShuffleNoteSyncActor("actor-phone"), savedBytes: seedBytes)
     var mac = try ShuffleNoteSyncDocument(actor: ShuffleNoteSyncActor("actor-mac"), savedBytes: seedBytes)
 
-    // UTF-16 offset 3 is immediately after A + the two-code-unit moon emoji.
-    try phone.insert("한", at: 3)
-    try mac.insert("日", at: 3)
+    // Scalar offset 2 is immediately after A + the moon emoji.
+    try phone.insert("한", at: 2)
+    try mac.insert("日", at: 2)
     try phone.merge(mac)
     try mac.merge(phone)
 
@@ -80,10 +80,10 @@ final class ShuffleNoteSyncDocumentTests: XCTestCase {
 
     XCTAssertEqual(try reloaded.text, try phone.text)
     XCTAssertTrue(try reloaded.text.hasPrefix("A🌙"))
-    XCTAssertTrue(try reloaded.text.contains("가한日e\u{301}👨‍👩‍👧‍👦Z"))
+    XCTAssertTrue(try reloaded.text.contains("한日가e\u{301}👨‍👩‍👧‍👦Z"))
 
-    // Delete the moon emoji as two UTF-16 code units, without splitting it.
-    try reloaded.delete(at: 1, length: 2)
+    // Delete the moon emoji as one Unicode scalar.
+    try reloaded.delete(at: 1, length: 1)
     XCTAssertFalse(try reloaded.text.contains("🌙"))
     XCTAssertTrue(try reloaded.text.contains("👨‍👩‍👧‍👦"))
 
