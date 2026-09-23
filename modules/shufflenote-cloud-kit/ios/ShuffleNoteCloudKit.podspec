@@ -22,6 +22,7 @@ Pod::Spec.new do |s|
   s.source_files = [
     "ShuffleNoteCloudKitModule.swift",
     "ShuffleNoteCloudRecords.swift",
+    "ShuffleNoteSyncCoreBridge.swift",
     "ShuffleNoteICloudDriveStore.swift",
     "ShuffleNoteMarkdownCodec.swift"
   ]

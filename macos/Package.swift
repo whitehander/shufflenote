@@ -10,9 +10,15 @@ let package = Package(
   products: [
     .executable(name: "ShuffleNoteMac", targets: ["ShuffleNoteMac"])
   ],
+  dependencies: [
+    .package(path: "../packages/ShuffleNoteSyncCore")
+  ],
   targets: [
     .executableTarget(
       name: "ShuffleNoteMac",
+      dependencies: [
+        .product(name: "ShuffleNoteSyncCore", package: "ShuffleNoteSyncCore")
+      ],
       linkerSettings: [
         .linkedLibrary("sqlite3")
       ]

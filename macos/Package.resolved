@@ -1,0 +1,15 @@
+{
+  "originHash" : "c720ea86fe478a9d8feb08aaec4de1f7d62b371145e502e4cca5f55430738856",
+  "pins" : [
+    {
+      "identity" : "automerge-swift",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/automerge/automerge-swift.git",
+      "state" : {
+        "revision" : "aa45d17ac92cef2b8ded63b47e65a28dc85e3418",
+        "version" : "0.7.2"
+      }
+    }
+  ],
+  "version" : 3
+}
