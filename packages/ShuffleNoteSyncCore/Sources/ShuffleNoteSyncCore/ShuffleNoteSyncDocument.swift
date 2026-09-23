@@ -25,7 +25,9 @@ public struct ShuffleNoteSyncDocument: Sendable {
   private var document: Document
 
   public init(actor: ShuffleNoteSyncActor, text: String = "") throws {
-    let document = Document(textEncoding: .utf8)
+    // React Native TextInput reports UTF-16 offsets. Keep new documents in the
+    // same index space so adapters do not mix grapheme, scalar, and byte counts.
+    let document = Document(textEncoding: .utf16)
     document.actor = try actor.automergeActorID()
     _ = try document.putObject(obj: ObjId.ROOT, key: "text", ty: .Text)
     self.document = document
@@ -51,6 +53,7 @@ public struct ShuffleNoteSyncDocument: Sendable {
     }
   }
 
+  /// Inserts at a UTF-16 code-unit offset, matching React Native TextInput.
   public mutating func insert(_ text: String, at index: UInt64) throws {
     guard let textObjectId = try textObjectId() else {
       throw ShuffleNoteSyncCoreError.missingTextObject
@@ -58,6 +61,7 @@ public struct ShuffleNoteSyncDocument: Sendable {
     try document.spliceText(obj: textObjectId, start: index, delete: 0, value: text)
   }
 
+  /// Deletes a range measured in UTF-16 code units.
   public mutating func delete(at index: UInt64, length: Int64) throws {
     guard let textObjectId = try textObjectId() else {
       throw ShuffleNoteSyncCoreError.missingTextObject
@@ -66,7 +70,7 @@ public struct ShuffleNoteSyncDocument: Sendable {
   }
 
   public mutating func replaceText(with text: String) throws {
-    let currentCount = try UInt64(self.text.count)
+    let currentCount = try UInt64(self.text.utf16.count)
     guard let textObjectId = try textObjectId() else {
       throw ShuffleNoteSyncCoreError.missingTextObject
     }

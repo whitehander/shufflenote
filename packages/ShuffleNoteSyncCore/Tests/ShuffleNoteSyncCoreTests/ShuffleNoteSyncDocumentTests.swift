@@ -12,18 +12,28 @@ final class ShuffleNoteSyncDocumentTests: XCTestCase {
     try phone.insert(" brave", at: 3)
     try mac.insert(" world", at: 7)
 
-    var reloadedPhone = try ShuffleNoteSyncDocument(
-      actor: ShuffleNoteSyncActor("actor-phone-restart"),
-      savedBytes: phone.save()
-    )
-    let reloadedMac = try ShuffleNoteSyncDocument(
-      actor: ShuffleNoteSyncActor("actor-mac-restart"),
-      savedBytes: mac.save()
-    )
+    var reloadedPhone = try ShuffleNoteSyncDocument(actor: ShuffleNoteSyncActor("actor-phone"), savedBytes: phone.save())
+    var reloadedMac = try ShuffleNoteSyncDocument(actor: ShuffleNoteSyncActor("actor-mac"), savedBytes: mac.save())
 
     try reloadedPhone.merge(reloadedMac)
+    try reloadedMac.merge(reloadedPhone)
 
     XCTAssertEqual(try reloadedPhone.text, "one brave two world")
+    XCTAssertEqual(try reloadedMac.text, try reloadedPhone.text)
+
+    var phoneAfterSecondRestart = try ShuffleNoteSyncDocument(
+      actor: ShuffleNoteSyncActor("actor-phone"),
+      savedBytes: reloadedPhone.save()
+    )
+    var macAfterSecondRestart = try ShuffleNoteSyncDocument(
+      actor: ShuffleNoteSyncActor("actor-mac"),
+      savedBytes: reloadedMac.save()
+    )
+    try phoneAfterSecondRestart.insert("!", at: UInt64(try phoneAfterSecondRestart.text.utf16.count))
+    try macAfterSecondRestart.merge(phoneAfterSecondRestart)
+    try phoneAfterSecondRestart.merge(macAfterSecondRestart)
+    XCTAssertEqual(try phoneAfterSecondRestart.text, "one brave two world!")
+    XCTAssertEqual(try macAfterSecondRestart.text, try phoneAfterSecondRestart.text)
   }
 
   func testDeletionReplacementAndRestartConvergeDeterministically() throws {
@@ -38,11 +48,11 @@ final class ShuffleNoteSyncDocumentTests: XCTestCase {
     try mac.insert("new", at: 6)
 
     var phoneAfterRestart = try ShuffleNoteSyncDocument(
-      actor: ShuffleNoteSyncActor("actor-phone-restart"),
+      actor: ShuffleNoteSyncActor("actor-phone"),
       savedBytes: phone.save()
     )
     let macAfterRestart = try ShuffleNoteSyncDocument(
-      actor: ShuffleNoteSyncActor("actor-mac-restart"),
+      actor: ShuffleNoteSyncActor("actor-mac"),
       savedBytes: mac.save()
     )
 
@@ -51,26 +61,31 @@ final class ShuffleNoteSyncDocumentTests: XCTestCase {
     XCTAssertEqual(try phoneAfterRestart.text, "hello newworld")
   }
 
-  func testUtf8SavedMergedBytesReloadWithSameText() throws {
-    let seedText = "기본 🌙"
-    let insertionIndex = UInt64(seedText.count)
+  func testUtf16OffsetsPreserveUnicodeOnInsertDeleteReplaceAndMerge() throws {
+    let seedText = "A🌙가e\u{301}👨‍👩‍👧‍👦Z"
     let seed = try ShuffleNoteSyncDocument(actor: ShuffleNoteSyncActor("actor-seed"), text: seedText)
     let seedBytes = seed.save()
 
     var phone = try ShuffleNoteSyncDocument(actor: ShuffleNoteSyncActor("actor-phone"), savedBytes: seedBytes)
     var mac = try ShuffleNoteSyncDocument(actor: ShuffleNoteSyncActor("actor-mac"), savedBytes: seedBytes)
 
-    try phone.insert(" A", at: insertionIndex)
-    try mac.insert(" B", at: insertionIndex)
+    // UTF-16 offset 3 is immediately after A + the two-code-unit moon emoji.
+    try phone.insert("한", at: 3)
+    try mac.insert("日", at: 3)
     try phone.merge(mac)
+    try mac.merge(phone)
 
-    let mergedText = try phone.text
+    XCTAssertEqual(try phone.text, try mac.text)
     var reloaded = try ShuffleNoteSyncDocument(actor: ShuffleNoteSyncActor("actor-reader"), savedBytes: phone.save())
 
-    XCTAssertEqual(try reloaded.text, mergedText)
-    XCTAssertTrue(try reloaded.text.contains(seedText))
-    XCTAssertTrue(try reloaded.text.contains("A"))
-    XCTAssertTrue(try reloaded.text.contains("B"))
+    XCTAssertEqual(try reloaded.text, try phone.text)
+    XCTAssertTrue(try reloaded.text.hasPrefix("A🌙"))
+    XCTAssertTrue(try reloaded.text.contains("가한日e\u{301}👨‍👩‍👧‍👦Z"))
+
+    // Delete the moon emoji as two UTF-16 code units, without splitting it.
+    try reloaded.delete(at: 1, length: 2)
+    XCTAssertFalse(try reloaded.text.contains("🌙"))
+    XCTAssertTrue(try reloaded.text.contains("👨‍👩‍👧‍👦"))
 
     try reloaded.replaceText(with: "수정 ✅")
     XCTAssertEqual(try reloaded.text, "수정 ✅")
