@@ -39,7 +39,18 @@
             "NSUbiquitousContainerSupportedFolderLevels": "Any"
           }
         },
-        "SHUFFLENOTE_ICLOUD_CONTAINER_ID": "iCloud.com.whitehander.shufflenote"
+        "SHUFFLENOTE_ICLOUD_CONTAINER_ID": "iCloud.com.whitehander.shufflenote",
+        "UIApplicationSceneManifest": {
+          "UIApplicationSupportsMultipleScenes": false,
+          "UISceneConfigurations": {
+            "UIWindowSceneSessionRoleApplication": [
+              {
+                "UISceneConfigurationName": "Default Configuration",
+                "UISceneDelegateClassName": "$(PRODUCT_MODULE_NAME).SceneDelegate"
+              }
+            ]
+          }
+        }
       },
       "bundleIdentifier": "com.whitehander.shufflenote"
     },

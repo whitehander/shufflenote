@@ -120,6 +120,101 @@ function withCloudKitEntitlement(config) {
   });
 }
 
+function withSceneLifecycleAppDelegate(config) {
+  return withDangerousMod(config, [
+    'ios',
+    async (modConfig) => {
+      const appDelegatePath = path.join(modConfig.modRequest.platformProjectRoot, modConfig.modRequest.projectName, 'AppDelegate.swift');
+      const current = fs.readFileSync(appDelegatePath, 'utf8');
+      const next = patchSceneLifecycleAppDelegate(current);
+      fs.writeFileSync(appDelegatePath, next);
+      return modConfig;
+    },
+  ]);
+}
+
+function patchSceneLifecycleAppDelegate(contents) {
+  const launchBlock = `#if os(iOS) || os(tvOS)
+    window = UIWindow(frame: UIScreen.main.bounds)
+    factory.startReactNative(
+      withModuleName: "main",
+      in: window,
+      launchOptions: launchOptions)
+#endif`;
+
+  const sceneBlock = `#if os(iOS) || os(tvOS)
+    initialLaunchOptions = launchOptions
+#endif`;
+
+  let next = contents;
+  if (next.includes(launchBlock)) {
+    next = next.replace(launchBlock, sceneBlock);
+  }
+
+  if (!next.includes(sceneBlock)) {
+    throw new Error('Could not replace AppDelegate window launch block for scene lifecycle patch');
+  }
+
+  if (!next.includes('var initialLaunchOptions: [UIApplication.LaunchOptionsKey: Any]?')) {
+    next = next.replace(
+      '  var reactNativeFactory: RCTReactNativeFactory?\n',
+      '  var reactNativeFactory: RCTReactNativeFactory?\n  var initialLaunchOptions: [UIApplication.LaunchOptionsKey: Any]?\n'
+    );
+  }
+
+  const startMethod = `  func startReactNative(in window: UIWindow) {
+    guard let factory = reactNativeFactory else {
+      preconditionFailure("React Native factory must be initialized before a scene connects.")
+    }
+
+    self.window = window
+    factory.startReactNative(
+      withModuleName: "main",
+      in: window,
+      launchOptions: initialLaunchOptions)
+  }
+
+`;
+
+  if (!next.includes('func startReactNative(in window: UIWindow)')) {
+    next = next.replace('  // Linking API\n', `${startMethod}  // Linking API\n`);
+  }
+
+  const sceneDelegate = `
+class SceneDelegate: UIResponder, UIWindowSceneDelegate {
+  var window: UIWindow?
+
+  func scene(
+    _ scene: UIScene,
+    willConnectTo session: UISceneSession,
+    options connectionOptions: UIScene.ConnectionOptions
+  ) {
+    guard let windowScene = scene as? UIWindowScene,
+      let appDelegate = UIApplication.shared.delegate as? AppDelegate else {
+      return
+    }
+
+    let window = UIWindow(windowScene: windowScene)
+    self.window = window
+    appDelegate.startReactNative(in: window)
+  }
+}
+
+`;
+
+  if (!next.includes('class SceneDelegate: UIResponder, UIWindowSceneDelegate')) {
+    const delegateIndex = next.indexOf('\nclass ReactNativeDelegate:');
+    if (delegateIndex === -1) {
+      throw new Error('Could not find ReactNativeDelegate in AppDelegate.swift for scene lifecycle patch');
+    }
+    next = `${next.slice(0, delegateIndex)}\n${sceneDelegate}${next.slice(delegateIndex + 1)}`;
+  }
+
+  return next;
+}
+
 module.exports = function withShuffleNoteSyncCore(config) {
-  return withSyncCorePodfile(withCloudKitEntitlement(withReactNativeSourceBuild(config)));
+  return withSceneLifecycleAppDelegate(
+    withSyncCorePodfile(withCloudKitEntitlement(withReactNativeSourceBuild(config)))
+  );
 };
