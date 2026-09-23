@@ -37,6 +37,9 @@ without Automerge Repo or any networking component.
   The generated iOS project must link this package through reproducible Expo
   prebuild configuration; that integration is under P1 verification and must
   pass a generated native target build before app code can rely on it.
-- No CloudKit write, private database read, entitlement, provisioning profile,
-  account switching, CKAsset size, or phone-to-Mac convergence test is performed
-  in P1.
+- A separate one-off macOS probe used a Development-signed app to round-trip
+  CKAssets through the private database at 1 KB, 64 KB, and 1 MB and observe a
+  stale-write conflict. See `docs/sync/p1-technical-validation.md` for its
+  limits and measurements. It did not exercise this app's coordinator.
+- iPhone signed-device CloudKit access, account switching, and phone-to-Mac app
+  convergence have not been tested.

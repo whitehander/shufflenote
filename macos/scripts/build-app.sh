@@ -3,7 +3,7 @@ set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 PROJECT_DIR="$(cd "$ROOT_DIR/.." && pwd)"
-APP_DIR="$ROOT_DIR/build/ShuffleNote.app"
+APP_DIR="${SHUFFLENOTE_APP_DIR:-$ROOT_DIR/build/ShuffleNote.app}"
 EXECUTABLE="$ROOT_DIR/.build/release/ShuffleNoteMac"
 DEVELOPMENT_ENTITLEMENTS="$ROOT_DIR/ShuffleNoteMac.entitlements"
 APP_STORE_ENTITLEMENTS="$ROOT_DIR/ShuffleNoteMac.AppStore.entitlements"
@@ -77,6 +77,7 @@ profile_matches() {
   local application_identifier
   local platforms
   local containers
+  local cloudkit_environments
   local icloud_services
   local name
   local devices
@@ -106,10 +107,20 @@ profile_matches() {
   )"
   [[ "$containers" == *"$CLOUDKIT_CONTAINER_IDENTIFIER"* ]] || return 1
 
+  cloudkit_environments="$(
+    /usr/libexec/PlistBuddy -c "Print :Entitlements:com.apple.developer.icloud-container-environment" "$profile_plist" 2>/dev/null || true
+  )"
+  if [[ "$SHUFFLENOTE_SIGNING_MODE" == "app-store" ]]; then
+    [[ "$cloudkit_environments" == *"Production"* ]] || return 1
+  else
+    [[ "$cloudkit_environments" == *"Development"* ]] || return 1
+  fi
+
   icloud_services="$(
     /usr/libexec/PlistBuddy -c "Print :Entitlements:com.apple.developer.icloud-services" "$profile_plist" 2>/dev/null || true
   )"
-  [[ "$icloud_services" == *"CloudDocuments"* || "$icloud_services" == *"*"* ]]
+  [[ "$icloud_services" == *"*"* ||
+    ( "$icloud_services" == *"CloudDocuments"* && "$icloud_services" == *"CloudKit"* ) ]]
 }
 
 find_matching_profile() {
@@ -251,18 +262,30 @@ if [[ "$SHUFFLENOTE_ENABLE_ICLOUD_SIGNING" == "1" ]]; then
     /usr/libexec/PlistBuddy -c "Print :com.apple.developer.icloud-services" "$SIGNED_ENTITLEMENTS_PLIST" 2>/dev/null ||
       true
   )"
+  SIGNED_CLOUDKIT_ENVIRONMENT="$(
+    /usr/libexec/PlistBuddy -c "Print :com.apple.developer.icloud-container-environment" "$SIGNED_ENTITLEMENTS_PLIST" 2>/dev/null ||
+      true
+  )"
   rm -f "$SIGNED_ENTITLEMENTS_PLIST"
 
+  EXPECTED_CLOUDKIT_ENVIRONMENT="Development"
+  if [[ "$SHUFFLENOTE_SIGNING_MODE" == "app-store" ]]; then
+    EXPECTED_CLOUDKIT_ENVIRONMENT="Production"
+  fi
+
   if [[ "$SIGNED_ICLOUD_CONTAINERS" != *"$CLOUDKIT_CONTAINER_IDENTIFIER"* ||
-        "$SIGNED_ICLOUD_SERVICES" != *"CloudDocuments"* ]]; then
+        "$SIGNED_ICLOUD_SERVICES" != *"CloudDocuments"* ||
+        "$SIGNED_ICLOUD_SERVICES" != *"CloudKit"* ||
+        "$SIGNED_CLOUDKIT_ENVIRONMENT" != "$EXPECTED_CLOUDKIT_ENVIRONMENT" ]]; then
     cat >&2 <<EOF
-Signed app is missing the required iCloud Drive entitlements.
-Expected container $CLOUDKIT_CONTAINER_IDENTIFIER and service CloudDocuments.
+Signed app is missing the required iCloud Drive or CloudKit entitlements/environment.
+Expected container $CLOUDKIT_CONTAINER_IDENTIFIER, services CloudDocuments and CloudKit,
+and CloudKit environment $EXPECTED_CLOUDKIT_ENVIRONMENT.
 EOF
     exit 1
   fi
 
-  echo "iCloud service: CloudDocuments"
+  echo "iCloud services: CloudDocuments, CloudKit ($EXPECTED_CLOUDKIT_ENVIRONMENT)"
 fi
 
 echo "$APP_DIR"

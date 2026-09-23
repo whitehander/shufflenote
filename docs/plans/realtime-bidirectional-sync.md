@@ -1,7 +1,7 @@
 # 폰–맥 iCloud 전용 양방향 동기화 계획
 
 - 개정일: 2026-09-23
-- 상태: **계획만 작성. 앱 구현·라이브러리 설치·Apple 설정 변경·배포·실데이터 변경은 실행하지 않음.**
+- 상태: **구현 진행 중. P0 계약과 P1 기술 검증 일부를 완료했으며 P2는 시작하지 않음.**
 - 이 개정판은 이전 WebSocket/자체 서버 계획을 대체한다. 후속 구현 담당은 Luna 모델 에이전트다.
 - 사용자 확정 조건: 운영 서버 없이 로컬 저장소와 사용자의 iCloud 계정만 이용한다. 짧은 지연을 허용하며 문자 추가/수정/삭제, 본문 비우기, 문서 생성/삭제가 양방향으로 정확히 수렴해야 한다.
 
@@ -213,6 +213,14 @@ Mac 본창/빠른 입력 → 공통 Swift SyncCore → Mac SQLite
 | P9 기본 경로 전환 | `src/services/iCloudDrive*`, 현재 Drive/CloudKit 서비스 factory, 설정 안내/문서 | P8 통과 후 신규 writer 기본 활성화. importer/export 유지. 자체 서버/로그인 의존 0개 확인 |
 
 P1~P8은 기능 플래그/합성 데이터/개발용 계정으로 먼저 검증한다. 실제 사용자 자료 이전 전에 백업과 dry run 결과를 확인한다. 공통 코어·schema는 한 Luna 에이전트가 소유한다. 계약 확정 뒤 iPhone/Mac 연결은 독립 Luna 에이전트에 병렬 배정할 수 있으며 공통 계약 수정은 상위에 보고한다.
+
+#### 실행 현황 (2026-09-24)
+
+- P0 계약/fixture는 완료했다. P1에서 Automerge Swift `0.7.2` 패키지, macOS 의존성, iOS Expo prebuild 링크 및 native smoke-test 진입점을 추가했다.
+- SyncCore는 양방향 독립 편집 merge/save/reload와 한글·결합문자·이모지 Unicode-scalar 범위 테스트를 통과했다. Automerge Swift saved bytes는 text-encoding 선택을 보존하지 않고 재로드가 Unicode scalar 기본값을 쓰므로 코어 인덱스 계약을 Unicode scalar로 고정했다. iOS UTF-16 range 변환은 P4 어댑터의 미완료 작업이다.
+- iOS `ShuffleNoteCloudKit` Pod 타깃은 생성 workspace에서 SwiftPM 코어를 링크해 빌드했다. 전체 앱 타깃은 이후 기존 React Native/Expo C++ 심볼 링크 단계에서 실패해 설치·실행 검증은 하지 않았다.
+- macOS 최소 지원은 패키지 선언에서 macOS 13으로 유지한다. 로컬 macOS 테스트와 개발 서명된 CloudKit probe 앱 빌드를 확인했다. Development private database에서 1 KB/64 KB/1 MB CKAsset 왕복과 stale-record 충돌 거부를 확인했으며 테스트 zone을 삭제했다. 1회 개발 환경 측정은 성능 보장이 아니다.
+- 따라서 P1은 **부분 완료**다. iPhone 실기기/서명된 iOS CloudKit 작업, iOS↔Mac 수렴, IME·선택·cursor·undo 경로, 전체 앱 실행이 남아 있으며 이 항목을 통과하기 전 P2의 SQLite 코어 구현을 시작하지 않는다. 상세 결과는 `docs/sync/p1-technical-validation.md`에 기록한다.
 
 P1의 실제 CloudKit POC 전에 개발 환경에서 양쪽 CloudKit capability/profile/동일 container 연결을 확보한다. P6는 이 선행 설정을 반복하는 단계가 아니라 Production 검증, 계정 전환, 상태 UI를 마무리하는 단계다. 외부 개발자 계정 설정 접근이 막히면 로컬 코어 검증은 계속하되 P1의 CloudKit 부분을 미완료로 남기고 실제 전송 검증 완료를 주장하지 않는다.
 

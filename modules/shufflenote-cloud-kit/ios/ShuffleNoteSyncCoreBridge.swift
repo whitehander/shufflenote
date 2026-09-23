@@ -24,27 +24,41 @@ enum ShuffleNoteSyncCoreBridge {
     try mac.insert(" +mac", at: insertionIndex)
 
     var reloadedPhone = try ShuffleNoteSyncDocument(
-      actor: ShuffleNoteSyncActor("ios-smoke-phone-restart"),
+      actor: ShuffleNoteSyncActor("ios-smoke-phone"),
       savedBytes: phone.save()
     )
-    let reloadedMac = try ShuffleNoteSyncDocument(
-      actor: ShuffleNoteSyncActor("ios-smoke-mac-restart"),
+    var reloadedMac = try ShuffleNoteSyncDocument(
+      actor: ShuffleNoteSyncActor("ios-smoke-mac"),
       savedBytes: mac.save()
     )
 
     try reloadedPhone.merge(reloadedMac)
+    try reloadedMac.merge(reloadedPhone)
     let mergedText = try reloadedPhone.text
     let reloadedMerged = try ShuffleNoteSyncDocument(
       actor: ShuffleNoteSyncActor("ios-smoke-reader"),
       savedBytes: reloadedPhone.save()
     )
+    let didConverge = try mergedText == reloadedMac.text && mergedText == reloadedMerged.text
+    let containsSeed = mergedText.contains(seedText)
+    let containsPhoneEdit = mergedText.contains("+phone")
+    let containsMacEdit = mergedText.contains("+mac")
+
+    guard didConverge && containsSeed && containsPhoneEdit && containsMacEdit else {
+      throw NSError(
+        domain: "ShuffleNoteSyncCoreBridge",
+        code: 1,
+        userInfo: [NSLocalizedDescriptionKey: "Automerge save/reload/symmetric-merge smoke test did not converge"]
+      )
+    }
 
     return [
       "success": true,
       "text": try reloadedMerged.text,
-      "containsSeed": mergedText.contains(seedText),
-      "containsPhoneEdit": mergedText.contains("+phone"),
-      "containsMacEdit": mergedText.contains("+mac"),
+      "didConverge": didConverge,
+      "containsSeed": containsSeed,
+      "containsPhoneEdit": containsPhoneEdit,
+      "containsMacEdit": containsMacEdit,
     ]
   }
 }
