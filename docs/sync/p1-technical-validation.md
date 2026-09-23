@@ -47,9 +47,18 @@
 - 측정 결과 JSON의 시각은 `2026-09-23T22:52:48Z`이며, 이는 현지 `2026-09-24 07:52:48 KST`다. 이는 단일 기기에서의 signed private DB/CKAsset read-write 증거이며 iOS↔Mac 수렴이나 동기화 지연 성능을 증명하지 않는다.
 - 임시 CloudKit harness를 제거한 뒤 안정 Release 앱을 다시 빌드·설치·실행했다. 검증 JSON `p1-cloudkit-smoke-result.json`과 `p1-sync-core-smoke-result.json`은 앱 Documents에 남아 있다. 기존 노트 DB나 사용자 문서는 수정하지 않았다.
 
+### iPhone↔Mac CloudKit CRDT exchange probe
+
+- 같은 Apple Development container `iCloud.com.whitehander.shufflenote`의 private database에서 무작위 test zone `P1CRDTConvergence-cb925284-82d6-4e28-9f1a-b3aac7e5b8d2`와 문서 `p1doc-cb925284-82d6-4e28-9f1a-b3aac7e5b8d2`를 사용했다. record type은 임시 `P1CRDTDocument`였고 payload는 실제 `ShuffleNoteSyncCore` Automerge saved bytes를 `CKAsset`으로 저장했다.
+- Mac prepare phase가 공통 seed와 독립 Mac edit를 생성해 CloudKit에 저장했다. `seedText`는 `P1 seed 🌙 cb925284-82d6-4e28-9f1a-b3aac7e5b8d2`, `macText`는 같은 seed에 `+mac`을 추가한 문자열이었다. hash는 `seedBytesHash: 41c79db606f13e73`, `macBytesHash: c0ea2c99fe47d88d`였다.
+- iPhone 16 Release 앱을 임시 hook 포함 상태로 빌드·설치한 뒤 launch 직전에 `devicectl list devices`로 `Mark‘s iPhone 16` state가 `available (paired)`임을 확인했다. 첫 launch 시도는 `--environment-variables` 형식을 잘못 전달해 devicectl `DecodingError`가 난 것이며 앱 실행 증거로 보지 않는다. `DEVICECTL_CHILD_` 환경변수 방식으로 재시도한 launch는 `Launched application with com.whitehander.shufflenote bundle identifier.`를 반환했다.
+- iPhone phase는 CloudKit에서 seed/Mac CKAsset bytes를 읽고 seed에서 독립 phone edit를 만든 뒤 phone bytes와 phone-merged bytes를 다시 CloudKit에 저장했다. 회수한 `p1-crdt-phone-result.json`은 `ok: true`, `accountStatus: available`, `containsSeed/containsPhoneEdit/containsMacEdit: true`, `phoneMergedReloadTextMatches: true`였다. `phoneText`는 `... +phone`, `phoneMergedText`는 `... +phone +mac`였다. hash는 `phoneBytesHash: 59fe2ccfc38c8efa`, `phoneMergedBytesHash: 29b0ac8324eb9324`였다.
+- Mac finalize phase는 iPhone이 저장한 phone/phone-merged CKAsset bytes를 다시 읽고 Mac 쪽 문서를 재로드한 뒤 phone 문서와 merge했다. 결과는 `ok: true`, `didConverge: true`, `containsSeed/containsPhoneEdit/containsMacEdit: true`, `macMergedReloadTextMatches: true`였고 `macMergedText`와 `phoneMergedText`가 모두 `P1 seed 🌙 cb925284-82d6-4e28-9f1a-b3aac7e5b8d2 +phone +mac`로 일치했다.
+- Mac finalize가 같은 phase에서 테스트 zone을 삭제했고 결과 JSON의 `zoneDeleted`가 `true`였다. 임시 harness source는 결과 수집 후 제거했다. Automerge heads/state는 현재 `ShuffleNoteSyncCore` public API가 노출하지 않아서 직접 기록하지 못했고, 저장 bytes hash와 save/reload 후 text 일치로 재시작 수렴을 확인했다.
+- 이 probe는 실제 양쪽 앱/기기에서 동일 CloudKit private DB를 거친 CRDT byte 교환과 대칭 merge/reload 수렴 증거다. 반복 지연 측정, 네트워크 장애, push delivery, production container, 실제 editor 입력 경로는 검증하지 않았다.
+
 ## P1에 남은 통과 조건
 
-- iPhone과 Mac에서 같은 CRDT bytes를 CloudKit으로 교환해 두 방향 수렴·재실행을 확인한다. 현재 iPhone private DB CKAsset 단일 기기 왕복만 확인됐다.
 - UTF-16 range helper를 실제 React Native editor/native bridge 경로에 연결하고 한글 IME composition, 선택, 커서, undo/redo를 검증한다.
 - CKAsset 실측은 여러 번과 네트워크 조건별로 반복하되, CloudKit 지연 상한을 약속하지 않는다.
 
