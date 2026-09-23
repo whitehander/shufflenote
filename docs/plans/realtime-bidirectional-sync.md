@@ -1,221 +1,267 @@
-# 폰–맥 실시간 양방향 동기화 전환 계획
+# 폰–맥 iCloud 전용 양방향 동기화 계획
 
-- 작성일: 2026-09-23
-- 조사 기준: `4a8dcf4`, 작업 시작 시 Git 변경 없음
-- 상태: **계획만 작성. 구현·의존성 설치·서버 생성·배포·실기기 변경은 실행하지 않음.**
-- 후속 구현 담당: Luna 모델 에이전트. 아래 단계를 순서대로 실행하며 각 단계의 증거를 남긴다.
-- 목표: 문서 생성, 본문 문자 추가/수정/삭제, 본문 전체 비우기, 문서 삭제가 iPhone과 Mac 사이에 빠르고 일관되게 반영된다. Markdown은 내보내기 용도로 유지할 수 있으나 동기화 원본일 필요는 없다.
+- 개정일: 2026-09-23
+- 상태: **계획만 작성. 앱 구현·라이브러리 설치·Apple 설정 변경·배포·실데이터 변경은 실행하지 않음.**
+- 이 개정판은 이전 WebSocket/자체 서버 계획을 대체한다. 후속 구현 담당은 Luna 모델 에이전트다.
+- 사용자 확정 조건: 운영 서버 없이 로컬 저장소와 사용자의 iCloud 계정만 이용한다. 짧은 지연을 허용하며 문자 추가/수정/삭제, 본문 비우기, 문서 생성/삭제가 양방향으로 정확히 수렴해야 한다.
 
-## 1. 결론과 선택
+## 1. 최종 권장안
 
-**Automerge CRDT + 인증된 WebSocket 서버 + 로컬 SQLite 영속 저장**을 권장한다. CRDT는 양쪽의 문자 편집 이력을 병합하는 방식이다. 단순히 더 늦게 저장한 문서 전체로 덮어쓰지 않는다.
+**로컬 SQLite + CloudKit private database + 공통 Swift 동기화 코어**로 전환한다. 사용자는 기기의 기존 iCloud 계정을 그대로 사용한다. 자체 서버, 별도 앱 계정, Sign in with Apple, WebSocket, Firebase, PostgreSQL, 호스팅은 도입하지 않는다.
 
-iOS는 기존 Expo 네이티브 모듈 경로를 확장하고 macOS는 Swift 코드에서 동일한 Swift 동기화 코어를 사용한다. UI 프레임워크를 바꾸거나 에디터 전체를 웹으로 옮기지 않는다. 서버는 TypeScript/Node와 PostgreSQL을 기본안으로 한다. 동기화 포맷은 Automerge 바이너리이며, Markdown 파일은 실시간 전송 경로에서 분리한다.
+Drafts 공식 문서도 파일 동기화가 아니라 CloudKit을 사용한다고 설명한다. 이 계획은 같은 저장·전송 방향을 따른다. Drafts의 비공개 내부 구현, 충돌 알고리즘, 지연 수치를 안다고 가정하지 않는다. [Drafts iCloud Sync](https://docs.getdrafts.com/docs/settings/sync)
 
-이 안에는 새 라이브러리, 서버 운영, 동일 사용자 식별을 위한 로그인, 개인정보 안내 변경이 필요하다. 현재 설치된 의존성만으로는 문자 단위 충돌 병합과 지속 연결 서버를 제공할 수 없어 추가를 제안한다. **현재 이 문서는 그 도입을 실행하거나 승인한 것으로 간주하지 않는다.** 후속 구현 승인 시 로컬 구현 범위를 정하고, 실제 호스팅·비용·Apple 로그인 설정·외부 배포는 구체적인 산출물 검토 후 별도로 확정한다.
+- **로컬:** 입력을 먼저 SQLite에 기록한다. 오프라인이나 iCloud 오류에도 기록·편집을 계속한다.
+- **iCloud:** `iCloud.com.whitehander.shufflenote` 컨테이너의 사용자별 private database에 문서 레코드를 저장한다.
+- **전송:** CloudKit 변경 구독 알림 + 변경 토큰 기반 증분 가져오기 + 활성 앱의 제한적인 보완 조회를 사용한다.
+- **충돌:** 문서 본문은 로컬 Automerge CRDT로 병합한다. CRDT 바이너리를 CloudKit 레코드의 CKAsset으로 교환한다. Automerge는 기기 안에서 동작하는 라이브러리이며 별도 서버가 필요하지 않다.
+- **삭제:** 파일이나 레코드를 바로 없애는 대신 같은 문서 레코드에 삭제 표식을 남겨 오래된 기기의 재업로드를 막는다.
+- **Markdown:** 내보내기와 기존 데이터 가져오기에만 사용한다. Finder에서 파일을 고치는 동작은 새 동기화 대상이 아니다.
 
-### 비교
+본문 전체의 최종 수정 시각만 비교하면 오프라인/동시 편집을 조용히 잃을 수 있다. 기존 의존성에 문자 병합 엔진이 없어 Automerge Swift 추가를 제안한다. CloudKit이 텍스트를 자동 병합하는 것은 아니다. 라이브러리 호환성과 CKAsset 전송 비용은 P1에서 먼저 검증한다. 실패 시 마지막 문서 덮어쓰기로 품질을 낮춰 진행하지 않는다.
 
-| 방식 | 입력 직후 반영 | 같은 문서 동시 편집 | 삭제/오프라인 | 판단 |
-|---|---|---|---|---|
-| iCloud Drive 주기 단축 | 파일 업로드·다운로드 일정에 계속 의존 | 현재 전체 문서 비교로는 편집 유실 가능 | 별도 삭제 기록 필요 | 근본 대안으로 부적합 |
-| CloudKit + CKSyncEngine | 자동 실행은 시스템 스케줄러에 의존; 명시적 요청은 가능 | 문자 병합은 별도 구현 필요 | Apple 생태계와 잘 맞지만 복구 설계 필요 | 서버를 원하지 않을 때 차선책. 동일 실시간 목표를 약속하지 않음 |
-| Firestore 등 실시간 DB에 본문 전체 저장 | 실시간 리스너 사용 가능 | 최종 쓰기 우선만으로 동시 편집 보존 불가 | 삭제·재시도 정책 필요 | 전송 수단만 바꾸는 것으로 부족 |
-| Yjs + WebSocket | 목표에 적합 | 문자 CRDT 지원 | 영속 저장·삭제 계약 필요 | 좋은 대안이나 현재 Swift Mac에 별도 런타임/바인딩 필요 |
-| **Automerge + WebSocket** | **활성 연결 중 빠른 변경 전송** | **동일 CRDT 엔진으로 병합** | **영속 큐·삭제 원장 추가** | **현재 Apple 네이티브 구성에 맞는 권장안** |
+### 플랫폼 선택: macOS 13 유지
 
-위 판단은 제품 적합성에 대한 설계 판단이다. 아직 이 프로젝트에서 라이브러리 연결이나 성능을 실증하지 않았다. Automerge 공식 Swift 바인딩은 Apple 네이티브 앱과 다른 언어 구현 사이의 협업을 지원한다. CloudKit 자동 동기화의 스케줄러 의존, Firestore의 동일 문서 오프라인 충돌 정책, Yjs의 변경 병합 특성은 [공식 출처](#10-공식-출처)에서 확인했다.
+현재 `macos/Package.swift`는 macOS 13을 지원한다. 설치된 Apple SDK에서 CKSyncEngine은 iOS 17/macOS 14 이상이다. 기존 지원 버전을 임의로 올리지 않도록 이번 기본안은 **CKFetchRecordZoneChangesOperation + CKModifyRecordsOperation 기반 공통 코어**로 고정한다. CKSyncEngine 경로와 구형 경로를 동시에 만드는 이중 구현은 하지 않는다.
 
-## 2. 현재 코드에서 확인한 문제
+기존 CloudKit API를 재사용하되 영속 큐, 토큰 적용 순서, 재시도, 충돌 처리는 새 계약에 맞춘다. 추후 최소 OS를 올리기로 별도 결정하면 CKSyncEngine을 평가할 수 있다. [Apple CKSyncEngine 샘플](https://github.com/apple/sample-cloudkit-sync-engine)
 
-실제 실행 지연을 측정한 결과가 아니라 소스에서 확인한 구조와 그 영향이다.
+## 2. 현재 코드에서 확인한 문제와 재사용 범위
 
-| 확인한 파일/심볼 | 현재 동작 | 영향 |
+조사 시점 앱 소스는 앞선 계획 작성 때와 동일하다. 아래는 코드에서 확인한 사실이며 실제 전송 지연 측정은 아니다.
+
+| 파일/심볼 | 현재 동작 | 이번 계획의 대응 |
 |---|---|---|
-| `macos/Sources/ShuffleNoteMac/CloudSyncController.swift`, `syncInterval`, 로컬 변경 구독 | 10초 타이머. 로컬 변경은 `ensureTimer()`만 호출 | 변경 직후 업로드하지 않음 |
-| `macos/Sources/ShuffleNoteMac/Views.swift`, `scheduleAutosave()` | 1초 뒤 저장, 연속 입력 시 이전 예약 취소 | 로컬 편집과 동기화 시작 시점이 분리됨 |
-| `src/features/writing/useWritingDraft.ts`, `handleChangeText()` | 입력 시 `persistDraft()` 호출 | iOS 문제를 자동 저장 설정 600초 때문으로 오진하면 안 됨 |
-| `src/store/useNotesStore.ts`, `syncWithCloud()` | 전체 notes/삭제 목록 전달, 진행 중 요청은 다음 루프로 합침 | 문자 단위 전송과 별개이며 전체 스냅샷 작업 반복 |
-| `modules/shufflenote-cloud-kit/ios/ShuffleNoteCloudKitModule.swift` | 실제 저장소는 `ShuffleNoteICloudDriveStore`; 원격 알림 등록은 성공 반환만, 이벤트는 앱 활성화에서 발생 | 이름과 달리 실제 CloudKit 원격 변경 구독이 아님 |
-| `macos/Sources/ShuffleNoteMac/CloudDriveNoteSyncService.swift` | 파일 삭제 후 merge에 `remoteDeletedNoteIDs: []` 전달 | 다른 기기의 삭제 의도를 전달할 원장 없음 |
-| `modules/shufflenote-cloud-kit/ios/ShuffleNoteICloudDriveStore.swift` | `.md` 삭제, 결과의 `deletedNoteIDs`는 빈 배열 | 상대의 남은 로컬 문서가 파일을 다시 만들 수 있음 |
-| `CloudNoteSyncModels.swift`, iOS `ShuffleNoteICloudDriveStore.swift` | `updatedAt`이 큰 문서 전체 선택 | 동시 편집·기기 시계 차이·같은 시각의 다른 본문을 올바르게 병합하지 못함 |
-| `src/services/iCloudDriveCore.ts`, Mac `syncableSnapshots()` | 공백/빈 본문 제외 | 기존 문서 내용을 모두 지운 변경이 상대에게 전달되지 않을 수 있음 |
-| `useWritingDraft.ts`, 편집 문서 로딩 effect | 같은 `editingNoteId`는 다시 로딩하지 않음 | DB 변경만으로 열려 있는 에디터가 갱신되지 않음 |
-| Mac `refreshDraftFromStoreIfSafe()` | 로컬 자동 저장 대기 중 원격 본문 반영 안 함 | 양쪽 입력 중에는 단순 뷰 새로고침으로 해결 불가 |
+| Mac `CloudSyncController.swift` | 기본 서비스가 Drive이며 로컬 변경 시 10초 타이머만 보장 | 로컬 저장과 별도로 짧은 지연 송신 예약, 증분 수신 |
+| Mac `Views.swift` | 입력 저장 1초 debounce, 동기화 시작 직전 draft 전체 저장 | 연속 입력도 로컬 영속화, 원격 patch와 draft를 공통 세션에서 처리 |
+| iOS `useWritingDraft.handleChangeText` | 입력마다 로컬 저장 시도 | 이미 존재하는 즉시 저장을 보존. 600초 자동 저장 설정을 원인으로 오진하지 않음 |
+| iOS `useNotesStore.syncWithCloud` | 전체 노트와 삭제 목록을 native 모듈에 전달 | 변경된 문서만 durable outbox에 기록 |
+| iOS `ShuffleNoteCloudKitModule.swift` | 이름과 달리 실제 저장소는 Drive. 원격 등록은 success 반환뿐 | 실제 CloudKit 계정/구독/알림/증분 적용 구현 |
+| 양쪽 Drive 서비스 | 파일 삭제 후 remote deletion 목록은 빈 배열 | 삭제 표식을 CloudKit에서 양방향 전달 |
+| `iCloudDriveCore.ts`, Mac `syncableSnapshots()` | 빈 본문 제외 | 기존 문서의 빈 문자열도 정상 동기화 |
+| `CloudNoteSyncModels.swift` | updatedAt이 큰 문서 전체 선택 | 기기 시각 대신 CRDT merge + CKRecord changeTag 충돌 검사 |
+| iOS `useWritingDraft.ts` | 같은 편집 ID는 다시 로딩하지 않음 | 열린 문서도 원격 patch/삭제 반영 |
+| Mac `CurrentLineTextEditor.swift` | 원격 문자열 대체 시 커서 offset clamp/undo 초기화 | 조합·선택·undo를 보존하는 patch 적용 |
+| 남아 있는 `CloudKitNoteSyncService.swift` | private DB/zone/subscription/변경 조회 구현 존재 | API 연결 패턴만 참고. 현재 서비스로 곧바로 재활성화하지 않음 |
 
-기존 삭제 마커 보호와 `updatedAt` 기반 SQLite 갱신 가드는 일부 재등장/덮어쓰기를 막는다. 그러나 원격 삭제 전달, 문자 병합, 열린 에디터 갱신을 대신하지 않는다. 저장소에 남은 `CloudKitNoteSyncService.swift`는 현재 Mac 기본 서비스가 아니다.
+기존 CloudKit 구현에서 반드시 고칠 부분:
 
-## 3. 동작 계약과 검증 목표
+1. `saveRecords()`가 `.allKeys`를 사용한다. `.ifServerRecordUnchanged`와 `serverRecordChanged` 병합 재시도로 바꾼다.
+2. `fetchChangedNoteRecords()`가 SQLite 적용 전에 UserDefaults에 change token을 저장한다. 이후 실패하면 변경을 건너뛸 수 있으므로 token과 수신 기록의 원자적 저장으로 바꾼다.
+3. 매번 증분 조회 후 다시 전체 레코드를 조회한다. 정상 경로는 증분만 사용한다.
+4. 실제 레코드 삭제와 순간적인 삭제 이벤트에만 의존한다. 토큰 만료/오래된 기기까지 견디도록 삭제 표식을 영구 레코드 상태로 둔다.
+5. 설정과 entitlement의 `icloud-services`는 현재 `CloudDocuments`뿐이다. 컨테이너 이름만 맞는 것으로 CloudKit 사용 가능하다고 판정하면 안 된다.
 
-### 실시간의 범위
+## 3. 동작과 지연 목표
 
-- 두 앱이 실행 중이며 네트워크와 인증 연결이 정상인 경우를 실시간 목표 대상으로 한다.
-- 초기 목표: 입력 확정부터 상대 에디터 표시까지 p95 500ms 이하, p99 1초 이하. 문서 생성·삭제도 같은 목표. **측정할 목표이지 현시점 보장값이 아니다.**
-- 전송은 입력마다 로컬 기록 후 짧은 묶음 전송(초기 50ms, 연속 입력 중 최대 100ms 대기)한다. 타이핑이 끝날 때까지 계속 미루는 debounce를 사용하지 않는다.
-- 오프라인에는 로컬 편집을 계속 허용한다. 연결 복구 후 누락 변경을 병합한다. 100KB 이하 문서 10개/대기 편집 1,000개 기준 복구 p95 3초를 초기 목표로 측정한다.
-- iOS 백그라운드·강제 종료·Mac 절전 중 상시 실시간 수신은 보장하지 않는다. 복귀 즉시 재연결/따라잡기를 수행한다. silent push는 추후 보조 수단이며 정확성의 전제조건으로 두지 않는다.
-- 삭제·편집은 상대 기기에서 아직 받지 못한 동안 일시적으로 다르게 보일 수 있지만 재연결 후 반드시 동일 상태로 수렴해야 한다.
+### 정상 온라인 사용
 
-### 사용자 동작 의미
+- 입력 화면은 즉시 갱신하고 로컬 저장을 네트워크와 분리한다. 로컬 commit 성공 전에는 저장 완료라고 표시하지 않는다.
+- 송신 예약: 마지막 편집 후 **1초**, 연속 입력 중에도 첫 미전송 편집부터 **최대 5초** 안에 전송을 시도한다. 문서 생성·삭제·앱 활성화·네트워크 복귀·수동 동기화는 즉시 예약한다.
+- 원격 알림이 오면 같은 zone의 변경을 즉시 가져온다. 알림은 데이터 자체가 아니라 조회를 시작하는 신호다.
+- 누락 알림 보완: 에디터/목록이 보이는 활성 앱은 **15초** 간격으로 증분 조회한다. 일정 시간 상호작용이 없으면 **60초**로 완화하고, 백그라운드·절전에서는 반복 타이머를 중지한다. 활성화/절전 복귀 때 즉시 조회한다.
+- 중복 요청은 합치고 동일 계정/zone에서 fetch를 동시에 여러 개 돌리지 않는다. 같은 문서의 fetch/merge/save도 직렬화한다. 불량 문서 하나가 다른 문서 송신을 막지 않는다.
+- 초기 실측 목표: 두 기기가 활성 상태이고 정상 네트워크일 때 **대부분 5~15초 내, p95 30초 이내** 상대 화면 반영. 이는 구현 검증 목표이며 Apple 서비스의 최대 지연 보장이 아니다.
+- 원격 알림이 누락된 경우도 활성 상태의 보완 조회로 따라잡아야 한다. CloudKit 제한/오프라인/잠금/강제 종료가 포함된 상황에 30초 상한을 약속하지 않는다.
+- `retryAfterSeconds`가 있으면 존중한다. 연속 입력/수동 새로고침이 이를 무시하고 재요청하지 않게 한다. 일시 오류는 jitter를 포함한 지수 backoff로 처리한다.
 
-1. 본문 전체 비우기: 기존 문서 ID를 유지하고 빈 문자열을 동기화한다. 문서 삭제로 바꾸지 않는다.
-2. 문서 삭제: 문서 ID에 대한 영구 삭제 표식(tombstone)을 기록한다. 같은 ID의 늦은 편집으로 되살리지 않는다.
-3. 삭제와 동시 편집: 삭제 우선. 미전송 편집은 별도 로컬 복구 기록에 보존하고 자동으로 새 문서를 만들지 않는다. 사용자가 복구하면 새 ID의 문서가 된다.
-4. 같은 위치 동시 삽입/수정: CRDT가 정한 순서로 수렴한다. 의도상 모호한 동시 문장 수정까지 자동으로 자연스럽게 해결한다고 약속하지 않는다. 변경 이력은 복구 가능하게 남긴다.
-5. 빈 새 화면: 아직 입력하지 않은 임시 에디터는 문서로 업로드하지 않는다. 첫 입력에서 한 번 ID를 발급하고, 이후 비우더라도 같은 ID를 유지한다. Mac 삭제 후 만드는 빈 자리도 구분한다.
-6. 좋아요: 기존 증감 의미를 유지하는 CRDT counter를 사용한다. 위치는 위도/경도를 한 쌍의 필드로 취급하고 본문 수정과 독립 병합한다. 생성일·기존 ID 보존, 수정일은 표시용이다. 기기 시각으로 본문 우선순위를 결정하지 않는다.
-7. 문자 수/단어 수는 병합된 본문에서 계산한다. 한국어·이모지에 대한 공통 계산 규칙을 fixture로 고정한다. Mac 창 위치 등 기기 전용 설정은 동기화하지 않는다.
-8. 로그아웃/계정 전환은 로컬 기록을 삭제하지 않는다. 계정별 저장/전송 범위를 격리하고, 기존 비로그인 문서 연결은 명시적 가져오기 단계로 처리한다.
+### 반드시 동일하게 수렴할 동작
 
-## 4. 권장 구조와 반드시 지킬 불변식
+- 문자 삽입·선택 대체·부분 삭제·붙여넣기·줄바꿈·전체 비우기를 모두 편집으로 처리한다.
+- 기존 문서를 빈 문자열로 만들어도 같은 ID를 유지한다. 아직 입력하지 않은 새 화면만 로컬 임시 초안으로 둔다.
+- 문서 삭제와 편집이 충돌하면 삭제 우선이다. 미전송 편집은 로컬 복구 기록으로 보존하고 자동으로 새 문서를 생성하지 않는다. 복구할 때만 새 ID를 발급한다.
+- 동시 입력은 CRDT 규칙으로 병합한다. 같은 위치에 서로 다른 문장을 입력한 경우 결과가 자연스러운 문장이라는 보장은 없지만 어느 한쪽을 조용히 버리지는 않는다.
+- 좋아요 증감은 counter, 위치는 위도/경도 한 쌍으로 독립 처리한다. 본문 변경이 다른 필드를 지우지 않는다. 글자/단어 수는 병합 결과에서 재계산한다.
+- 로컬 기록은 iCloud 로그인 여부와 무관하게 사용 가능하다. 계정이 바뀌거나 동기화를 꺼도 기존 내용을 삭제하지 않는다.
+
+## 4. 데이터 구조
 
 ```text
-iPhone 편집기 → Expo 브리지 ─┐
-                            ├→ 각 기기의 공통 Swift SyncCore
-Mac 본문/빠른 입력 편집기 ──┘    ├→ 로컬 SQLite: CRDT + notes + 송신 대기 기록
-                                └↔ 인증 WebSocket ↔ 서버 영속 저장 ↔ 상대 기기
-                                              PostgreSQL
+iPhone 에디터 → Expo native 모듈 → 공통 Swift SyncCore → iPhone SQLite
+                                            ↕
+                       사용자의 CloudKit private database
+                                            ↕
+Mac 본창/빠른 입력 → 공통 Swift SyncCore → Mac SQLite
 ```
 
-### 4.1 공통 코어와 로컬 저장
+### CloudKit 계약
 
-- 신설 예정: `packages/ShuffleNoteSyncCore/` Swift 패키지. 문서 CRDT, 편집 세션, SQLite repository, 송신 큐, 수신 적용, 삭제 처리, 연결 상태를 담당한다.
-- `Automerge` Swift 버전을 양 플랫폼에서 고정한다. 서버 `@automerge/automerge`와 호환 fixture를 교환해 검증한다. 최신 버전이라는 이유만으로 자동 선택하지 않는다.
-- macOS는 SPM으로 연결. iOS는 Expo 네이티브 모듈에서 코어를 호출한다. SPM/XCFramework와 CocoaPods 연결은 **P1 선행 검증**이며, 무시된 `ios/` 생성물만 수동 수정하는 방식은 금지한다. 재생성 가능한 config plugin 또는 버전/체크섬이 고정된 로컬 pod/XCFramework 통합을 P1에서 하나로 확정한다.
-- 현재 각 플랫폼의 SQLite에 `sync_documents`, `sync_outbox`, `sync_receipts`, `sync_tombstones`, `sync_account_state`, `sync_recovery`, `sync_migrations`를 추가한다. 상세 DDL은 P0 산출물이다.
-- 문서 키는 `(accountScope, noteId, generation)`; 기존 ID를 유지하고 generation은 최초 1로 시작한다. 삭제한 ID는 재사용하지 않는다.
-- 기존 `notes.id` 단독 primary key와 조회 조건도 계정 scope를 포함하도록 이전한다. 계정 격리를 새 sync 테이블에만 적용하고 기존 화면 조회에서 계정 데이터를 섞지 않는다. 비로그인 자료에는 별도 local scope를 둔다.
-- `sync_documents`에는 CRDT 바이너리/heads/schemaVersion/localGeneration을 저장한다. `notes`는 화면·검색용 projection이다.
-- 한 문서 변경에 대해 **CRDT 상태 + notes projection + outbox 또는 수신 receipt를 같은 SQLite 트랜잭션**으로 저장한다. 네이티브 repository가 문서 쓰기 단일 소유자다. iOS에서 실제 expo-sqlite DB 경로를 전달하고 WAL/busy timeout/스키마 버전을 조정한다. 다른 DB 파일을 실수로 여는 것을 경로·재시작 테스트로 막는다.
-- 기존 TypeScript/NoteStore의 notes 직접 쓰기는 새 repository를 거치도록 변경한다. preferences 등 비문서 기능은 유지한다. 비동기 브리지 전환으로 생기는 늦은 응답은 `sessionId/clientEditSeq/localGeneration`으로 막는다.
-- UI는 입력을 즉시 표시하되 DB 저장 성공 전에는 ‘저장됨’으로 표시하지 않는다. 디스크 부족·쓰기 실패는 큐를 지우지 않고 복구 가능한 오류로 남긴다.
-- actor ID는 기기 설치별로 고유하게 만들고 저장한다. 백업 복원/복제 기기에 같은 actor와 sequence를 재사용하지 않는다.
-- P1/P2에서 복원 기기 식별과 새 actor 발급을 검증하고, P3에서 같은 actor/sequence에 다른 change hash가 들어오는 경우를 탐지한다. 기존 미전송 변경은 원래 ID로 재전송하고 새 입력만 새 actor를 사용한다. 이미 충돌한 이력은 격리·복구하며 임의로 sequence를 다시 매겨 적용하지 않는다.
+- Container: `iCloud.com.whitehander.shufflenote` (기존 식별자 유지).
+- Database: private만 사용. public/shared DB, 타 사용자 공유는 범위 밖이다.
+- 신규 custom zone: `ShuffleNoteSyncV2`. 기존 `ShuffleNoteZone/Note`와 분리해 구버전 앱의 무조건 덮어쓰기나 물리 삭제를 차단한다.
+- 신규 record type: `SyncNoteV2`. recordName은 기존 note ID에서 결정적으로 구성하며 문서 ID를 새로 발급하지 않는다.
+- 필드: `schemaVersion`, `payloadVersion`, `isDeleted`, `deletedAt`, `createdAt`, `displayUpdatedAt`, `payloadHash`, `payloadAsset`, 이전용 `seedSourceHash`/`seedHeads`. 날짜는 표시용이며 충돌 승자 선정에 사용하지 않는다.
+- `payloadAsset`은 텍스트/좋아요/위치 등을 담은 Automerge 바이너리다. CloudKit 자체가 해석하거나 병합하지 않는다. 원격 바이너리와 로컬 바이너리를 각 기기에서 merge한다.
+- deleted 상태에서는 payload가 없어도 유효하다. `isDeleted=true`는 단조 증가 상태로 취급하고 false로 되돌리지 않는다. v1에서는 tombstone의 기간 만료/물리 삭제를 하지 않는다.
+- 앱에서 지원하지 않는 schema/payloadVersion은 안전한 읽기 보류/업데이트 필요 상태로 격리하며 이전 형식으로 덮어쓰지 않는다.
+- CKRecord의 changeTag와 system fields를 serialize해 보관한다. tag 문자열로 크고 작음을 비교하지 않는다.
 
-### 4.2 에디터 연결: 전체 문자열 교체 금지
+### 로컬 저장 계약
 
-- 한 문서당 공유 편집 세션을 둔다. Mac 본창과 빠른 입력창도 같은 CRDT 문서를 사용한다.
-- UI 이벤트에는 `noteId`, `sessionId`, `clientEditSeq`, `baseHeads`, `UTF-16 range`, `insertedText`가 포함된다. 입력 이벤트가 전체 문자열만 주는 경우 **해당 UI가 보았던 기준 텍스트**와 비교해 편집 범위를 만든다.
-- 그 사이 원격 변경이 들어왔다면 이전 heads에서 만든 편집을 CRDT 변경으로 변환한 뒤 최신 문서와 병합한다. 최신 원격 본문에 낡은 UI 문자열을 그대로 `updateText()` 하는 것은 금지한다.
-- `origin=local/remote/migration`을 구분한다. 원격 projection 이벤트가 로컬 편집 이벤트를 재발행하지 않아야 한다.
-- 커서와 선택 영역은 CRDT cursor/anchor로 추적하고 화면의 UTF-16 범위로 변환한다. JS 길이·Swift Character 개수·Automerge 인덱스를 혼용하지 않는다.
-- 한글/일본어 IME 조합 중 원격 텍스트를 강제 설정하지 않는다. 조합 상태/범위를 기록하고, 원격 변경은 코어에 수신·저장한 뒤 에디터 적용을 조합 완료까지 보류한다. 조합 결과는 시작 heads를 기준으로 병합한다.
-- 현재 React Native `TextInput`만으로 조합 정보를 충분히 얻을 수 있는지 P1에서 확인한다. 부족하면 기존 에디터 외형을 유지하는 작은 `UITextView` 네이티브 어댑터를 추가해 `markedTextRange`와 교체 범위를 노출한다. 조합 중 화면 덮어쓰기로 우회하지 않는다.
-- 입력 중 NFC 전체 정규화를 반복하지 않는다. 원문·CRDT 위치를 유지하고, 가져오기 때의 정규화 여부는 원본 백업과 함께 한 번만 결정한다.
-- undo/redo는 자신의 편집을 되돌리는 변경으로 전송한다. 원격 전체 문서를 과거 스냅샷으로 되돌리면 안 된다. 붙여넣기, 선택 영역 대체, 자동 목록 변환도 같은 경로를 사용한다.
+기존 SQLite를 유지하고 `sync_documents`, `sync_outbox`, `sync_inbox`, `sync_zone_state`, `sync_recovery`, `sync_migrations`를 추가한다. 기존 notes는 화면 조회용 projection으로 쓴다.
 
-### 4.3 서버와 재전송 계약
+- 모든 sync 상태는 `(container, environment, accountScope, zone)`에 귀속한다. 기존 notes 조회/키에도 계정 scope를 적용해 계정 간 혼합을 막는다. 비로그인 원본은 local scope다.
+- 문서 편집은 **CRDT 바이너리 + notes projection + localGeneration + outbox**를 하나의 SQLite 트랜잭션으로 기록한다. 네이티브 코어를 문서 쓰기의 단일 소유자로 둔다.
+- iOS는 실제 expo-sqlite DB 경로를 코어로 전달한다. 두 개의 DB를 실수로 만들지 않도록 파일 경로/재실행 검증을 한다. WAL, busy timeout, 스키마 변경 소유권을 고정한다.
+- preferences 등 문서와 무관한 기존 코드는 유지한다. JS/Mac store는 코어의 commit 이벤트를 받아 화면을 갱신한다.
+- outbox는 ‘전송할 최신 generation’과 ‘보낸 generation’을 구분한다. 이미 성공한 이전 generation 응답이 새 변경까지 제거하면 안 된다.
+- CKAsset 업로드용 임시 파일은 operation 완료 전까지 유지하고 변경하지 않는다. 다운로드 파일은 라이브러리 제공 임시 경로를 그대로 오래 참조하지 않고 앱 소유 영속 저장소로 복사한다.
+- 해시/버전 검증과 디스크 commit 전에는 수신 완료로 처리하지 않는다. 디스크 부족·손상 시 원본/큐를 보존하고 오류를 노출한다.
 
-- 신설 예정: `services/sync-server/`. 인증된 WSS 연결 + PostgreSQL 영속 저장. 초기 운영은 단일 논리 문서 writer를 두고 문서별 처리를 직렬화한다. 여러 프로세스를 띄우면 DB 잠금/lease와 영속 이벤트 기반 fan-out을 검증하기 전에는 확대하지 않는다.
-- 본문 병합은 검증된 Automerge core sync protocol을 사용한다. Swift Repo와 JS Repo의 네트워크 프로토콜이 자동 호환된다고 가정하지 않는다. 외부 envelope와 문서 목록 프로토콜만 앱에서 정의한다.
-- 공통 envelope: `protocolVersion`, `requestId`, `noteId`, `generation`, `payload`. account는 서버 검증 세션에서 도출한다. 클라이언트가 보낸 임의 사용자 ID를 신뢰하지 않는다.
-- 메시지: `hello/resume`, `catalogDelta`, `create`, `syncMessage`, `delete`, `durableAck`, `peerApplied`, `error`. `durableAck`는 요청 ID, 저장된 heads 또는 삭제 revision을 포함한다.
-- 서버가 CRDT 변경/문서 상태/계정 이벤트를 트랜잭션에 저장한 뒤에만 ACK와 fan-out을 보낸다. 네트워크 전송 성공이나 CRDT 세션상 수신만으로 디스크 보존을 의미하지 않는다.
-- 선행 변경이 아직 없는 sync payload는 누락 의존성까지 해결하거나 미적용 바이너리를 영속 inbox에 보관한다. 현재 보이는 본문만 저장한 뒤 payload를 버리고 ACK하지 않는다. DB commit 실패 시 메모리 CRDT/peer 상태도 복구 또는 재로딩하여 미저장 변경을 저장 완료로 오인하지 않게 한다.
-- 재전송은 같은 request ID로 멱등 처리한다. ACK가 유실되어도 중복 문서·문자·좋아요가 생기지 않는다. outbox는 해당 변경의 영속 ACK를 받은 뒤에만 제거한다. 더 최신인 로컬 변경까지 지우지 않는다.
-- 계정별 영속 `catalogSeq`로 생성/수정/삭제 목록을 따라잡는다. 알림을 놓쳤거나 서버가 commit 후 broadcast 전에 죽어도 resume/주기적인 cursor 대조로 복구한다. 정상 입력 전송을 polling으로 대체하지 않는다.
-- 처음 동기화할 때 catalog snapshot과 high-water mark를 일관되게 얻고 그 이후 delta를 이어받는다. snapshot 중 생성·삭제된 문서가 누락되어서는 안 된다.
-- 수신 클라이언트도 CRDT+projection+수신 cursor를 원자적으로 commit한 뒤 `peerApplied`를 전송한다. cursor를 먼저 저장하지 않는다. 같은 이벤트 재수신은 안전해야 한다.
-- 연결 끊김은 jitter가 있는 지수 backoff, 앱 활성화·네트워크 회복은 즉시 재시도한다. heartbeat로 반쯤 끊긴 연결을 탐지한다. 인증 만료는 토큰 갱신 후 같은 outbox를 재전송한다.
-- 상태를 ‘이 기기에 저장됨’, ‘서버에 저장됨’, ‘다른 기기 반영 대기/완료’, ‘오프라인/재연결/오류’로 구분한다. peer ACK가 없는데 양쪽 완료라고 표시하지 않는다.
+## 5. 송신·수신·충돌·삭제 프로토콜
 
-### 4.4 삭제, 장기 오프라인, 보존
+### 5.1 송신
 
-- 서버 tombstone은 본문 CRDT와 분리된 삭제 원장이다. 삭제 요청과 문서 비활성화/catalog 이벤트를 같은 트랜잭션으로 기록한다.
-- 이미 tombstone이 있는 ID의 create/update는 거절하고 삭제 정보를 반환한다. 응답을 받은 클라이언트는 미전송 내용을 복구 기록으로 옮기고 문서를 숨긴다. 해당 실패가 다른 문서 송신을 막지 않는다.
-- v1에서는 tombstone을 임의의 30일 만료 등으로 제거하지 않는다. 장기 오프라인 기기·오래된 백업 복원에서도 재등장을 막는다. 후속 GC는 device lease/계정 epoch/강제 재동기화 설계 후 별도 작업이다.
-- 압축은 이력과 병합 관계를 보존하는 라이브러리 저장 형식을 쓴다. 최신 문자열로 새 CRDT를 만들어 덮어쓰지 않는다. snapshot 교체 중 crash 및 예전 기기의 합류를 검증한다.
-- 사용자 계정 완전 삭제는 별도 동작으로 본문·이력·복구 자료·기기 세션까지 제거하고 오래된 자격증명을 무효화한다. UI의 문서 삭제는 목록에서 사라지는 동작이며, 보관 이력 정책은 개인정보 안내에 명시한다.
+1. durable outbox에서 계정이 일치하는 문서만 가져온다. 전송할 generation/CRDT snapshot을 고정한다.
+2. 캐시한 system fields를 가진 CKRecord에 payloadAsset을 설정하고 `.ifServerRecordUnchanged`로 저장한다.
+3. 처음 만드는 레코드는 동일 recordName에 한 번만 생성한다. 이미 있으면 새 레코드처럼 강제로 덮지 않고 기존 레코드를 가져온다. migration이 아닌 새 문서에서 공통 seed 없는 ID 충돌이 발생하면 오류/복구로 분리하며 무관한 문서를 자동 merge하지 않는다.
+4. 성공하면 CloudKit이 돌려준 system fields와 해당 generation의 ACK를 SQLite에 저장한다. 그 사이 생긴 로컬 편집은 유지하고 다음 송신 대상으로 남긴다.
+5. 공통 seed가 확정된 문서에서 `serverRecordChanged`면 최신 레코드/asset을 받아 양쪽 CRDT를 병합하고 새 changeTag로 다시 저장한다. 로컬·원격 중 어느 쪽이든 삭제면 삭제 우선으로 수렴한다. 최초 migration의 `seedPending` 충돌은 이 일반 merge 경로에 넣지 않고 8절의 seed 채택 절차로 보낸다.
+6. 충돌 재시도는 횟수/시간을 제한하고 지속 충돌 시 지연 재시도로 전환한다. 최신 record 위에 합친 payload를 저장하며 `.allKeys`나 `.changedKeys`로 충돌을 우회하지 않는다.
+7. 서로 독립된 문서를 묶을 때는 비원자 batch와 레코드별 결과를 사용한다. 실패한 문서만 남기며 성공 ACK는 잃지 않는다. `limitExceeded`는 batch를 줄여 재시도한다. 성공 응답 유실 후 재시도도 동일 CRDT 이력을 merge하므로 중복 문자/좋아요가 생기면 안 된다.
 
-### 4.5 인증·개인정보·운영
+### 5.2 수신과 토큰
 
-- 기본안: 양 플랫폼의 Sign in with Apple → 서버 토큰 검증 → 짧은 access token + 회전/폐기 가능한 refresh token. iOS/Mac App ID 그룹과 같은 Apple 사용자 subject 매핑을 실증한다. 토큰은 Keychain에 보관한다.
-- 첫 연결·계정 전환에서 타 계정의 기존 로컬 문서를 자동 업로드하지 않는다. 가입/계정 연결과 데이터 가져오기를 분리한다.
-- 모든 API·WebSocket 문서 접근은 서버에서 소유권을 검사한다. 위조 note ID, 만료 토큰, 다른 계정 cursor, 권한 없는 구독을 테스트한다.
-- TLS와 서버/백업 저장 암호화를 적용한다. **이 기본안은 종단간 암호화가 아니며 서버는 본문을 처리할 수 있다.** iCloud에서 서비스 서버로 보관 장소가 바뀌므로 실제 전환 전에 사용자에게 알리고 개인정보 처리방침/스토어 표시를 갱신한다. 종단간 암호화가 필수라면 서버 병합·키 복구 구조를 별도 재설계한다.
-- 운영 지역·예산·호스팅은 아직 미정이다. 초당 편집 묶음 수, 문서 크기, 이력 저장량, 연결 수를 시험해 견적을 낸다. 운영 호스팅 계정이나 비밀키가 없더라도 로컬 가짜 인증/테스트 서버를 이용한 검증은 진행할 수 있게 분리한다.
-- frame 크기·문서 크기·요청 빈도 제한, 비정상 payload 격리, DB 백업/복구 훈련이 필요하다. 공용 Automerge 데모 서버에 실제 사용자 노트를 전송하지 않는다.
+1. 마지막 durable CKServerChangeToken에서 zone 변경 페이지를 가져온다. 전체 재조회는 최초 연결/토큰 만료 복구에만 쓴다.
+2. page의 record/system fields/asset bytes를 검증하고 영속화한다. **page 전체를 durable inbox로 기록하는 트랜잭션과 해당 page의 다음 token 저장을 묶는다.** 사용자 화면 적용 전에 token을 저장할 수 있는 유일한 조건은 재시작 후 재처리할 완전한 inbox가 이미 같은 commit에 있다는 것이다.
+3. inbox에서 문서별로 CRDT와 notes projection을 같은 트랜잭션으로 갱신하고 적용 완료를 기록한다. 처리 중 앱 종료 시 재적용해도 동일해야 한다.
+4. asset 다운로드/복사 실패 또는 전송 페이지 오류면 해당 page token을 전진시키지 않는다. 이미 받은 다른 정상 문서는 멱등 적용할 수 있지만 성공한 것처럼 page 전체를 건너뛰지 않는다.
+5. 알 수 없는 버전/잘못된 바이너리는 원본을 durable quarantine에 남긴 후 문서 오류로 표시한다. 다른 문서는 적용하되 격리 자료를 원격에 재업로드하지 않는다.
+6. `moreComing`이 끝날 때까지 처리한다. 알림이 묶여 오거나 사라져도 token 기반 조회가 전체 변경을 회수해야 한다.
+7. 원격 merge가 현재 CloudKit에 없는 로컬 변경까지 포함하면 outbox를 남긴다. 내용/heads 변화가 없는 수신은 다시 쓰지 않아 업로드 반복을 막는다.
 
-## 5. 기존 데이터 이전과 되돌리기
+### 5.3 삭제와 늦은 편집
 
-1. 폰/맥 SQLite와 사용 가능한 Markdown 원본을 각각 읽기 전용 백업한다. SQLite는 WAL을 고려한 backup API 또는 일관된 스냅샷을 사용한다. 문서 수·ID·본문 hash·삭제 마커를 기록한다. 실제 노트 본문을 Git/일반 로그에 넣지 않는다.
-2. 이전 기간에는 **각 클라이언트의 기존 Drive writer를 중지한 뒤** 신규 경로를 시작한다. 이전하지 않은 옛 앱은 Drive를 계속 쓸 수 있으므로 사용 중인 폰/맥 업그레이드를 확인한다. 신규 서버가 뒤늦게 바뀐 md를 자동 재가져오기하지 않게 한다.
-3. 동일 ID·동일 본문은 서버 migration registry에서 하나의 기준 CRDT 바이너리를 만들어 공유한다. 기기마다 같은 본문으로 독립 CRDT를 생성한 후 merge하면 본문이 중복될 수 있으므로 금지한다.
-4. 동일 ID·다른 본문은 공통 조상 없는 스냅샷이다. 수정일만으로 하나를 버리지 않는다. 기준 버전 하나를 선택하고 다른 버전은 ‘이전 중 발견한 다른 버전’으로 보존한다. 어느 쪽을 본문으로 사용할지 확인 가능하게 한다. 자동 문자 병합은 공통 CRDT 이력이 생긴 뒤부터다.
-5. 기존 삭제 마커가 있는 ID는 삭제 의도를 우선한다. 다른 기기/Drive에서 발견한 내용은 복구 보관한다. 파일이 없다는 사실만으로 삭제를 추론하지 않는다. 과거 삭제 의도가 이미 사라진 데이터는 완전 복원을 보장할 수 없다.
-6. `accountScope+legacyNoteId+sourceHash` 기반 멱등 migration ledger를 저장한다. 중간 종료 후 재실행해도 중복 생성하지 않는다. 업로드/검증 실패 시 원본을 유지한다.
-7. 첫 활성화는 기기별 진행 상태를 기록하고 catalog/본문/삭제 검증 후 완료로 표시한다. 가져오기 완료 전의 편집은 별도 durable 큐로 보존하고 기준 CRDT가 확정된 뒤 적용한다.
-8. iCloud 전용 원격 데이터가 남을 수 있는 구버전 사용자는 사전 목록 점검 대상으로 둔다. 현재 로컬/Drive만 보고 과거 CloudKit 데이터까지 이전됐다고 주장하지 않는다. 필요 시 읽기 전용 구버전 importer 범위를 별도 확정한다.
-9. 되돌릴 때 새 동기화를 정지하고 신규 노트/편집/삭제의 로컬 기록을 유지한다. 백업 DB를 무조건 덮어쓰거나 옛 Drive writer를 자동 재활성화하지 않는다. 신규 변경을 복구/내보낸 후 검토된 절차로만 되돌린다.
+- 일반 문서 삭제는 CKRecord 물리 삭제가 아니라 같은 레코드의 `isDeleted=true` 저장이다. 이것도 changeTag 비교를 통과해야 한다.
+- 삭제가 먼저 저장되면 오래된 편집 업로드는 충돌하고, 최신 tombstone을 보고 중단한다. 편집이 먼저 저장되면 삭제 요청이 최신 레코드로 재시도해 최종 삭제된다.
+- 한 번 삭제를 관찰한 클라이언트는 편집 업로드/새 레코드 생성으로 같은 ID를 재활성화하지 않는다. 오프라인 상태에서 만든 delete도 outbox에 남긴다.
+- tombstone을 수신하면 열린 에디터의 저장 예약을 취소하고 세션을 종료한다. 삭제 직전 미전송 내용은 recovery로 보존한다. 단순히 목록에서만 지우고 열린 draft를 계속 저장하지 않는다.
+- CloudKit에서 물리 삭제 이벤트가 실제로 도착한 경우도 로컬 삭제 기록으로 보존하고 자동 재생성하지 않는다. 정상 앱은 V2 문서 레코드를 물리 삭제하지 않는다.
+- CloudKit은 이 앱의 ‘삭제 우선’을 자동 강제하는 서버 로직을 제공하는 것이 아니다. V2 zone을 쓰는 모든 앱 버전이 위 CAS/삭제 계약을 따라야 한다. 구버전 writer는 이 zone에 접근하지 못하도록 코드상 분리한다.
 
-## 6. Luna 에이전트 실행 순서
+### 5.4 토큰 만료·zone 손실·일시 오류
 
-큰 작업 하나로 통째로 맡기지 않는다. 각 단계는 구현 → 해당 테스트 → diff 검토 → 집중 커밋 → 결과 기록 순서다. 다음 단계는 선행 통과 후 시작한다. 경로는 기존 파일과 신설 예정 파일을 구분했다.
+- `changeTokenExpired`: 기존 로컬 데이터/outbox를 유지하고 token만 분리해 full zone scan을 시작한다. 스캔 세대와 중간 inbox를 기록해 중단 후 재개한다.
+- 스캔 완료 전 ‘목록에 없다’를 삭제로 간주하지 않는다. 정상적으로 삭제한 문서는 tombstone 레코드로 재발견된다.
+- 이전에 동기화한 ID가 full scan 후 정말 없다면 자동 부활/자동 로컬 삭제를 모두 피하고 복구 자료로 격리한다. 아직 한 번도 저장되지 않은 local create와 구분한다.
+- `zoneNotFound/userDeletedZone`: 최초 사용 여부를 확인한다. 이전에 존재하던 zone이면 로컬 자료를 보존하고 복구 필요 상태를 표시한다. 사용자가 iCloud 데이터를 지운 직후 자동으로 전부 재업로드하지 않는다.
+- `unknownItem`: 기존 record 갱신 중 발생하면 삭제/zone 상황을 재조회한다. 새 create로 무조건 바꾸지 않는다.
+- `quotaExceeded`: 로컬 편집 계속, outbox 보존, iCloud 공간 부족 안내. 네트워크/인증 일시 오류와 별개로 표시한다.
+- 취소/오류가 난 operation의 콜백에도 accountEpoch/generation을 확인한다. 다른 계정이나 새 세션 상태를 덮지 않는다.
 
-P1~P9는 테스트 계정과 기능 플래그 아래에서 진행한다. 데이터 범위마다 활성 writer는 Drive 또는 realtime 중 하나만 허용한다. P5/P6 연결 작업을 했다는 이유로 실제 사용자 데이터를 새 서버로 자동 이전하지 않는다.
+## 6. 편집기와 CRDT 연결
 
-| 단계 | 소유 파일/범위 | 산출물과 통과 기준 |
+- 공통 Swift 코어 신설 경로: `packages/ShuffleNoteSyncCore/`. 동일한 Automerge Swift 버전과 문서 스키마를 양쪽에 고정한다. Swift package/Expo CocoaPods 연결 재현성은 P1 선행 통과 조건이다.
+- UI 이벤트는 `noteId/sessionId/clientEditSeq/baseHeads`와 UTF-16 편집 범위를 가진다. 전체 문자열 이벤트만 있으면 **UI가 실제로 표시한 기준 문자열**과의 차이를 구한다.
+- 원격 변경이 그 사이 들어온 경우 해당 baseHeads에서 만든 편집을 병합한다. 오래된 전체 draft를 최신 원격 문서에 set/updateText하여 원격 편집을 지우지 않는다.
+- 한글/일본어 조합 중에는 원격 본문을 화면에 강제로 설정하지 않는다. 코어 수신·저장은 계속하고 화면 patch를 조합 종료까지 대기한다. 조합 결과도 원래 기준 heads에서 병합한다.
+- 현 React Native TextInput에서 조합 정보를 얻기 부족하면 작은 UITextView 어댑터로 markedTextRange와 교체 범위를 노출한다. 전체 UI 재작성은 하지 않는다.
+- CRDT 문자 위치와 Swift Character/Unicode scalar/JS UTF-16 길이를 섞지 않는다. emoji/결합문자/한국어 fixture로 고정한다. 입력 중 본문 전체 NFC 정규화를 반복하지 않는다.
+- 커서/선택은 CRDT anchor로 보정한다. undo/redo는 자신의 변경을 되돌리는 연산이며 원격 문서 전체를 과거 문자열로 되돌리지 않는다.
+- Mac 본창과 빠른 입력창도 같은 문서 세션을 공유한다. 원격 적용은 origin을 구분해 로컬 편집 이벤트로 재송신하지 않는다.
+- 설치별 actor ID를 고유하게 만들고 백업 복원/복제 시 새 actor로 새 입력을 기록한다. 기존 미전송 change는 원래 ID 그대로 재전송한다. 동일 actor/sequence에 다른 hash가 발견되면 기기 코어에서 격리·복구한다. 이를 수행할 자체 서버를 가정하지 않는다.
+
+## 7. iCloud 계정·서명·앱 설정
+
+### 사용자 계정
+
+- `CKContainer.accountStatus`, 컨테이너 범위의 사용자 식별자, `CKAccountChanged`로 현재 계정을 확인한다. 별도 가입/비밀번호/Apple 로그인 버튼을 만들지 않는다.
+- iCloud 비로그인·일시 확인 실패에서는 전송을 멈추고 로컬 사용을 유지한다. 확인 실패를 새 계정으로 취급하지 않는다.
+- A→B 계정 전환 시 A의 작업을 취소하고 accountEpoch를 바꾼다. A의 DB 상태/outbox/token/system fields를 B에 재사용하거나 업로드하지 않는다. A 데이터는 보존하고 계정별로 구분한다.
+- 비로그인 원본의 최초 iCloud 연결은 가져오기 단계로 처리한다. 기존 사용자 선호에 맞춰 동기화 활성화를 유지하되 다른 계정의 보관 데이터를 자동 합치지 않는다.
+- 상태 표시는 ‘이 기기에 저장됨’, ‘iCloud 업로드 대기’, ‘iCloud에 저장됨’, ‘최근 변경 확인 시각’, ‘오프라인/공간 부족/계정 확인 필요’로 구분한다. 상대 기기의 적용 ACK를 설계하지 않았으므로 ‘모든 기기 동기화 완료’라고 표시하지 않는다.
+
+### Apple 설정
+
+- iOS `app.json`, native module/config plugin, Mac 두 entitlements, `macos/scripts/build-app.sh`의 검사 조건에 CloudKit 서비스를 추가한다. Drive 가져오기/내보내기가 필요하므로 CloudDocuments를 성급히 제거하지 않는다.
+- `CloudKit` entitlement, 실제 서명된 앱, provisioning profile, 컨테이너 연결을 모두 확인한다. 파일에 선언되어 있는 것으로 검증 완료 처리하지 않는다.
+- CloudKit zone subscription과 양쪽 앱의 실제 원격 알림 수신 delegate를 연결한다. iOS background remote-notification 설정 및 플랫폼별 서명/APNs 환경을 검증한다. 알림 등록 성공을 상수로 반환하는 현재 코드를 제거한다.
+- 알림이 없어도 활성화/보완 조회로 정확성이 유지되어야 한다. silent push 전달은 Apple이 보장하지 않는다. 자체 APNs 발송 서버를 만들지 않는다.
+- 폰과 맥이 같은 container + 사용자 계정 + CloudKit environment를 사용하는지 확인한다. **Release 빌드라는 사실만으로 Production이라고 판단하지 않는다.** 실제 서명/배포 프로필을 검증한다.
+- Production record type/필드 schema 반영은 출시 전 필수다. 개발 환경 성공만으로 App Store 환경이 된다고 주장하지 않는다. 이번 계획 작성 중에는 Apple 콘솔이나 설정을 변경하지 않는다.
+- 사용자 본문은 로컬과 개인 CloudKit 범위에만 저장한다. private database 사용만으로 Drafts와 동일한 ADP/종단간 암호화 구현을 갖췄다고 설명하지 않는다. 별도 콘텐츠 암호화 요구는 확장 범위이며 이번에는 미구현이다.
+
+## 8. 기존 데이터 이전과 안전한 복구
+
+1. 각 기기의 SQLite와 기존 Drive Markdown을 일관된 스냅샷으로 백업한다. SQLite WAL을 포함할 수 있는 backup API를 사용한다. 문서 ID/수/hash/삭제 마커를 기록하고 본문을 Git/일반 로그에 넣지 않는다.
+2. 해당 기기의 Drive writer를 끈 뒤 V2 이전을 시작한다. 데이터 범위별 writer는 하나만 활성화한다. 구 앱은 Drive/구 zone에 계속 쓸 수 있으므로 사용 중인 폰/맥 앱을 모두 전환하고 구 파일 변경이 자동 반영되지 않음을 안내한다.
+3. 로컬 DB + Drive + 기존 CloudKit `ShuffleNoteZone/Note`를 읽기 전용으로 inventory한다. 구 CloudKit가 없으면 absence를 기록한다. 확인할 수 없으면 미확인 상태로 남기고 이전 완료를 과장하지 않는다. 서로 다른 environment의 구 자료를 몰래 이동하지 않는다.
+4. 기존 ID의 새 V2 레코드를 처음 만드는 기기가 기준 CRDT를 저장한다. 동시 최초 가져오기는 같은 recordName의 CAS create로 하나만 성공한다. `seedPending` 동안에는 최초 원본/hash와 이후 로컬 편집 journal을 분리해 영속 저장한다. 아직 공통 이력이 없는 임시 seed에는 후속 편집을 섞지 않는다.
+5. 최초 create가 충돌하면 패한 임시 seed를 일반 CRDT merge에 넣지 않는다. 승자 바이너리와 기준 원본을 확인한 뒤 승자 seed를 채택한다. 원본 본문이 같으면 승자의 `seedHeads` 시점에서 새 로컬 actor의 분기를 만들고 별도 journal의 편집만 순서대로 적용한 후 승자의 최신 상태와 merge한다. 최신 본문에 과거 위치를 직접 적용하지 않는다. journal 적용 위치와 확정 상태를 한 트랜잭션으로 저장해 중복 재생을 막는다. 본문이 다르거나 동일 기준을 복원할 수 없으면 패자 원본+journal 결과를 다른 버전으로 보존한다. 승자가 tombstone이면 삭제를 채택하고 편집 결과는 recovery로 보낸다. CloudKit에는 `seedSourceHash`와 기준 seed를 식별할 `seedHeads`를 저장하고, CRDT 이력에서 기준을 검증한다.
+6. 동일 ID·동일 본문을 기기마다 독립 CRDT로 만든 뒤 merge하지 않는다. 이러면 초기 본문이 두 번 나타날 수 있다. 기존 metadata 차이도 독립 seed 병합이 아니라 필드별 이전 정책으로 처리한다.
+7. 동일 ID·다른 본문은 공통 편집 이력이 없으므로 수정일로 하나를 버리지 않는다. 기준 본문과 다른 원본을 ‘이전 중 발견한 다른 버전’으로 보존한다. deterministic한 복구 ID/원본 hash로 중복 복구본을 막고 필요한 경우 사용자 선택을 받는다.
+8. 기존 삭제 마커가 있는 ID는 V2 tombstone으로 옮긴다. 다른 기기의 살아 있는 원본은 복구 자료로 보존한다. 파일 부재만으로 과거 삭제를 추론하지 않는다.
+9. migration ledger는 scope+legacyID+sourceHash로 영속화한다. 중간 종료/재시도에도 문서가 늘지 않는다. 가져오기 중 새 입력은 durable 보류 큐로 보존하고 기준 CRDT 확정 후 적용한다.
+10. 이전 성공 판정은 CloudKit 저장 성공뿐 아니라 상대 기기가 같은 ID·본문·삭제 상태를 받은 증거를 포함한다. 기존 파일/구 zone은 검증 후에도 즉시 삭제하지 않는다.
+11. 되돌리기는 V2 전송을 멈추되 신규 로컬 변경/outbox/recovery를 유지한다. 백업 DB를 무조건 덮어쓰거나 Drive writer를 자동 재활성화하지 않는다. 신규 자료를 내보낸 뒤 검토된 절차로 복구한다.
+
+## 9. Luna 구현 단계와 파일 소유권
+
+각 단계는 구현 → 관련 검증 → 실제 diff 검토 → 집중 커밋 → 인계 기록 순서다. **현재는 아래 어느 구현 단계도 실행하지 않았다.** 기존 계획의 서버/인증 backend 단계는 폐기됐다.
+
+| 단계 | 소유 범위 | 완료 기준 |
 |---|---|---|
-| P0 계약 확정 | 신설 `docs/sync/protocol-v1.md`, `docs/sync/storage-v1.md`, `fixtures/sync/` | 메시지/schema/DDL, 삭제 의미, 계정 scope, 오류/ACK, Unicode 단위, migration 규칙을 고정. 정상·충돌·삭제 fixture에 기대 결과 작성 |
-| P1 기술 검증 | 신설 `packages/ShuffleNoteSyncCore/`, `modules/shufflenote-realtime-sync/`, iOS 재생성용 plugin, `macos/Package.swift`, 테스트용 서버 harness | 같은 CRDT 바이너리를 iOS 네이티브·Mac·Node에서 교환. 문자 동시 변경, 한글 조합, 이모지 범위, 저장→재시작 성공. Expo clean 재생성 후 Release 링크 성공. 버전/도입 방법 고정 |
-| P2 로컬 영속 코어 | SyncCore repository/transaction/outbox/tombstone + Swift 테스트 | 네트워크 없이 생성/편집/전체 비우기/삭제/재시작. commit 경계 crash 주입에서 손실 없음. DB 파일 경로 동일성·쓰기 단일 소유권 확인 |
-| P3 서버 | 신설 `services/sync-server/` | 로컬 PostgreSQL, 인증 포트/테스트 인증, create/sync/delete/catalog/ACK, 문서별 직렬화, 실패 복구. 중복·순서 변경·commit 후 서버 종료 테스트 통과 |
-| P4 전송/재연결 | SyncCore transport/session/auth interface | 원격 적용 cursor 원자성, outbox 복구, timeout/backoff, ACK 유실, 서버 재시작, 단일 불량 문서 격리 테스트 통과 |
-| P5 iPhone 연결 | `src/store/useNotesStore.ts`, `src/services/database.ts`, `src/types/note.ts`, `src/features/writing/useWritingDraft.ts`, `writingDraftPersistence.ts`, `src/components/MarkdownWysiwygEditor.tsx`, `src/navigation/AppNavigator.tsx`, 신규 서비스/네이티브 어댑터 | 동기 직접 쓰기를 코어 호출로 교체. 열린 동일 문서의 원격 patch/삭제 반영. stale draft 재저장·루프 방지. IME/커서/undo 검증 |
-| P6 Mac 연결 | `NoteStore.swift`, `Views.swift`, `CurrentLineTextEditor.swift`, `QuickInputController.swift`, `CloudSyncController.swift`, `Models.swift` | 10초 전체 병합 경로를 실시간 코어로 교체. 본창·빠른 입력창 동일 문서 일관성. `cloudSyncWillBegin`에 의존한 늦은 전체 저장 제거. 위치 등 기존 미표현 필드도 보존 |
-| P7 로그인/상태 | 신규 auth 어댑터, 양쪽 설정 화면/번역, AppPreferences, `docs/app-store/privacy-policy-ko.md`, 개인정보 표시 문서 | 같은 사용자 연결, 로그아웃/재로그인/계정 전환 격리. 로컬/서버/상대 반영 상태 구별. 운영 인증 설정은 별도 확인 후 실증 |
-| P8 이전 | 신설 migration coordinator/importer + 기존 Drive codec 읽기 경로 | 백업, 같은 ID 서로 다른 내용 보존, 삭제 마커, 동시 최초 가져오기, 중단 재개, rollback rehearsal. 합성 데이터부터 검증 |
-| P9 통합 검증 | 신설 `docs/sync/verification.md`, 테스트/증거 파일 | 아래 전체 시나리오, iPhone Release 설치/실행과 Mac 앱을 동시에 사용한 측정. 미실행 항목을 남기고 완료로 처리하지 않음 |
-| P10 전환 정리 | `src/services/iCloudDrive*`, 기존 native Drive writer, Mac Drive/CloudKit 서비스, 설정 안내 | P9 통과 후 기본 writer 전환. 읽기 전용 importer/Markdown 내보내기는 유지. 관련 없는 서명 설정/기능을 일괄 삭제하지 않음 |
+| P0 계약 고정 | 신설 `docs/sync/cloudkit-v2-contract.md`, `fixtures/sync/` | 레코드/DB schema, token/inbox, 삭제/계정/이전, 동일 ID seed 경쟁+동시 로컬 편집 journal fixture, 오류 정책과 기대 결과 작성 |
+| P1 기술 검증 | 신설 `packages/ShuffleNoteSyncCore/`, 기존 Expo native module의 연결 어댑터/plugin, `macos/Package.swift`, 개발용 CloudKit 설정/서명 검사 | iOS+Mac 같은 CRDT 바이너리 교환/병합/재시작. macOS 13 지원 확인. 생성 iOS 프로젝트 재생성 후 링크. IME/선택/undo 가능성. 개발용 signed app에서 CKAsset 전송량/크기/충돌 POC |
+| P2 로컬 코어 | SyncCore SQLite repository/CRDT/outbox/inbox/recovery, 양쪽 database 경로 어댑터 | 한 트랜잭션 저장, commit 전후 종료 복구, 새 generation 보호, actor 복제 격리, 계정 scope 테스트 |
+| P3 CloudKit 전송 | SyncCore CloudKit adapter/coordinator/scheduler, 현재 Mac CloudKit 서비스의 참고 코드 | CAS save/merge/delete, per-record 실패, 증분 page/token, 구독/재시도/알림 누락 보완. 모의 클라이언트 통과 후 개발용 private zone에서 검증 |
+| P4 iPhone 연결 | `src/store/useNotesStore.ts`, `src/services/database.ts`, `src/features/writing/useWritingDraft.ts`, `writingDraftPersistence.ts`, `src/components/MarkdownWysiwygEditor.tsx`, `src/navigation/AppNavigator.tsx`, `modules/shufflenote-cloud-kit/` | 모든 문서 쓰기를 코어로 연결. 열린 문서 patch·삭제·IME·커서·undo. old draft 재저장/동기화 루프 없음 |
+| P5 Mac 연결 | `NoteStore.swift`, `Views.swift`, `CurrentLineTextEditor.swift`, `QuickInputController.swift`, `CloudSyncController.swift`, `AppDelegate.swift`, `Models.swift` | 본창+빠른 입력+폰의 동일 문서 수렴. 10초 전체 scan/late draft flush 제거. 실제 원격 알림/활성화 경로 |
+| P6 계정/서명/상태 | `app.json`, iOS 재생성 plugin, Mac entitlements/`build-app.sh`, `AppPreferences.swift`, 양쪽 설정/번역, `src/types/note.ts` | CloudKit 권한/동일 environment 확인, 계정 전환 격리, 정확한 상태 문구. Apple 외부 설정 변경은 승인된 범위에서만 실행 |
+| P7 이전/복구 | 신설 migration coordinator + 기존 MD codecs/구 CloudKit read-only importer | 중복 seed/상이한 원본/삭제 마커/중단 재개/양쪽 최초 이전/되돌리기 리허설 통과 |
+| P8 통합 검증 | 신설 `docs/sync/verification.md`, 관련 테스트/증거 | 실제 iPhone Release와 Mac 앱에서 아래 검증표. 개발/운영 환경을 구별해 결과 기록 |
+| P9 기본 경로 전환 | `src/services/iCloudDrive*`, 현재 Drive/CloudKit 서비스 factory, 설정 안내/문서 | P8 통과 후 신규 writer 기본 활성화. importer/export 유지. 자체 서버/로그인 의존 0개 확인 |
 
-**P1 실패 시:** 전체 앱을 미완성 엔진으로 연결하지 않는다. 빌드·문자 인덱스·IME·프로토콜 상호운용 중 실패 항목과 최소 재현을 기록하고 계획을 수정한다. Yjs나 CloudKit으로 조용히 갈아타지 않는다.
+P1~P8은 기능 플래그/합성 데이터/개발용 계정으로 먼저 검증한다. 실제 사용자 자료 이전 전에 백업과 dry run 결과를 확인한다. 공통 코어·schema는 한 Luna 에이전트가 소유한다. 계약 확정 뒤 iPhone/Mac 연결은 독립 Luna 에이전트에 병렬 배정할 수 있으며 공통 계약 수정은 상위에 보고한다.
 
-**병렬화 범위:** P0/P1 이후 계약이 고정되면 서버와 클라이언트 어댑터를 별도 Luna 에이전트에 맡길 수 있다. 공통 코어/프로토콜/DB는 한 명이 소유한다. iOS/Mac 에이전트는 공유 계약 수정 필요 시 상위에 보고한다. 다른 에이전트 변경을 되돌리지 않는다.
+P1의 실제 CloudKit POC 전에 개발 환경에서 양쪽 CloudKit capability/profile/동일 container 연결을 확보한다. P6는 이 선행 설정을 반복하는 단계가 아니라 Production 검증, 계정 전환, 상태 UI를 마무리하는 단계다. 외부 개발자 계정 설정 접근이 막히면 로컬 코어 검증은 계속하되 P1의 CloudKit 부분을 미완료로 남기고 실제 전송 검증 완료를 주장하지 않는다.
 
-### 매 작업에 넣을 인계 문구
+P1에서 CRDT 연결/문자 인덱스/IME/최소 OS가 실패하거나 큰 asset을 5초 간격으로 보내는 비용이 과도하면 그 최소 재현과 측정치를 보고하고 계획을 수정한다. 본문 덮어쓰기나 OS 지원 축소로 조용히 우회하지 않는다. CKSyncEngine을 별도 추가해 두 엔진이 한 DB를 쓰게 하지 않는다.
 
-> 이 계획의 Pn만 구현한다. 구현 모델은 Luna를 사용한다. 할당된 파일을 소유하고 다른 작업자의 변경을 덮어쓰지 않는다. 시작 시 AGENTS.md, Git 상태, 선행 단계 증거를 확인한다. 범위를 늘리지 말고 필요한 계약 변경은 먼저 보고한다. 성공 기준 테스트와 실제 diff를 확인한 뒤 집중 커밋을 남긴다. 결과에는 변경 파일, 커밋, 실행 명령/종료 코드, 통과 증거, 미검증/차단 항목, 다음 단계 입력을 기록한다. 배포·push·PR·release·실데이터 삭제는 이번 하위 작업에 포함하지 않는다. 테스트 통과를 실제 두 기기 동기화 검증으로 표현하지 않는다.
+### 단계별 인계 문구
 
-사용량 제한이나 중단이 발생하면 마지막 diff/테스트 로그를 다음 에이전트가 검토한 뒤 이어간다. ‘코드 작성됨’과 ‘단계 완료’를 구별한다.
+> 이 계획의 Pn만 Luna 모델로 구현한다. 지정된 파일을 소유하고 공유 저장소의 다른 작업을 되돌리지 않는다. 시작 시 AGENTS.md/Git 상태/선행 단계 증거를 확인한다. 자체 서버·외부 로그인·Firebase·WebSocket은 추가하지 않는다. 성공 기준 테스트와 diff를 확인하고 집중 커밋을 남긴다. 결과에 변경 파일, 커밋, 실행 명령/종료 코드, 증거, 미검증/차단 항목을 기록한다. push/PR/release/실데이터 삭제는 별도 승인 범위다. 빌드나 모의 테스트 통과를 실제 iCloud 양방향 수렴으로 표현하지 않는다.
 
-## 7. 필수 검증표
+## 10. 필수 검증표
 
-모든 양방향 항목은 폰→맥과 맥→폰을 각각 실행한다. 데이터는 별도 테스트 계정/합성 노트에서 먼저 검증한다.
+양방향 항목은 폰→맥, 맥→폰을 각각 실행한다. 최소 OS와 계정/environment가 동일하다는 전제도 기록한다.
 
-| 시나리오 | 통과 기준 |
+| 시나리오 | 통과 조건 |
 |---|---|
-| 새 문서/빠른 연속 입력 | 한 ID로 생성, 상대 목록과 열린 본문이 자동 갱신 |
-| 앞/중간/끝 삽입·수정·부분 삭제 | 문자열 완전 일치, 입력 유실 없음 |
-| 전체 선택 후 삭제/공백만 유지 | 기존 ID 유지, 빈 본문/공백이 정확히 일치 |
-| 같은 위치/다른 위치 동시 편집 | 사전 정의 fixture 결과로 수렴, 마지막 문서 통째 덮어쓰기 없음 |
-| 한글 조합·일본어·가족 이모지·결합 문자 | 깨진 문자 없음, 조합 중 입력 방해 없음, 양쪽 최종 문자열 동일 |
-| 선택 교체/붙여넣기/자동 목록/undo·redo | 자신의 변경만 의도대로 취소, 원격 변경 보존 |
-| 한쪽 문서 삭제/다른 쪽 편집 중 | 양쪽 목록과 에디터에서 삭제, 대기 편집은 복구 기록, 자동 부활 없음 |
-| 양쪽 오프라인 편집 후 연결 | 동일 CRDT 이력과 본문으로 수렴, outbox 비움 |
-| 삭제 뒤 장기 오프라인 기기 복귀/백업 복원 | 과거 문서 재등장 없음, tombstone 유지 |
-| ACK 손실·중복·역순·연결 반쯤 끊김 | 중복 문자/문서 없음, durable commit 기준 재시도 |
-| 로컬 commit 전후 강제 종료·서버 commit 후 종료 | 저장 완료로 표시한 데이터 보존, 미완료 요청 재전송 |
-| 다른 기기에만 생성된 문서/삭제 | 문서별 구독 전에 catalog에서 발견; 처음 전체 가져오기 중 변경도 누락 없음 |
-| 기기 시계 ±1일/같은 updatedAt | 본문/삭제 결정을 시계에 의존하지 않고 수렴 |
-| Mac 본창+빠른 입력창+폰 동시 입력 | 세 화면이 수렴, 이전 draft가 최신 본문을 덮지 않음 |
-| 앱 백그라운드/잠금/절전 복귀 | 로컬 데이터 유지, 복귀 후 자동 따라잡기, 실시간 표시와 혼동 없음 |
-| 로그아웃/계정 전환/만료·폐기 토큰 | 다른 계정 유출 없음, 원계정 대기 큐 보존, 권한 없는 구독 거절 |
-| 위치 변경과 본문 변경/좋아요 동시 증감 | 본문·위치·좋아요가 독립적으로 보존 |
-| migration 중단·중복·상이한 원본 | 원본 보존, 중복 초기 본문 없음, 충돌 버전 확인 가능 |
-| 디스크 부족/서버 DB 실패/잘못된 한 문서 | 거짓 완료 표시 없음, 다른 문서 처리 계속, 재시도 후 복구 |
+| 새 문서/문자 앞·중간·끝 삽입/선택 대체/부분 삭제 | 같은 ID와 정확한 본문으로 자동 수렴 |
+| 전체 비우기/공백만 남기기 | 빈 내용 그대로 반영, 문서 삭제나 이전 본문 복원 없음 |
+| 양쪽 동시 편집/같은 위치 수정/서로 다른 필드 변경 | 공통 fixture 기대 상태로 수렴, 변경 조용한 유실 없음 |
+| 한글 조합/일본어/가족 이모지/결합문자/붙여넣기/목록 | 깨진 문자/조합 취소/커서 점프 없음, 최종 본문 일치 |
+| undo/redo와 원격 편집 | 자신의 변경만 되돌리고 상대 변경 보존 |
+| 문서 삭제/상대가 입력 중/양쪽 삭제 | 삭제 우선, 미전송 내용 recovery, draft 재저장으로 부활하지 않음 |
+| 양쪽 오프라인 수정→재연결 | 모든 내용 병합, outbox 정상 해소 |
+| 삭제 후 장기 오프라인 기기/오래된 백업 합류 | tombstone을 받아 부활하지 않음 |
+| CloudKit save 성공 뒤 응답 유실/중복 송수신 | 중복 글자/문서/좋아요 없음 |
+| 조회 도중 저장/응답 직전 추가 입력 | 늦은 응답이 최신 generation을 덮거나 ACK하지 않음 |
+| asset 다운로드/디스크 commit 실패 | token이 자료를 건너뛰지 않음, 재시작 후 복구 |
+| token 저장 직후 적용 전 강제 종료 | durable inbox에서 누락 없이 재적용 |
+| 일부 레코드 실패/지원하지 않는 schema | 나머지 처리 지속, 문제 문서 원본 격리, 거짓 전체 완료 없음 |
+| push 미수신/여러 변경의 알림 합쳐짐 | 활성 앱의 증분 조회로 누락 없이 회수 |
+| token 만료/full scan 중 수정/삭제 | outbox 보존, 정확한 tombstone 회수, 중간 snapshot으로 삭제 추론 금지 |
+| userDeletedZone/unknownItem | 자동 재생성·전체 재업로드 없이 복구 가능 상태 |
+| 요청 제한/retryAfter/공간 부족 | 과도한 재시도 없음, 로컬 기록 보존, 적절한 안내 |
+| 앱 잠금/백그라운드/강제 종료/Mac 절전 복귀 | 로컬 편집 보존, 복귀 즉시 따라잡기 예약 |
+| iCloud 비로그인/일시 인증 오류/A→B→A | 로컬 사용 유지, 다른 계정으로 데이터·token 유출 없음 |
+| 같은 Apple 계정이나 Development/Production 불일치 | 미동기화 원인 진단 가능, ‘완료’ 오표시 없음 |
+| migration 동시 최초 create/다른 원본/중단 재개 | 중복 본문/문서 없음, 모든 원본 보존 |
+| Mac 본창+빠른 입력창+폰 | 세 편집 화면 동일 수렴, 오래된 draft 재저장 없음 |
 
-### 성능 측정 방식
+### 지연·용량 검증
 
-- 실제 iPhone+Mac에서 동일 Wi-Fi 및 서로 다른 인터넷 연결을 각각 측정한다. 연결 준비가 끝난 상태와 첫 연결을 따로 집계한다.
-- 각 방향 최소 200개 입력 묶음, 생성/삭제 각각 50회. 1KB/10KB/100KB 문서, 문서 1,000개 catalog, 연속 타이핑 10분을 포함한다.
-- `clientEditSeq/requestId`로 입력 확정→로컬 commit→서버 commit→상대 DB 적용→화면 반영을 추적한다. 서로 다른 기기의 wall clock 단순 차감은 금지한다. 왕복 기반 시계 오차 보정과 오차 범위를 기록하거나 두 화면 영상으로 표시 지연을 측정한다.
-- p50/p95/p99, 최대값, 실패/재전송 수, 메모리/전송량, 본문 hash/heads 일치 여부를 남긴다. 앱 UI 정지나 문서 크기별 급격한 성능 저하도 실패다.
-- 어느 구간이 목표를 넘었는지 분리한다. 측정하지 않고 ‘실시간’이라고 완료 보고하지 않는다.
+- 각 방향 편집 묶음 100회, 생성/삭제 각 30회. 동일 Wi-Fi와 별도 인터넷 연결, push 허용/누락을 나눠 p50/p95/최대 지연을 기록한다.
+- 1KB/10KB/100KB 본문과 연속 편집 30분, 문서 1,000개 첫 가져오기, 축적된 CRDT 이력이 큰 문서를 포함한다. CKAsset 크기, 업/다운로드 bytes, 요청 수, 배터리/메모리, rate-limit 발생을 함께 기록한다.
+- 최신 plain text로 새 CRDT를 만들어 이력을 강제로 압축하지 않는다. 라이브러리의 이력 보존 저장 형식을 사용한다. 오래된 기기 병합을 보장하지 못하는 GC는 v1에서 제외한다.
+- 초기 정상 온라인 목표 p95 30초를 못 맞추면 송신 예약/CloudKit 처리/push 수신/보완 조회/화면 반영을 분리해 원인을 기록한다. Apple 서비스 지연도 별도로 표시한다.
+- 서로 다른 기기의 wall clock 차이를 그대로 지연으로 계산하지 않는다. 두 화면 영상 또는 오차 범위를 기록한 시계 보정 방법을 사용한다.
 
-## 8. 후속 구현 시 실행할 검증 명령
+## 11. 후속 실행할 검증과 완료 기준
 
-현재 이 명령들은 실행하지 않았다. 기존 AGENTS.md의 ‘테스트 없음’과 달리 현재 저장소에는 다음 테스트가 있다. 새로운 서버/코어 테스트 명령은 P1~P3에서 실제 생성한 스크립트에 맞게 기록한다.
+이번 계획 작성에서는 앱 테스트/빌드/설치/CloudKit 쓰기를 하지 않는다. 기존 AGENTS.md의 ‘테스트 없음’ 문구와 달리 현재 아래 스크립트와 Swift 테스트가 존재한다.
 
 ```sh
 npm run typecheck
@@ -226,38 +272,23 @@ npm run macos:build
 npx expo-doctor
 ```
 
-기존 회귀 테스트: `src/services/__tests__/iCloudDrive.test.ts`, writing/location/autoSavePolicy 테스트, `macos/Tests/ShuffleNoteMacTests/`의 CloudSyncController/NoteStoreCloudSync/QuickInputController/MarkdownListEditing 테스트. 기존 Drive 테스트는 importer 호환성 용도로 유지/분리하고 실시간 경로를 검증하는 새 테스트로 대체했다고 명시한다. 존재하지 않는 `npm test`나 예전 계획의 파일명을 그대로 사용하지 않는다.
+신설 코어는 `swift test --package-path packages/ShuffleNoteSyncCore`로 검증하도록 구성한다. 테스트용 CloudKit port는 계정 전환, token, asset, CAS 충돌/부분 실패를 주입할 수 있어야 한다. `CloudNoteSyncTests`, `CloudSyncControllerTests`, `NoteStoreCloudSyncTests`, `QuickInputControllerTests`, `MarkdownListEditingTests`와 기존 writing/Drive 테스트를 새 의미에 맞게 확장한다. 존재하지 않는 `npm test`를 완료 조건으로 사용하지 않는다.
 
-신설 코어 검증 예정: `swift test --package-path packages/ShuffleNoteSyncCore`. 서버는 실제 `package.json`에 단위/통합/실패 주입 테스트를 추가한 뒤 명령을 기록한다. CRDT 병합 알고리즘 자체를 재구현하지 않고 앱의 계약과 경계를 테스트한다.
+실기기는 AGENTS.md의 로컬 iPhone Release 빌드→설치→실행을 따른다. 대상 `Mark‘s iPhone 16`, UDID `00008140-000979AE3082201C`. `DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer`를 사용하고 EAS는 사용하지 않는다. Mac은 실제 signed app으로 실행하며 Swift 테스트 성공을 iCloud entitlement 검증으로 대신하지 않는다.
 
-실기기 검증 단계에서는 AGENTS.md의 로컬 Release 빌드→설치→실행 절차를 사용한다. 대상은 `Mark‘s iPhone 16`, `00008140-000979AE3082201C`. `DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer`를 사용하고 EAS를 사용하지 않는다. Mac도 실제 앱을 실행해 같은 문서를 동시에 편집한다. 빌드 성공, 설치 성공, 실행 성공, 화면 관찰, 양방향 수렴은 각각 별도 증거다.
+완료는 기능 테스트, signed 빌드/실행, **동일 iCloud 계정의 폰·맥 실제 입력·빈 본문·삭제·오프라인 복구**, 데이터 이전 리허설까지 통과했을 때다. Production schema/profile 검증이 미완료면 ‘개발 환경 검증 완료/운영 전환 대기’로 남긴다. 어떤 경우에도 소스 변경만으로 양방향 동기화 완료라고 보고하지 않는다.
 
-## 9. 완료 판정 및 아직 결정되지 않은 사항
+## 12. 공식 근거와 검증 한계
 
-완료는 P0~P10의 구현/검증, 실제 폰·맥 양방향 입력·삭제·오프라인 복구, 데이터 이전 리허설까지 통과했을 때다. 서버를 외부에 배포하지 못한 경우 로컬 서버 검증 완료와 운영 전환 대기를 구별한다.
+- [Drafts iCloud Sync](https://docs.getdrafts.com/docs/settings/sync): 파일 대신 CloudKit, 같은 사용자 iCloud 계정 이용. 이 문서는 Drafts의 내부 엔진을 재현한다고 주장하지 않는다.
+- [Apple private database sync 샘플](https://github.com/apple/sample-cloudkit-privatedb-sync): zone 구독/알림과 change token 기반 동기화 예제.
+- [CloudKit 조건부 저장](https://developer.apple.com/documentation/cloudkit/ckmodifyrecordsoperation/recordsavepolicy/ifserverrecordunchanged): record changeTag가 일치할 때만 저장.
+- [CloudKit 충돌 시 서버 레코드](https://developer.apple.com/documentation/cloudkit/ckerror/serverrecord): 최신 레코드를 사용한 충돌 해결.
+- [CloudKit zone 구독](https://developer.apple.com/documentation/cloudkit/ckrecordzonesubscription): 알림은 합쳐질 수 있어 개별 변경 자체로 간주하지 않음.
+- [Apple CKSyncEngine 샘플](https://github.com/apple/sample-cloudkit-sync-engine): API 지원 OS와 사용 예제. 설치된 CloudKit SDK 헤더에서도 iOS 17/macOS 14 availability를 확인했다.
+- [CKRecord](https://developer.apple.com/documentation/cloudkit/ckrecord), [CKAsset](https://developer.apple.com/documentation/cloudkit/ckasset): 레코드/큰 데이터 asset 저장. 실제 payload 한도·파일 수명·다운로드 실패 동작은 P1/P3에서 검증한다.
+- [CloudKit 재시도 지연](https://developer.apple.com/documentation/cloudkit/ckerror/2299866-retryafterseconds): 서비스가 제시한 재시도 대기 반영.
+- [Apple 백그라운드 알림](https://developer.apple.com/documentation/usernotifications/pushing-background-updates-to-your-app): 백그라운드 전달은 보장되지 않음.
+- [Automerge Swift](https://github.com/automerge/automerge-swift), [문서/저장 형식 개념](https://automerge.org/docs/reference/concepts/): 네트워크와 분리된 로컬 CRDT 구현을 Apple 클라이언트에서 사용.
 
-실행 전 또는 해당 단계에서 확정할 항목:
-
-- P1: Automerge Swift/Node 버전 호환, Expo 네이티브 통합 재현성, IME 어댑터 필요 여부. 현재는 공식 소스 확인만 완료했다.
-- 운영 전환 전: 서버 호스팅 지역·예산·도메인·모니터링·백업 보관 정책, Apple 로그인 App ID 그룹/키. 현재 설정하거나 생성하지 않았다.
-- 운영 전환 전: 서비스 서버에서 본문 처리하는 개인정보 모델 수용 여부. 종단간 암호화 필요 시 별도 설계가 선행한다.
-- 실데이터 이전 전: 폰/맥/Drive/필요 시 구 CloudKit의 원본 목록과 다른 버전 처리. 현재 사용자 데이터는 조사·변경하지 않았다.
-
-서버/로그인 도입을 원치 않으면 CloudKit 기반으로 별도 축소 계획을 작성할 수 있지만, 이 계획의 실시간 성능 목표를 그대로 유지할 수 있다고 간주해서는 안 된다.
-
-## 10. 공식 출처
-
-- [Apple CKSyncEngine 자동 동기화 스케줄링](https://developer.apple.com/documentation/cloudkit/cksyncengine-5sie5/configuration/automaticallysync): 자동 send/fetch는 시스템 스케줄러를 사용한다.
-- [Apple WWDC23 CKSyncEngine](https://developer.apple.com/videos/play/wwdc2023/10188/): CloudKit 동기화 엔진의 역할과 실행 제어.
-- [Apple 백그라운드 업데이트](https://developer.apple.com/documentation/usernotifications/pushing-background-updates-to-your-app): background notification 전달을 보장하지 않는다.
-- [Firestore 오프라인 데이터](https://firebase.google.com/docs/firestore/manage-data/enable-offline): 동일 문서의 여러 변경은 last-write-wins 정책이다.
-- [Yjs document updates](https://docs.yjs.dev/api/document-updates): 변경의 교환·결합·멱등 특성 및 상태 벡터 기반 교환.
-- [Automerge Swift 공식 저장소](https://github.com/automerge/automerge-swift): Swift 바인딩과 iOS/macOS 협업 예제.
-- [Automerge Swift Package 정의](https://github.com/automerge/automerge-swift/blob/main/Package.swift): Apple 플랫폼 및 XCFramework 의존 구조. 채택 시 특정 release/commit으로 고정할 것.
-- [Automerge Swift Document 구현](https://github.com/automerge/automerge-swift/blob/main/Sources/Automerge/Document.swift): text encoding, spliceText, heads, patches 등 API.
-- [Automerge core sync 구현](https://github.com/automerge/automerge/blob/main/rust/automerge/src/sync.rs): 문서 간 sync protocol. 앱 durable ACK/삭제 원장은 별도로 설계한다.
-- [Automerge 개념](https://automerge.org/docs/reference/concepts/): CRDT 코어와 repo의 역할, 저장 형식과 문서 단위 동기화.
-- [Automerge 네트워크 튜토리얼](https://automerge.org/docs/tutorial/network-sync/): WebSocket 기반 연결, 오프라인 후 동기화, 운영 환경에서 자체 서버 사용 권고.
-- [Automerge text 모델](https://automerge.org/docs/reference/documents/text/): 텍스트 편집 모델 참고.
-
-이 문서의 서버 DB 스키마, ACK/삭제/이전 정책, 성능 목표 및 단계 분할은 프로젝트에 맞춰 제안한 설계이며 라이브러리 기본 기능이나 보장으로 오해하면 안 된다.
+확인 완료: 현재 소스 경로, 기존 CloudKit 코드의 위험, 로컬 SDK availability, 공식 문서. 미실행: 라이브러리 실제 연결, CloudKit 권한/계정 접근, asset 비용, 지연 측정, 테스트·빌드·실데이터 이전. schema/스케줄/불변식/작업 순서는 프로젝트에 제안하는 설계이며 Apple이나 Drafts가 제공하는 성능 보장이 아니다.
