@@ -18,8 +18,9 @@
 
 - `./plugins/withShuffleNoteSyncCore`가 Expo prebuild에서 `ShuffleNoteCloudKit` CocoaPods target에 로컬 Swift package product를 연결하고, CloudDocuments와 CloudKit 서비스를 생성 entitlement에 포함한다.
 - Luna가 `npx expo prebuild --platform ios --no-install` 및 `pod install`을 통과했고, 생성 프로젝트에 package reference/product/framework build file이 각각 하나씩 존재함을 확인했다.
-- `DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer xcodebuild -workspace ios/ShuffleNote.xcworkspace -scheme ShuffleNoteCloudKit -configuration Debug -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO ARCHS=arm64 ONLY_ACTIVE_ARCH=YES -quiet build` — 성공. 별도로 전체 앱 링크는 React Native/Expo C++ 심볼 오류로 실패해 앱 설치·실행 및 native smoke-test 호출은 미검증이다.
-- `app.json`은 iOS CloudKit 서비스를 선언한다. 실제 iPhone 서명 프로필/계정에서의 entitlement는 확인하지 않았다.
+- `DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer xcodebuild -workspace ios/ShuffleNote.xcworkspace -scheme ShuffleNote -configuration Debug -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO ARCHS=arm64 ONLY_ACTIVE_ARCH=YES -quiet build` — 전체 iOS 앱 빌드 성공. 초기 C++ 링크 실패는 React Native prebuilt core에 debug 심볼 구현이 빠진 문제였고, config plugin이 source build를 고정한 뒤 해결됐다.
+- 연결된 `Mark‘s iPhone 16`에 Release 앱을 Apple Development identity와 기존 profile로 빌드하고 설치·실행했다. 서명 entitlement에는 `CloudDocuments`, `CloudKit`, `iCloud.com.whitehander.shufflenote`가 있고 profile은 해당 기기를 포함한다. profile은 Development와 Production 컨테이너 환경을 허용한다.
+- smoke method를 JS에서 일회 호출하도록 한 임시 Release 빌드는 설치 후 실행 시 signal 5로 종료했고 결과 로그를 얻지 못했다. 테스트 호출 코드와 JS binding은 작업 트리에서 제거했다. 종료 원인이 core 함수인지 호출 harness인지 확인되지 않아 iPhone smoke와 CloudKit read/write는 미검증으로 남긴다.
 
 ### CloudKit Development CKAsset probe
 
@@ -31,10 +32,9 @@
 
 ## P1에 남은 통과 조건
 
-- iOS 실기기 또는 iCloud 계정이 구성된 iOS 테스트 환경에서 `runSyncCoreSmokeTest`를 실제 호출하고 signed CloudKit private database 작업을 검증한다.
+- iOS 실기기에서 `runSyncCoreSmokeTest`를 실제 호출하고 signed CloudKit private database 작업을 검증한다.
 - iPhone과 Mac에서 같은 CRDT bytes를 교환해 두 방향 수렴·재실행을 확인한다.
 - React Native UTF-16 range 변환 및 한글 IME composition, 선택, 커서, undo/redo를 검증한다.
-- 전체 iOS app target의 link/build 실패 원인을 확인하고 설치·실행한다.
 - CKAsset 실측은 여러 번과 네트워크 조건별로 반복하되, CloudKit 지연 상한을 약속하지 않는다.
 
 위 조건을 통과하기 전에는 로컬 SQLite/outbox 구현(P2)을 시작하지 않는다.

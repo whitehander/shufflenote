@@ -218,9 +218,9 @@ P1~P8은 기능 플래그/합성 데이터/개발용 계정으로 먼저 검증�
 
 - P0 계약/fixture는 완료했다. P1에서 Automerge Swift `0.7.2` 패키지, macOS 의존성, iOS Expo prebuild 링크 및 native smoke-test 진입점을 추가했다.
 - SyncCore는 양방향 독립 편집 merge/save/reload와 한글·결합문자·이모지 Unicode-scalar 범위 테스트를 통과했다. Automerge Swift saved bytes는 text-encoding 선택을 보존하지 않고 재로드가 Unicode scalar 기본값을 쓰므로 코어 인덱스 계약을 Unicode scalar로 고정했다. iOS UTF-16 range 변환은 P4 어댑터의 미완료 작업이다.
-- iOS `ShuffleNoteCloudKit` Pod 타깃은 생성 workspace에서 SwiftPM 코어를 링크해 빌드했다. 전체 앱 타깃은 이후 기존 React Native/Expo C++ 심볼 링크 단계에서 실패해 설치·실행 검증은 하지 않았다.
+- iOS `ShuffleNoteCloudKit` Pod 타깃과 전체 앱은 생성 workspace에서 빌드했다. 전체 앱 링크에 필요했던 React Native source-build 설정을 Expo config plugin에서 재현 가능하게 고정했다. iPhone 16에서 Apple Development 서명된 Release 앱 설치·실행도 확인했다.
 - macOS 최소 지원은 패키지 선언에서 macOS 13으로 유지한다. 로컬 macOS 테스트와 개발 서명된 CloudKit probe 앱 빌드를 확인했다. Development private database에서 1 KB/64 KB/1 MB CKAsset 왕복과 stale-record 충돌 거부를 확인했으며 테스트 zone을 삭제했다. 1회 개발 환경 측정은 성능 보장이 아니다.
-- 따라서 P1은 **부분 완료**다. iPhone 실기기/서명된 iOS CloudKit 작업, iOS↔Mac 수렴, IME·선택·cursor·undo 경로, 전체 앱 실행이 남아 있으며 이 항목을 통과하기 전 P2의 SQLite 코어 구현을 시작하지 않는다. 상세 결과는 `docs/sync/p1-technical-validation.md`에 기록한다.
+- 따라서 P1은 **부분 완료**다. 실기기의 임시 smoke 호출 빌드는 signal 5로 종료됐고 결과는 수집하지 못했다. 원인 확인, iPhone CloudKit read/write, iOS↔Mac 수렴, IME·선택·cursor·undo 경로가 남아 있으며 이 항목을 통과하기 전 P2의 SQLite 코어 구현을 시작하지 않는다. 상세 결과는 `docs/sync/p1-technical-validation.md`에 기록한다.
 
 P1의 실제 CloudKit POC 전에 개발 환경에서 양쪽 CloudKit capability/profile/동일 container 연결을 확보한다. P6는 이 선행 설정을 반복하는 단계가 아니라 Production 검증, 계정 전환, 상태 UI를 마무리하는 단계다. 외부 개발자 계정 설정 접근이 막히면 로컬 코어 검증은 계속하되 P1의 CloudKit 부분을 미완료로 남기고 실제 전송 검증 완료를 주장하지 않는다.
 
