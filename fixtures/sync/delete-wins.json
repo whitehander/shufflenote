@@ -1,0 +1,42 @@
+{
+  "fixtureVersion": 1,
+  "id": "delete-wins",
+  "scope": {
+    "container": "iCloud.com.whitehander.shufflenote",
+    "environment": "development",
+    "accountScope": "account-A",
+    "zone": "ShuffleNoteSyncV2"
+  },
+  "document": {
+    "noteId": "note-delete-1",
+    "recordName": "note-delete-1",
+    "baseText": "keep me",
+    "baseHeads": ["h0"],
+    "cloudRecordChangeTag": "tag-7"
+  },
+  "race": [
+    {
+      "device": "phone",
+      "action": "save-edit-cas",
+      "baseChangeTag": "tag-7",
+      "newText": "keep me plus offline edit"
+    },
+    {
+      "device": "mac",
+      "action": "save-tombstone-cas",
+      "baseChangeTag": "tag-7",
+      "isDeleted": true
+    }
+  ],
+  "assume": "The tombstone CAS commits first; the edit receives serverRecordChanged and fetches that tombstone.",
+  "expected": {
+    "cloudRecord": { "isDeleted": true, "payloadMayBeAbsent": true },
+    "localDocument": { "isDeleted": true, "sameIdMayBeRecreated": false },
+    "recovery": [
+      { "sourceDevice": "phone", "text": "keep me plus offline edit", "reason": "edit-after-delete" }
+    ],
+    "ordinaryOutboxForDeletedId": false,
+    "tombstoneExpires": false,
+    "physicalCloudRecordDelete": false
+  }
+}

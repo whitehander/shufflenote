@@ -1,0 +1,51 @@
+{
+  "fixtureVersion": 1,
+  "id": "equal-seed-loser-journal",
+  "scope": {
+    "container": "iCloud.com.whitehander.shufflenote",
+    "environment": "development",
+    "accountScope": "account-A",
+    "zone": "ShuffleNoteSyncV2"
+  },
+  "migration": {
+    "legacyNoteId": "legacy-42",
+    "sourceHash": "sha256:equal-source",
+    "canonicalSeedText": "hello",
+    "seedHeads": ["seed-h1"]
+  },
+  "race": {
+    "winner": {
+      "device": "mac",
+      "createResult": "success",
+      "seedHeads": ["seed-h1"],
+      "latestText": "hello world",
+      "latestHeads": ["seed-h1", "mac-h2"],
+      "latestEdit": { "kind": "insert", "anchor": "after-seed-text", "text": " world" }
+    },
+    "loser": {
+      "device": "phone",
+      "createResult": "serverRecordChanged",
+      "temporarySeedText": "hello",
+      "temporarySeedMustBeMerged": false,
+      "seedPendingJournal": [
+        { "sequence": 1, "baseHeads": ["seed-h1"], "edit": { "kind": "insert", "anchor": "after-seed-text", "text": " local" } }
+      ]
+    }
+  },
+  "replay": {
+    "startFromWinningSeedHeads": true,
+    "replayOnlyJournal": true,
+    "thenMergeWithWinningLatestHeads": true,
+    "persistReplayCursorAndFinalizedStateAtomically": true
+  },
+  "expected": {
+    "text": "hello local world",
+    "documentCount": 1,
+    "initialSeedOccurrences": 1,
+    "loserJournalOperationsApplied": 1,
+    "loserJournalOperationsAppliedAgainOnRestart": 0,
+    "temporarySeedIncludedInOrdinaryMerge": false,
+    "seedPending": false,
+    "pendingOutboxAfterConvergence": false
+  }
+}

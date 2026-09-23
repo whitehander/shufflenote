@@ -1,0 +1,42 @@
+{
+  "fixtureVersion": 1,
+  "id": "concurrent-edits",
+  "scope": {
+    "container": "iCloud.com.whitehander.shufflenote",
+    "environment": "development",
+    "accountScope": "account-A",
+    "zone": "ShuffleNoteSyncV2"
+  },
+  "document": {
+    "noteId": "note-001",
+    "recordType": "SyncNoteV2",
+    "recordName": "note-001",
+    "base": {
+      "text": "one two",
+      "heads": ["h0"]
+    }
+  },
+  "operations": [
+    {
+      "device": "phone",
+      "baseHeads": ["h0"],
+      "sequence": 1,
+      "edit": { "kind": "insert", "anchor": "before-token:two", "text": "brave " }
+    },
+    {
+      "device": "mac",
+      "baseHeads": ["h0"],
+      "sequence": 1,
+      "edit": { "kind": "insert", "anchor": "after-token:two", "text": " world" }
+    }
+  ],
+  "expected": {
+    "text": "one brave two world",
+    "documentCount": 1,
+    "tombstone": false,
+    "allOperationsPresent": true,
+    "duplicateOperations": 0,
+    "pendingOutboxAfterConvergence": false,
+    "winnerChosenByTimestamp": false
+  }
+}

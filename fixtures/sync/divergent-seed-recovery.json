@@ -1,0 +1,39 @@
+{
+  "fixtureVersion": 1,
+  "id": "divergent-seed-recovery",
+  "scope": {
+    "container": "iCloud.com.whitehander.shufflenote",
+    "environment": "development",
+    "accountScope": "account-A",
+    "zone": "ShuffleNoteSyncV2"
+  },
+  "migration": {
+    "legacyNoteId": "legacy-77",
+    "winner": {
+      "sourceHash": "sha256:source-alpha",
+      "seedText": "alpha source",
+      "seedHeads": ["seed-alpha"]
+    },
+    "loser": {
+      "sourceHash": "sha256:source-beta",
+      "seedText": "beta source",
+      "journal": [
+        { "sequence": 1, "edit": { "kind": "append", "text": " plus local edit" } }
+      ]
+    }
+  },
+  "expected": {
+    "primaryText": "alpha source",
+    "primarySourceHash": "sha256:source-alpha",
+    "primaryChosenByTimestamp": false,
+    "loserSeedMergedIntoPrimary": false,
+    "recoveryVersion": {
+      "key": "scope+legacyNoteId+sourceHash",
+      "sourceHash": "sha256:source-beta",
+      "text": "beta source plus local edit",
+      "preservesOriginalAndJournalResult": true
+    },
+    "sameRecoveryRetryCreatesDuplicate": false,
+    "requiresUserChoiceForCombiningVersions": true
+  }
+}

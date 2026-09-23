@@ -1,0 +1,43 @@
+{
+  "fixtureVersion": 1,
+  "id": "token-inbox-crash-boundary",
+  "scope": {
+    "container": "iCloud.com.whitehander.shufflenote",
+    "environment": "development",
+    "accountScope": "account-A",
+    "zone": "ShuffleNoteSyncV2"
+  },
+  "page": {
+    "fromToken": "token-10",
+    "nextToken": "token-11",
+    "records": [
+      {
+        "recordName": "note-91",
+        "schemaVersion": 2,
+        "payloadVersion": 1,
+        "payloadHash": "sha256:payload-91",
+        "assetBytesRef": "synthetic-asset-note-91",
+        "text": "received once"
+      }
+    ]
+  },
+  "crash": {
+    "point": "after-atomic-inbox-and-token-commit-before-projection-apply",
+    "durableInboxContainsCompletePage": true,
+    "durableToken": "token-11",
+    "projectionApplied": false
+  },
+  "restart": {
+    "replayInbox": true,
+    "fetchStartsFromToken": "token-11",
+    "replayIsIdempotent": true
+  },
+  "expected": {
+    "durableToken": "token-11",
+    "projectionText": "received once",
+    "appliedRecordCount": 1,
+    "duplicateProjectionApplications": 0,
+    "pageMaterialMissing": false,
+    "advanceTokenWithMissingInboxPageIsValid": false
+  }
+}
