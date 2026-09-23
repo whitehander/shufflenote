@@ -34,3 +34,8 @@ Write imperative, present-tense commit messages summarizing the change (“Add d
 ## Agent Response Policy
 에이전트는 모든 사용자 응답을 반드시 한국어로 작성해야 합니다.
 모든 작업이 끝날 때마다 Git 커밋을 작성하고 메시지를 기록하세요.
+
+## macOS Daily Use Install Policy
+- ShuffleNote 개발 작업을 마칠 때마다 새 macOS 앱 빌드를 준비하고, 현재 실행 중인 ShuffleNote를 종료한 뒤 `/Applications/ShuffleNote.app`을 새 로컬 빌드로 교체하고 다시 실행해 설치본을 확인합니다. App Store 배포본은 사용하지 않습니다.
+- 앱 bundle만 교체하고 기존 사용자 문서, SQLite 데이터, 설정 및 환경설정은 보존합니다.
+- 임시 테스트 harness가 포함된 빌드는 `/Applications`에 설치하지 않습니다. 테스트 코드를 제거한 뒤 안정 앱을 다시 빌드하여 설치합니다.
