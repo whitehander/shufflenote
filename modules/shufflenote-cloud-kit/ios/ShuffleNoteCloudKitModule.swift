@@ -68,6 +68,10 @@ public class ShuffleNoteCloudKitModule: Module {
     AsyncFunction("deleteAllNotes") { [store] () -> [String: Any] in
       ["success": true, "deletedCount": try store.deleteAllNotes()]
     }
+
+    AsyncFunction("runSyncCoreSmokeTest") { () -> [String: Any] in
+      try ShuffleNoteSyncCoreBridge.runSmokeTest()
+    }
   }
 }
 

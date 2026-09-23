@@ -25,7 +25,8 @@
           "iCloud.com.whitehander.shufflenote"
         ],
         "com.apple.developer.icloud-services": [
-          "CloudDocuments"
+          "CloudDocuments",
+          "CloudKit"
         ]
       },
       "infoPlist": {
@@ -74,7 +75,8 @@
             "backgroundColor": "#030E21"
           }
         }
-      ]
+      ],
+      "./plugins/withShuffleNoteSyncCore"
     ],
     "extra": {
       "eas": {
