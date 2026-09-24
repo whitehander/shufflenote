@@ -223,7 +223,7 @@ P1~P8은 기능 플래그/합성 데이터/개발용 계정으로 먼저 검증�
 - macOS 최소 지원은 패키지 선언에서 macOS 13으로 유지한다. 로컬 macOS 테스트와 개발 서명된 CloudKit probe 앱 빌드를 확인했다. Development private database에서 1 KB/64 KB/1 MB CKAsset 왕복과 stale-record 충돌 거부를 확인했으며 테스트 zone을 삭제했다. 2026-09-24에는 signed Mac host에서 각 크기 10회씩 추가 측정해 30회 모두 hash match를 확인했다. 다만 단일 unthrottled Wi‑Fi 조건만 측정했으므로 다른 네트워크 조건, Apple 지연 보장, iPhone↔Mac 화면 지연은 입증하지 않는다.
 - 따라서 P1은 **부분 완료**다. 실기기 SyncCore smoke, iPhone↔Mac CloudKit Development private DB를 통한 Automerge CKAsset 양방향 교환·merge·save/reload 수렴은 통과했다. Mac host에서 1 KB/64 KB/1 MB CKAsset을 각 10회 측정해 30/30 payload hash가 일치했지만 한 가지 Wi‑Fi 조건뿐이다. iOS 27 simulator의 RN `RCTUITextView` probe에서는 조합 중 원격 patch 보류와 selection 보존 신호를 확인했으나 undo 보존은 실패했다. UIKit 단독 XCTest 결과는 달랐고 실제 키보드 입력을 검증하지 않았다. 실기기 ShuffleNote controlled TextInput에서 IME·선택·cursor·undo/redo를 확인하고 CKAsset network condition을 넓히기 전에는 P2의 SQLite 코어 구현을 시작하지 않는다. 상세 근거는 `docs/sync/p1-technical-validation.md`와 `docs/sync/p1-cloudkit-asset-latency.json`에 기록한다.
 
-P1의 실제 CloudKit POC 전에 개발 환경에서 양쪽 CloudKit capability/profile/동일 container 연결을 확보한다. P6는 이 선행 설정을 반복하는 단계가 아니라 Production 검증, 계정 전환, 상태 UI를 마무리하는 단계다. 외부 개발자 계정 설정 접근이 막히면 로컬 코어 검증은 계속하되 P1의 CloudKit 부분을 미완료로 남기고 실제 전송 검증 완료를 주장하지 않는다.
+P1의 개발용 CloudKit capability/profile/동일 container 연결과 Development private DB 양방향 CRDT POC는 완료했다. P6에서는 Production 환경 검증, 계정 전환, 상태 UI를 마무리한다. 현재 CKAsset 지연 표본은 단일 Mac Wi‑Fi 조건에서 얻었고 지속 편집 부하·배터리·다른 네트워크 상태는 측정하지 않았다.
 
 P1에서 CRDT 연결/문자 인덱스/IME/최소 OS가 실패하거나 큰 asset을 5초 간격으로 보내는 비용이 과도하면 그 최소 재현과 측정치를 보고하고 계획을 수정한다. 본문 덮어쓰기나 OS 지원 축소로 조용히 우회하지 않는다. CKSyncEngine을 별도 추가해 두 엔진이 한 DB를 쓰게 하지 않는다.
 
