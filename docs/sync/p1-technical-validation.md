@@ -79,6 +79,16 @@
 - `MarkdownWysiwygEditor → WritingEditorSurface → useWritingDraft.handleChangeText` 경로는 현재 `EditorTextChange`를 계산해 전달하지만 hook에서 `_editChange`를 무시하고 문자열 draft만 갱신한다. 이를 CRDT inverse-operation으로 연결하거나 native 원격 patch로 바꾸는 코드는 아직 없다. 실기기/실제 키보드와 RN controlled path에서 원격 patch 후 내 편집만 undo/redo하고 상대 변경을 유지하는 통과 증거가 없으므로 P1은 미통과이며 P2 SQLite/outbox를 시작하지 않는다.
 - 이 실험은 `/tmp` 전용 XCTest였고 앱에 hook을 추가하거나 설치하지 않았다. 테스트 package는 실험 종료 후 제거했다. 결과 요약은 `docs/sync/p1-native-undo-probe-result.json`에 보존한다.
 
+### React Native controlled editor 격리 하네스 준비
+
+- 실제 `MarkdownWysiwygEditor`가 포함된 test-only JS entrypoint를 임시로 만들고 Release iOS Simulator app으로 빌드했다. 빌드 설정은 `ENTRY_FILE=index.p1EditorHarness.ts`, bundle ID `com.whitehander.shufflenote.p1editorprobe`, `CODE_SIGNING_ALLOWED=NO`, 빈 `CODE_SIGN_ENTITLEMENTS`였다. 표준 `App.tsx` / database bootstrap은 import하지 않았고 test entrypoint는 실제 controlled `MarkdownWysiwygEditor`만 렌더했다.
+- Xcode Release Simulator build는 성공했다. 별도 bundle ID로 설치·launch 후 화면에서 test-only banner, synthetic `ab cd` value, 실제 iOS 한국어 키보드를 확인했다. 테스트 bundle의 data container는 기본 `com.whitehander.shufflenote` 앱과 다른 ID였으며 CloudKit entitlement 없이 실행됐다. 따라서 이 시도는 사용자 노트 DB와 CloudKit 계정을 열지 않았다.
+- 임시 native observer는 bundle ID와 `p1-editor-text-input` test ID가 일치하는 React Native `RCTUITextView`의 text, selection, `markedTextRange`, `canUndo`/`canRedo`만 읽어 Documents JSON을 썼다. 원격 변경은 JS `value` 변경으로 발생하도록 하네스가 구성됐다. observer가 생성한 실제 최초 snapshot은 `docs/sync/p1-editor-controlled-harness-observer.json`이다.
+- 관측 snapshot은 `foundTextInput: true`, `className: RCTUITextView`, text `ab cd`, selection 5–5, `markedRange: null`, `canUndo: false`, `canRedo: false`였다. 이는 JS controlled editor에서 native RN view를 찾아 상태를 읽는 연결 경로만 확인한다. 아직 로컬 입력 이벤트, 원격 JS value 갱신, selection 재배치, composition 중 업데이트, undo/redo 동작을 실행하거나 증명하지 않았다.
+- Debug build는 `SKIP_BUNDLING=1`이라 기존 Metro의 기본 App을 표시해 하네스 실행으로 세지 않았다. Release bundle은 맞는 test entrypoint를 포함했고 harness 화면을 표시했다.
+- UI 자동화 여부 확인 중 `simctl io` 도움말에는 screenshot/video/display 입출력만 있고 키보드 이벤트 입력 기능이 없었다. CUA는 Mac이 잠겨 자동 unlock이 되지 않는다고 보고해 Simulator 화면 입력을 진행하지 않았다. 잠금을 우회하거나 AppleScript/System Events로 입력을 보내지 않았다. 실제 Korean IME 조합과 keyboard undo/redo는 이후 사용자가 Mac을 잠금 해제한 상태의 Simulator 또는 실제 iPhone에서 수동 확인해야 한다.
+- 임시 entrypoint, component prop/testID, SceneDelegate observer, 빌드 결과와 설치된 Simulator harness를 정리했다. 앱 제품 동작은 바꾸지 않았고 실제 iPhone/키보드 입력 경로가 미검증이므로 P1은 계속 미통과이며 P2는 시작하지 않는다.
+
 ### 반복 CloudKit CKAsset 지연 측정 (Development private DB)
 
 - 2026-09-24, 서명된 `com.whitehander.shufflenote` 앱 identity/profile 및 `iCloud.com.whitehander.shufflenote` 컨테이너를 썼다. 계정 상태는 `available`; 테스트 레코드는 무작위 임시 zone `P1AssetLatency-*` 안에 두었고 합성 payload만 사용했다. 기기는 Mac17,8 / macOS 27.0, 기본 경로 `en0` (Wi‑Fi), network shaping 없이 한 조건만 측정했다.

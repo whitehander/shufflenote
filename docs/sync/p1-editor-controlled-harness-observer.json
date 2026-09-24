@@ -1,0 +1,54 @@
+{
+  "schema": "p1-editor-controlled-harness-observer-v1",
+  "capturedAt": "2026-09-24T14:35:31+09:00",
+  "simulator": {
+    "device": "iPhone 17 Pro Max",
+    "runtime": "iOS 26.5",
+    "udid": "1F60BDB3-5479-4729-972C-E378F6AE842B"
+  },
+  "build": {
+    "configuration": "Release",
+    "result": "BUILD SUCCEEDED",
+    "entryFile": "index.p1EditorHarness.ts",
+    "bundleId": "com.whitehander.shufflenote.p1editorprobe",
+    "codeSigningAllowed": false,
+    "codeSignEntitlements": "",
+    "cloudKitEntitlement": false
+  },
+  "isolation": {
+    "standardAppBundleId": "com.whitehander.shufflenote",
+    "standardAppDataContainerId": "2B9BD13F-3D4C-443D-B762-310FA56DFB1F",
+    "testAppDataContainerId": "5832DF72-63E3-44BB-82AC-0C630BC99FA6",
+    "standardAppBootstrapImported": false,
+    "userNoteDatabaseOpened": false,
+    "cloudKitAccountAccessed": false
+  },
+  "nativeSnapshot": {
+    "canRedo": false,
+    "canUndo": false,
+    "className": "RCTUITextView",
+    "foundTextInput": true,
+    "markedRange": null,
+    "selection": {
+      "end": 5,
+      "start": 5
+    },
+    "text": "ab cd",
+    "timestamp": 1790228131.8685579
+  },
+  "verified": [
+    "Release simulator build and install",
+    "test-only JavaScript entrypoint rendered the harness screen",
+    "observer read the real React Native RCTUITextView and wrote a Documents JSON snapshot",
+    "the test app uses a separate data container from the standard app"
+  ],
+  "notVerified": [
+    "native local typing events",
+    "JS controlled remote value update while focused",
+    "Korean marked-text composition",
+    "selection or cursor behavior after a remote value update",
+    "undo or redo behavior",
+    "physical iPhone keyboard path"
+  ],
+  "limitation": "Simulator UI input was not attempted because the CUA runtime reported that the Mac was locked. simctl io help exposes no keyboard injection operation. No lock bypass or AppleScript/System Events input was used."
+}
