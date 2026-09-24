@@ -89,6 +89,14 @@
 - UI 자동화 여부 확인 중 `simctl io` 도움말에는 screenshot/video/display 입출력만 있고 키보드 이벤트 입력 기능이 없었다. CUA는 Mac이 잠겨 자동 unlock이 되지 않는다고 보고해 Simulator 화면 입력을 진행하지 않았다. 잠금을 우회하거나 AppleScript/System Events로 입력을 보내지 않았다. 실제 Korean IME 조합과 keyboard undo/redo는 이후 사용자가 Mac을 잠금 해제한 상태의 Simulator 또는 실제 iPhone에서 수동 확인해야 한다.
 - 임시 entrypoint, component prop/testID, SceneDelegate observer, 빌드 결과와 설치된 Simulator harness를 정리했다. 앱 제품 동작은 바꾸지 않았고 실제 iPhone/키보드 입력 경로가 미검증이므로 P1은 계속 미통과이며 P2는 시작하지 않는다.
 
+### `EditorTextChange` 소비 경로 점검 (2026-09-24)
+
+- 현재 `MarkdownWysiwygEditor`는 native `onChangeText`마다 현재 UTF-16 selection과 이전/다음 문자열로 `EditorTextChange`를 만들고, 목록 자동 변환이 없는 정상 변경은 `WritingEditorSurface`를 거쳐 `useWritingDraft.handleChangeText(text, editChange)`에 전달한다. 따라서 이 값이 사라져서 발생한 undo 실패는 아니다.
+- `useWritingDraft`가 두 번째 인자를 `_editChange`로 받되 사용하지 않는 것은 현재 단계에서 의도된 경계다. 이 hook은 기존 `persistWritingDraft`의 전체 문자열 `addNote`/`updateNote` 호출만 수행하며, Expo native module도 아직 `runSyncCoreSmokeTest`만 노출한다. 문서 session, base heads, 설치별 actor, transaction/outbox, marked-text 상태, 원격 patch origin 또는 CRDT inverse change를 전달하거나 저장할 API가 없다.
+- 이 상태에서 `editChange`를 `ShuffleNoteSyncDocument.replaceText` 또는 기존 Drive save에 연결하면, remote merge와 로컬 저장을 같은 transaction으로 묶지 못하고 조합 중 화면 교체를 막을 수도 없다. 특히 `replaceText`는 현재 코어 텍스트 전 범위를 splice하므로 P1의 "내 변경만 undo/redo하고 원격 변경을 보존" 계약을 구현하지 못한다. P2/P4 이전의 제품 코드 소비는 하지 않았다.
+- 권장 연결 계약은 P4에서 열린 문서 session이 native marked-text 상태가 없고 `previousText`와 해당 session의 base heads가 일치할 때만 Unicode-scalar range의 insert/delete를 core transaction으로 제출하는 것이다. 원격 merge는 먼저 durable apply하고, marked text가 끝날 때까지 UI patch를 보류하며, 이후 CRDT anchor로 selection을 복원해야 한다. undo/redo는 과거 전체 문자열을 setter로 다시 쓰지 않고 그 session이 기록한 local operation의 inverse로 표현해야 한다.
+- 이 판단은 iOS simulator의 synthetic `RCTUITextView` probe가 remote-style append 뒤 undo 보존에 실패한 결과와도 일치한다. 실제 Korean IME·controlled value·platform undo/redo의 통과 증거는 아직 없으므로, 이 기록은 구현 완료나 P1 통과 근거가 아니다.
+
 ### 반복 CloudKit CKAsset 지연 측정 (Development private DB)
 
 - 2026-09-24, 서명된 `com.whitehander.shufflenote` 앱 identity/profile 및 `iCloud.com.whitehander.shufflenote` 컨테이너를 썼다. 계정 상태는 `available`; 테스트 레코드는 무작위 임시 zone `P1AssetLatency-*` 안에 두었고 합성 payload만 사용했다. 기기는 Mac17,8 / macOS 27.0, 기본 경로 `en0` (Wi‑Fi), network shaping 없이 한 조건만 측정했다.
