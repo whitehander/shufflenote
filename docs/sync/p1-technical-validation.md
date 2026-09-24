@@ -33,7 +33,9 @@
 - `src/components/MarkdownWysiwygEditor.tsx`의 자동 목록 변환은 위 어댑터를 사용한다. 따라서 surrogate pair 내부 selection이나 깨진 문자열 위에서 목록 변환용 slice를 만들지 않는다. 앱이 추가로 변환한 목록 본문은 현재 native operation으로 넘기지 않아 잘못된 CRDT range 생성을 피한다.
 - `npm run test:writing`에 `editorTextChange.test.ts`가 포함됐다. emoji 선택 대체, 결합문자 뒤 위치, 현재 selection 밖에서 발생한 emoji 삭제 undo, 자동수정/원격 반영형 diff, malformed UTF-16 거부를 확인했다.
 - `npm run typecheck` — 통과했다.
-- 아직 작은 `UITextView` adapter나 RN native hook으로 `markedTextRange`/조합 상태를 노출하지는 않았다. 따라서 한글 IME 조합 중 원격 화면 patch 지연, 실제 커서 anchor 왕복, 플랫폼 undo/redo 스택 보존은 P1 gate로 남아 있다.
+- React Native `0.83.6`의 iOS `RCTBaseTextInputView.mm`는 `textInputMode.primaryLanguage == "ko-KR"` 또는 `markedTextRange`가 있을 때 attributedText 전체 비교 대신 bare text 비교로 fallback한다. 같은 파일의 `setAttributedText`는 event lag가 없고 text가 달라야 native attributedText를 교체하며, 빈 selection이면 기존 끝 기준 offset으로 cursor를 복원한다. 이는 조합 중 원격 화면 patch를 지연하고 조합 종료 뒤 selection/anchor 정책을 별도로 적용해야 한다는 계획을 뒷받침하지만, ShuffleNote editor adapter 검증 자체는 아니다.
+- 임시 `UITextView` 실기기 probe hook을 Release 빌드에 넣어 synthetic `setMarkedText`, remote-style append, selection 보존, undo/redo 보존 JSON을 남기려 했다. 같은 bundle id의 테스트 빌드는 iPhone 16에 설치됐지만 launch가 `CoreDeviceError 10002` / `SBMainWorkspace` locked로 거부되어 `p1-textview-probe-result.json`을 회수하지 못했다. hook source는 제거했다. 이 시도는 사용자 노트 DB나 CloudKit records를 열지 않았으며, 실기기 IME·cursor·undo 완료 증거로 계산하지 않는다.
+- 아직 작은 `UITextView` adapter나 RN native hook으로 `markedTextRange`/조합 상태를 실행 중 노출하지는 않았다. 따라서 한글 IME 조합 중 원격 화면 patch 지연, 실제 커서 anchor 왕복, 플랫폼 undo/redo 스택 보존은 P1 gate로 남아 있다.
 
 ### CloudKit Development CKAsset probe
 
