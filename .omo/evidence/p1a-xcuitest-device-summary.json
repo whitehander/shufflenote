@@ -1,0 +1,51 @@
+{
+  "devicesAndConfigurations" : [
+    {
+      "device" : {
+        "architecture" : "arm64e",
+        "deviceId" : "00008140-000979AE3082201C",
+        "deviceName" : "Mark‘s iPhone 16",
+        "modelName" : "iPhone 16 Pro",
+        "osBuildNumber" : "24A437",
+        "osVersion" : "27.0",
+        "platform" : "iOS"
+      },
+      "expectedFailures" : 0,
+      "failedTests" : 1,
+      "passedTests" : 0,
+      "skippedTests" : 0,
+      "testPlanConfiguration" : {
+        "configurationId" : "1",
+        "configurationName" : "Test Scheme Action"
+      }
+    }
+  ],
+  "environmentDescription" : "P1aXCUITests · Built with macOS 27.0",
+  "expectedFailures" : 0,
+  "failedTests" : 1,
+  "finishTime" : 1790245515.649,
+  "passedTests" : 0,
+  "result" : "Failed",
+  "runtimeWarnings" : [
+
+  ],
+  "skippedTests" : 0,
+  "startTime" : 1790245494.174,
+  "statistics" : [
+
+  ],
+  "testFailures" : [
+    {
+      "failureText" : "The test runner failed to initialize for UI testing. (Underlying Error: 인증에 실패했습니다. (Underlying Error: The operation couldn’t be completed. (com.apple.sharing.authentication error 12.). Timed out waiting for response))",
+      "targetName" : "P1aXCUITests",
+      "testIdentifier" : 1,
+      "testIdentifierString" : "P1aXCUITests-Runner (13977) encountered an error",
+      "testName" : "P1aXCUITests-Runner (13977) encountered an error"
+    }
+  ],
+  "title" : "Test - P1aXCUITests",
+  "topInsights" : [
+
+  ],
+  "totalTestCount" : 1
+}
