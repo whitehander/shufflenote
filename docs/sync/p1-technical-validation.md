@@ -97,6 +97,14 @@
 - 권장 연결 계약은 P4에서 열린 문서 session이 native marked-text 상태가 없고 `previousText`와 해당 session의 base heads가 일치할 때만 Unicode-scalar range의 insert/delete를 core transaction으로 제출하는 것이다. 원격 merge는 먼저 durable apply하고, marked text가 끝날 때까지 UI patch를 보류하며, 이후 CRDT anchor로 selection을 복원해야 한다. undo/redo는 과거 전체 문자열을 setter로 다시 쓰지 않고 그 session이 기록한 local operation의 inverse로 표현해야 한다.
 - 이 판단은 iOS simulator의 synthetic `RCTUITextView` probe가 remote-style append 뒤 undo 보존에 실패한 결과와도 일치한다. 실제 Korean IME·controlled value·platform undo/redo의 통과 증거는 아직 없으므로, 이 기록은 구현 완료나 P1 통과 근거가 아니다.
 
+### iPhone 16 실기기 controlled editor 관찰 (2026-09-24)
+
+- 별도 Release test bundle `com.whitehander.shufflenote.p1editorprobe`로 실제 `MarkdownWysiwygEditor`와 `RCTUITextView`를 띄웠다. 표준 앱, 사용자 notes DB, iCloud/CloudKit은 열지 않았다. bundle ID와 testID로 제한한 임시 native observer가 text, selection, `markedTextRange`, `canUndo`, `canRedo`를 100ms 주기로 test app Documents에 기록했다. 테스트 앱, observer source, 하네스 entrypoint와 빌드 산출물은 회수 후 제거했다.
+- 1,200개 native sample 중 synthetic remote JS controlled-value append `[REMOTE-P1]`는 1,124개 sample에 남았다. 두 번째 입력 run에서 remote 적용 직전 sample 420은 text `기준 gks문장`, selection 6–6, `canUndo=true`였고, 첫 remote 적용 sample 490은 text `기준 gks문장 [REMOTE-P1]`, selection 18–18, `canUndo=false`, `canRedo=false`였다. 따라서 전체 문자열 controlled update는 로컬 입력을 남기지만 커서를 끝으로 옮기고 native undo stack을 지웠다.
+- 전체 관찰에서 `markedTextRange`는 0회였고 `canRedo=true`도 0회였다. iPhone Mirroring은 Mac 키보드 입력을 지원하지만 이 물리기기 경로에서는 화면 키보드가 표시되지 않아 한글 키 입력이 확정됐다. Apple 문서도 Mirroring에서 Mac keyboard로 입력하는 동작을 설명한다: [Control your iPhone from your Mac](https://support.apple.com/guide/iphone/control-your-iphone-from-mac-iph505911a40/27/ios). 따라서 이 실행은 composition 중 동작과 실제 undo/redo 완료를 검증하지 못한다.
+- 관찰 JSON: `.omo/evidence/p1-physical-editor-native-observer-undo-redo.json` (1,200 samples; SHA-256 prefix `936280`). 후속 UI 단축키 시도는 observer가 native undo/redo 상태 변화를 포착하지 못했으므로 성공으로 계산하지 않는다.
+- 판정: **P1 미통과**. 실기기 controlled-value 원격 갱신이 selection/undo 조건을 깨는 실패 증거를 추가했다. 한글 IME marked-text 중 원격 갱신과 local-only undo/redo는 여전히 검증 공백이다. 원격 변경 적용 시 커서·undo history를 보존하는 수정 및 실제 marked composition 기반 재검증 전까지 P2를 시작하지 않는다.
+
 ### 반복 CloudKit CKAsset 지연 측정 (Development private DB)
 
 - 2026-09-24, 서명된 `com.whitehander.shufflenote` 앱 identity/profile 및 `iCloud.com.whitehander.shufflenote` 컨테이너를 썼다. 계정 상태는 `available`; 테스트 레코드는 무작위 임시 zone `P1AssetLatency-*` 안에 두었고 합성 payload만 사용했다. 기기는 Mac17,8 / macOS 27.0, 기본 경로 `en0` (Wi‑Fi), network shaping 없이 한 조건만 측정했다.
