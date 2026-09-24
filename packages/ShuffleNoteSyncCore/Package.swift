@@ -18,9 +18,11 @@ let package = Package(
     .target(
       name: "ShuffleNoteSyncCore",
       dependencies: [
-        .product(name: "Automerge", package: "automerge-swift")
+        .product(name: "Automerge", package: "automerge-swift"),
+        "CSQLite"
       ]
     ),
+    .systemLibrary(name: "CSQLite", path: "Sources/CSQLite"),
     .testTarget(
       name: "ShuffleNoteSyncCoreTests",
       dependencies: ["ShuffleNoteSyncCore"]

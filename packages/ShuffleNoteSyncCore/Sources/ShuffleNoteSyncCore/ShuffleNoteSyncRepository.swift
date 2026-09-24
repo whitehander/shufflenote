@@ -1,0 +1,546 @@
+import Automerge
+import CSQLite
+import Foundation
+
+/// The four-part identity of durable sync state. Local-only records must use
+/// `accountScope == "local"`; that scope is never eligible for cloud attempts.
+public struct ShuffleNoteSyncScope: Hashable, Sendable {
+  public let container: String
+  public let environment: String
+  public let accountScope: String
+  public let zone: String
+
+  public init(container: String, environment: String, accountScope: String, zone: String) {
+    self.container = container
+    self.environment = environment
+    self.accountScope = accountScope
+    self.zone = zone
+  }
+
+  public static func local(container: String = "local", zone: String = "local") -> Self {
+    Self(container: container, environment: "local", accountScope: "local", zone: zone)
+  }
+
+  public var isLocalOnly: Bool { accountScope == "local" || environment == "local" }
+
+  fileprivate var key: String {
+    [container, environment, accountScope, zone]
+      .map { "\($0.utf8.count):\($0)" }
+      .joined(separator: "|")
+  }
+}
+
+public struct ShuffleNoteSyncStoredDocument: Sendable {
+  public let scope: ShuffleNoteSyncScope
+  public let id: String
+  public let automergeBytes: Data
+  public let text: String
+  public let localGeneration: Int64
+  public let sentGeneration: Int64
+  public let isTombstone: Bool
+  public let serverSystemFields: Data?
+}
+
+/// An immutable snapshot selected from the durable outbox. The transport must
+/// ACK this exact generation even if a newer edit is committed while sending.
+public struct ShuffleNoteSyncOutboxAttempt: Sendable {
+  public let scope: ShuffleNoteSyncScope
+  public let documentID: String
+  public let generation: Int64
+  public let automergeBytes: Data
+  public let text: String
+  public let isTombstone: Bool
+  public let serverSystemFields: Data?
+}
+
+public struct ShuffleNoteSyncInboxRecord: Sendable {
+  public let documentID: String
+  public let automergeBytes: Data?
+  public let isTombstone: Bool
+  public let serverSystemFields: Data?
+
+  public init(documentID: String, automergeBytes: Data?, isTombstone: Bool, serverSystemFields: Data? = nil) {
+    self.documentID = documentID
+    self.automergeBytes = automergeBytes
+    self.isTombstone = isTombstone
+    self.serverSystemFields = serverSystemFields
+  }
+}
+
+public struct ShuffleNoteSyncRecoveryItem: Sendable {
+  public let documentID: String
+  public let generation: Int64
+  public let reason: String
+  public let automergeBytes: Data
+  public let text: String
+}
+
+public enum ShuffleNoteSyncRepositoryError: Error, Equatable {
+  case sqlite(String)
+  case missingDocument
+  case documentAlreadyExists
+  case tombstoneIsPermanent
+  case localScopeCannotBeSent
+  case staleAccountEpoch
+  case invalidOutboxAttempt
+  case conflictingInboxPageReplay
+  case malformedRemoteDocument(String)
+}
+
+/// SQLite-backed local-first SyncCore persistence. Existing application tables
+/// are untouched; all package-owned tables use the `sn_sync_` prefix.
+public final class ShuffleNoteSyncRepository: @unchecked Sendable {
+  private let db: OpaquePointer
+  private let lock = NSRecursiveLock()
+  private var failNextCommit = false
+
+  public init(databaseURL: URL) throws {
+    var handle: OpaquePointer?
+    let flags = SQLITE_OPEN_CREATE | SQLITE_OPEN_READWRITE | SQLITE_OPEN_FULLMUTEX
+    let result = sqlite3_open_v2(databaseURL.path, &handle, flags, nil)
+    guard result == SQLITE_OK, let handle else {
+      throw ShuffleNoteSyncRepositoryError.sqlite("open failed (\(result))")
+    }
+    db = handle
+    sqlite3_busy_timeout(handle, 5_000)
+    try execute("PRAGMA foreign_keys = ON")
+    try execute("PRAGMA journal_mode = WAL")
+    try execute("""
+      CREATE TABLE IF NOT EXISTS sn_sync_identity (
+        context_key TEXT PRIMARY KEY NOT NULL,
+        actor_id TEXT NOT NULL
+      );
+      CREATE TABLE IF NOT EXISTS sn_sync_documents (
+        scope_key TEXT NOT NULL, document_id TEXT NOT NULL,
+        automerge BLOB NOT NULL, projection TEXT NOT NULL,
+        local_generation INTEGER NOT NULL, sent_generation INTEGER NOT NULL DEFAULT 0,
+        tombstone INTEGER NOT NULL DEFAULT 0, server_fields BLOB,
+        PRIMARY KEY(scope_key, document_id)
+      );
+      CREATE TABLE IF NOT EXISTS sn_sync_projection (
+        scope_key TEXT NOT NULL, document_id TEXT NOT NULL, text TEXT NOT NULL,
+        tombstone INTEGER NOT NULL DEFAULT 0,
+        PRIMARY KEY(scope_key, document_id)
+      );
+      CREATE TABLE IF NOT EXISTS sn_sync_outbox (
+        scope_key TEXT NOT NULL, document_id TEXT NOT NULL, generation INTEGER NOT NULL,
+        automerge BLOB NOT NULL, projection TEXT NOT NULL, tombstone INTEGER NOT NULL,
+        server_fields BLOB, acked INTEGER NOT NULL DEFAULT 0,
+        PRIMARY KEY(scope_key, document_id, generation)
+      );
+      CREATE INDEX IF NOT EXISTS sn_sync_outbox_pending
+        ON sn_sync_outbox(scope_key, acked, document_id, generation);
+      CREATE TABLE IF NOT EXISTS sn_sync_recovery (
+        recovery_id INTEGER PRIMARY KEY AUTOINCREMENT, scope_key TEXT NOT NULL,
+        document_id TEXT NOT NULL, generation INTEGER NOT NULL, reason TEXT NOT NULL,
+        automerge BLOB NOT NULL, projection TEXT NOT NULL, created_at REAL NOT NULL
+      );
+      CREATE TABLE IF NOT EXISTS sn_sync_zone_state (
+        scope_key TEXT PRIMARY KEY NOT NULL, account_epoch INTEGER NOT NULL DEFAULT 0,
+        zone_token BLOB
+      );
+      CREATE TABLE IF NOT EXISTS sn_sync_inbox_pages (
+        scope_key TEXT NOT NULL, page_id TEXT NOT NULL, account_epoch INTEGER NOT NULL,
+        next_token BLOB, PRIMARY KEY(scope_key, page_id)
+      );
+      CREATE TABLE IF NOT EXISTS sn_sync_inbox_records (
+        scope_key TEXT NOT NULL, page_id TEXT NOT NULL, document_id TEXT NOT NULL,
+        automerge BLOB, tombstone INTEGER NOT NULL, server_fields BLOB,
+        applied INTEGER NOT NULL DEFAULT 0,
+        PRIMARY KEY(scope_key, page_id, document_id)
+      );
+      """)
+  }
+
+  deinit { sqlite3_close(db) }
+
+  /// Test-only transaction failure point used to prove rollback behavior.
+  func injectFailureBeforeNextCommit() { lock.lock(); defer { lock.unlock() }; failNextCommit = true }
+
+  public func stableActorID(context: String) throws -> ShuffleNoteSyncActor {
+    try locked {
+      try transaction {
+        let query = try statement("SELECT actor_id FROM sn_sync_identity WHERE context_key=?")
+        try query.bind(context, at: 1)
+        if try query.stepRow() { return ShuffleNoteSyncActor(query.string(at: 0)!) }
+        let actor = "sn-\(UUID().uuidString.lowercased())"
+        let insert = try statement("INSERT INTO sn_sync_identity(context_key, actor_id) VALUES(?,?)")
+        try insert.bind(context, at: 1); try insert.bind(actor, at: 2); try insert.done()
+        return ShuffleNoteSyncActor(actor)
+      }
+    }
+  }
+
+  @discardableResult
+  public func createDocument(scope: ShuffleNoteSyncScope, id: String, text: String, context: String) throws -> ShuffleNoteSyncStoredDocument {
+    let actor = try stableActorID(context: context)
+    let document = try ShuffleNoteSyncDocument(actor: actor, text: text)
+    return try writeLocal(scope: scope, id: id, document: document, text: text, allowCreate: true)
+  }
+
+  @discardableResult
+  public func editDocument(scope: ShuffleNoteSyncScope, id: String, text: String, context: String) throws -> ShuffleNoteSyncStoredDocument {
+    let actor = try stableActorID(context: context)
+    return try locked {
+      try transaction {
+        let current = try fetchDocument(scope: scope, id: id)
+        guard let current else { throw ShuffleNoteSyncRepositoryError.missingDocument }
+        guard !current.isTombstone else { throw ShuffleNoteSyncRepositoryError.tombstoneIsPermanent }
+        var document = try ShuffleNoteSyncDocument(actor: actor, savedBytes: current.automergeBytes)
+        try document.replaceText(with: text)
+        return try writeLocalInTransaction(scope: scope, id: id, document: document, text: text, allowCreate: false)
+      }
+    }
+  }
+
+  @discardableResult
+  public func deleteDocument(scope: ShuffleNoteSyncScope, id: String) throws -> ShuffleNoteSyncStoredDocument {
+    try locked {
+      try transaction {
+        let old = try fetchDocument(scope: scope, id: id) ?? { throw ShuffleNoteSyncRepositoryError.missingDocument }()
+        guard !old.isTombstone else { return old }
+        let next = old.localGeneration + 1
+        if old.localGeneration > old.sentGeneration {
+          try insertRecovery(scope: scope, id: id, generation: old.localGeneration, reason: "local-delete-unsent", bytes: old.automergeBytes, text: old.text)
+        }
+        try acknowledgeAll(scope: scope, id: id)
+        try updateDocument(scope: scope, id: id, bytes: old.automergeBytes, text: old.text, generation: next, sentGeneration: old.sentGeneration, tombstone: true, serverFields: old.serverSystemFields)
+        try updateProjection(scope: scope, id: id, text: old.text, tombstone: true)
+        try insertOutbox(scope: scope, id: id, generation: next, bytes: old.automergeBytes, text: old.text, tombstone: true, fields: old.serverSystemFields)
+        return try fetchDocument(scope: scope, id: id)!
+      }
+    }
+  }
+
+  public func storedDocument(scope: ShuffleNoteSyncScope, id: String) throws -> ShuffleNoteSyncStoredDocument {
+    try locked { guard let value = try fetchDocument(scope: scope, id: id) else { throw ShuffleNoteSyncRepositoryError.missingDocument }; return value }
+  }
+
+  public func pendingOutbox(scope: ShuffleNoteSyncScope, limit: Int = 100) throws -> [ShuffleNoteSyncOutboxAttempt] {
+    guard !scope.isLocalOnly else { return [] }
+    return try locked {
+      let s = try statement("SELECT o.document_id,o.generation,o.automerge,o.projection,o.tombstone,COALESCE(o.server_fields,d.server_fields) FROM sn_sync_outbox o JOIN sn_sync_documents d USING(scope_key,document_id) WHERE o.scope_key=? AND o.acked=0 AND NOT EXISTS (SELECT 1 FROM sn_sync_outbox newer WHERE newer.scope_key=o.scope_key AND newer.document_id=o.document_id AND newer.generation>o.generation AND newer.acked=0) ORDER BY o.document_id,o.generation LIMIT ?")
+      try s.bind(scope.key, at: 1); try s.bind(Int64(limit), at: 2)
+      var rows: [ShuffleNoteSyncOutboxAttempt] = []
+      while try s.stepRow() {
+        rows.append(.init(scope: scope, documentID: s.string(at: 0)!, generation: s.int64(at: 1), automergeBytes: s.data(at: 2)!, text: s.string(at: 3)!, isTombstone: s.int64(at: 4) != 0, serverSystemFields: s.data(at: 5)))
+      }
+      return rows
+    }
+  }
+
+  public func acknowledge(_ attempt: ShuffleNoteSyncOutboxAttempt, serverSystemFields: Data?) throws {
+    guard !attempt.scope.isLocalOnly else { throw ShuffleNoteSyncRepositoryError.localScopeCannotBeSent }
+    try locked {
+      try transaction {
+        let snapshot = try statement("SELECT automerge,tombstone FROM sn_sync_outbox WHERE scope_key=? AND document_id=? AND generation=?")
+        try snapshot.bind(attempt.scope.key, at: 1); try snapshot.bind(attempt.documentID, at: 2); try snapshot.bind(attempt.generation, at: 3)
+        guard try snapshot.stepRow(), snapshot.data(at: 0) == attempt.automergeBytes, (snapshot.int64(at: 1) != 0) == attempt.isTombstone else {
+          throw ShuffleNoteSyncRepositoryError.invalidOutboxAttempt
+        }
+        let update = try statement("UPDATE sn_sync_outbox SET acked=1,server_fields=? WHERE scope_key=? AND document_id=? AND generation<=?")
+        try update.bind(serverSystemFields, at: 1); try update.bind(attempt.scope.key, at: 2); try update.bind(attempt.documentID, at: 3); try update.bind(attempt.generation, at: 4); try update.done()
+        let current = try fetchDocument(scope: attempt.scope, id: attempt.documentID)
+        if let current, current.localGeneration >= attempt.generation {
+          let sent = max(current.sentGeneration, attempt.generation)
+          let fields = attempt.generation >= current.sentGeneration ? (serverSystemFields ?? current.serverSystemFields) : current.serverSystemFields
+          try updateDocument(scope: attempt.scope, id: attempt.documentID, bytes: current.automergeBytes, text: current.text, generation: current.localGeneration, sentGeneration: sent, tombstone: current.isTombstone, serverFields: fields)
+        }
+      }
+    }
+  }
+
+  public func setAccountEpoch(_ epoch: Int64, scope: ShuffleNoteSyncScope) throws {
+    try locked {
+      try transaction {
+        let prior = try zoneState(scope: scope)
+        guard epoch >= prior.accountEpoch else { throw ShuffleNoteSyncRepositoryError.staleAccountEpoch }
+        let s = try statement("INSERT INTO sn_sync_zone_state(scope_key,account_epoch,zone_token) VALUES(?,?,NULL) ON CONFLICT(scope_key) DO UPDATE SET zone_token=CASE WHEN account_epoch<>excluded.account_epoch THEN NULL ELSE zone_token END,account_epoch=excluded.account_epoch")
+        try s.bind(scope.key, at: 1); try s.bind(epoch, at: 2); try s.done()
+      }
+    }
+  }
+
+  public func zoneState(scope: ShuffleNoteSyncScope) throws -> (accountEpoch: Int64, token: Data?) {
+    try locked {
+      let s = try statement("SELECT account_epoch,zone_token FROM sn_sync_zone_state WHERE scope_key=?")
+      try s.bind(scope.key, at: 1)
+      guard try s.stepRow() else { return (0, nil) }
+      return (s.int64(at: 0), s.data(at: 1))
+    }
+  }
+
+  /// Stores the complete page and advances its opaque token in one transaction.
+  /// Payloads are decoded before the transaction, so malformed pages cannot move it.
+  public func persistInboxPage(scope: ShuffleNoteSyncScope, pageID: String, accountEpoch: Int64, records: [ShuffleNoteSyncInboxRecord], nextToken: Data?) throws {
+    guard !scope.isLocalOnly else { throw ShuffleNoteSyncRepositoryError.localScopeCannotBeSent }
+    guard Set(records.map(\.documentID)).count == records.count else { throw ShuffleNoteSyncRepositoryError.conflictingInboxPageReplay }
+    let actor = try stableActorID(context: "inbox-validation")
+    for record in records where !record.isTombstone {
+      guard let bytes = record.automergeBytes else { throw ShuffleNoteSyncRepositoryError.malformedRemoteDocument(record.documentID) }
+      do { _ = try ShuffleNoteSyncDocument(actor: actor, savedBytes: bytes) }
+      catch { throw ShuffleNoteSyncRepositoryError.malformedRemoteDocument(record.documentID) }
+    }
+    try locked {
+      try transaction {
+        let state = try zoneState(scope: scope)
+        guard state.accountEpoch == accountEpoch else { throw ShuffleNoteSyncRepositoryError.staleAccountEpoch }
+        let existingPage = try statement("SELECT account_epoch,next_token FROM sn_sync_inbox_pages WHERE scope_key=? AND page_id=?")
+        try existingPage.bind(scope.key, at: 1); try existingPage.bind(pageID, at: 2)
+        if try existingPage.stepRow() {
+          guard existingPage.int64(at: 0) == accountEpoch, existingPage.data(at: 1) == nextToken else {
+            throw ShuffleNoteSyncRepositoryError.conflictingInboxPageReplay
+          }
+          let existingRecords = try statement("SELECT document_id,automerge,tombstone,server_fields FROM sn_sync_inbox_records WHERE scope_key=? AND page_id=? ORDER BY document_id")
+          try existingRecords.bind(scope.key, at: 1); try existingRecords.bind(pageID, at: 2)
+          var saved: [String: (Data?, Bool, Data?)] = [:]
+          while try existingRecords.stepRow() {
+            saved[existingRecords.string(at: 0)!] = (existingRecords.data(at: 1), existingRecords.int64(at: 2) != 0, existingRecords.data(at: 3))
+          }
+          guard saved.count == records.count else { throw ShuffleNoteSyncRepositoryError.conflictingInboxPageReplay }
+          for record in records {
+            guard let prior = saved[record.documentID], prior.0 == record.automergeBytes,
+                  prior.1 == record.isTombstone, prior.2 == record.serverSystemFields else {
+              throw ShuffleNoteSyncRepositoryError.conflictingInboxPageReplay
+            }
+          }
+          // A repeated page is already durable. In particular, do not rewind a
+          // token that may have advanced after this page was first committed.
+          return
+        }
+        let page = try statement("INSERT INTO sn_sync_inbox_pages(scope_key,page_id,account_epoch,next_token) VALUES(?,?,?,?)")
+        try page.bind(scope.key, at: 1); try page.bind(pageID, at: 2); try page.bind(accountEpoch, at: 3); try page.bind(nextToken, at: 4); try page.done()
+        for record in records {
+          let item = try statement("INSERT INTO sn_sync_inbox_records(scope_key,page_id,document_id,automerge,tombstone,server_fields,applied) VALUES(?,?,?,?,?,?,0)")
+          try item.bind(scope.key, at: 1); try item.bind(pageID, at: 2); try item.bind(record.documentID, at: 3); try item.bind(record.automergeBytes, at: 4); try item.bind(record.isTombstone ? Int64(1) : 0, at: 5); try item.bind(record.serverSystemFields, at: 6); try item.done()
+        }
+        let update = try statement("INSERT INTO sn_sync_zone_state(scope_key,account_epoch,zone_token) VALUES(?,?,?) ON CONFLICT(scope_key) DO UPDATE SET zone_token=excluded.zone_token")
+        try update.bind(scope.key, at: 1); try update.bind(accountEpoch, at: 2); try update.bind(nextToken, at: 3); try update.done()
+      }
+    }
+  }
+
+  /// Replays each record independently and atomically with its applied marker.
+  public func applyPendingInbox(scope: ShuffleNoteSyncScope, context: String) throws {
+    let actor = try stableActorID(context: context)
+    let items: [(String, String, Data?, Bool, Data?, Int64)] = try locked {
+      let s = try statement("SELECT r.page_id,r.document_id,r.automerge,r.tombstone,r.server_fields,p.account_epoch FROM sn_sync_inbox_records r JOIN sn_sync_inbox_pages p USING(scope_key,page_id) WHERE r.scope_key=? AND r.applied=0 ORDER BY r.page_id,r.document_id")
+      try s.bind(scope.key, at: 1)
+      var rows: [(String, String, Data?, Bool, Data?, Int64)] = []
+      while try s.stepRow() { rows.append((s.string(at: 0)!, s.string(at: 1)!, s.data(at: 2), s.int64(at: 3) != 0, s.data(at: 4), s.int64(at: 5))) }
+      return rows
+    }
+    for item in items {
+      try locked {
+        try transaction {
+          let state = try zoneState(scope: scope)
+          guard state.accountEpoch == item.5 else { throw ShuffleNoteSyncRepositoryError.staleAccountEpoch }
+          if let current = try fetchDocument(scope: scope, id: item.1) {
+            if item.3 {
+              if !current.isTombstone {
+              if current.localGeneration > current.sentGeneration {
+                try insertRecovery(scope: scope, id: item.1, generation: current.localGeneration, reason: "remote-tombstone-unsent", bytes: current.automergeBytes, text: current.text)
+              }
+              try acknowledgeAll(scope: scope, id: item.1)
+                let generation = current.localGeneration + 1
+                try updateDocument(scope: scope, id: item.1, bytes: current.automergeBytes, text: current.text, generation: generation, sentGeneration: generation, tombstone: true, serverFields: item.4)
+                try updateProjection(scope: scope, id: item.1, text: current.text, tombstone: true)
+              }
+            } else if !current.isTombstone, let bytes = item.2 {
+              var merged = try decodedDocument(actor: actor, bytes: current.automergeBytes, id: item.1)
+              let remote = try decodedDocument(actor: actor, bytes: bytes, id: item.1)
+              try merged.merge(remote)
+              let mergedBytes = merged.save()
+              let mergedText = try merged.text
+              if mergedBytes != current.automergeBytes {
+                let generation = current.localGeneration + 1
+                try updateDocument(scope: scope, id: item.1, bytes: mergedBytes, text: mergedText, generation: generation, sentGeneration: current.sentGeneration, tombstone: false, serverFields: item.4)
+                try updateProjection(scope: scope, id: item.1, text: mergedText, tombstone: false)
+                try insertOutbox(scope: scope, id: item.1, generation: generation, bytes: mergedBytes, text: mergedText, tombstone: false, fields: item.4)
+              } else {
+                let remoteIsExact = item.2 == current.automergeBytes
+                let sentGeneration = remoteIsExact ? max(current.sentGeneration, current.localGeneration) : current.sentGeneration
+                try updateDocument(scope: scope, id: item.1, bytes: current.automergeBytes, text: current.text, generation: current.localGeneration, sentGeneration: sentGeneration, tombstone: false, serverFields: item.4 ?? current.serverSystemFields)
+                if remoteIsExact {
+                  try acknowledgeOutboxThrough(scope: scope, id: item.1, generation: current.localGeneration, fields: item.4)
+                }
+              }
+            }
+          } else {
+            if item.3 {
+              let seed = try ShuffleNoteSyncDocument(actor: actor, text: "")
+              try updateDocument(scope: scope, id: item.1, bytes: seed.save(), text: "", generation: 1, sentGeneration: 1, tombstone: true, serverFields: item.4, insertIfMissing: true)
+              try updateProjection(scope: scope, id: item.1, text: "", tombstone: true)
+            } else if let bytes = item.2 {
+              let remote = try decodedDocument(actor: actor, bytes: bytes, id: item.1)
+              let text = try remote.text
+              try updateDocument(scope: scope, id: item.1, bytes: bytes, text: text, generation: 1, sentGeneration: 1, tombstone: false, serverFields: item.4, insertIfMissing: true)
+              try updateProjection(scope: scope, id: item.1, text: text, tombstone: false)
+            }
+          }
+          let marker = try statement("UPDATE sn_sync_inbox_records SET applied=1 WHERE scope_key=? AND page_id=? AND document_id=?")
+          try marker.bind(scope.key, at: 1); try marker.bind(item.0, at: 2); try marker.bind(item.1, at: 3); try marker.done()
+        }
+      }
+    }
+  }
+
+  public func recoveryCount(scope: ShuffleNoteSyncScope, documentID: String) throws -> Int {
+    try locked {
+      let s = try statement("SELECT COUNT(*) FROM sn_sync_recovery WHERE scope_key=? AND document_id=?")
+      try s.bind(scope.key, at: 1); try s.bind(documentID, at: 2); _ = try s.stepRow(); return Int(s.int64(at: 0))
+    }
+  }
+
+  public func recoveryItems(scope: ShuffleNoteSyncScope, documentID: String) throws -> [ShuffleNoteSyncRecoveryItem] {
+    try locked {
+      let s = try statement("SELECT generation,reason,automerge,projection FROM sn_sync_recovery WHERE scope_key=? AND document_id=? ORDER BY recovery_id")
+      try s.bind(scope.key, at: 1); try s.bind(documentID, at: 2)
+      var rows: [ShuffleNoteSyncRecoveryItem] = []
+      while try s.stepRow() {
+        rows.append(.init(documentID: documentID, generation: s.int64(at: 0), reason: s.string(at: 1)!, automergeBytes: s.data(at: 2)!, text: s.string(at: 3)!))
+      }
+      return rows
+    }
+  }
+
+  private func writeLocal(scope: ShuffleNoteSyncScope, id: String, document: ShuffleNoteSyncDocument, text: String, allowCreate: Bool) throws -> ShuffleNoteSyncStoredDocument {
+    try locked {
+      try transaction {
+        try writeLocalInTransaction(scope: scope, id: id, document: document, text: text, allowCreate: allowCreate)
+      }
+    }
+  }
+
+  private func writeLocalInTransaction(scope: ShuffleNoteSyncScope, id: String, document: ShuffleNoteSyncDocument, text: String, allowCreate: Bool) throws -> ShuffleNoteSyncStoredDocument {
+    let old = try fetchDocument(scope: scope, id: id)
+    if allowCreate, old != nil { throw ShuffleNoteSyncRepositoryError.documentAlreadyExists }
+    if old == nil && !allowCreate { throw ShuffleNoteSyncRepositoryError.missingDocument }
+    if old?.isTombstone == true { throw ShuffleNoteSyncRepositoryError.tombstoneIsPermanent }
+    let generation = (old?.localGeneration ?? 0) + 1
+    let bytes = document.save()
+    try updateDocument(scope: scope, id: id, bytes: bytes, text: text, generation: generation, sentGeneration: old?.sentGeneration ?? 0, tombstone: false, serverFields: old?.serverSystemFields, insertIfMissing: true)
+    try updateProjection(scope: scope, id: id, text: text, tombstone: false)
+    try insertOutbox(scope: scope, id: id, generation: generation, bytes: bytes, text: text, tombstone: false, fields: old?.serverSystemFields)
+    return try fetchDocument(scope: scope, id: id)!
+  }
+
+  private func decodedDocument(actor: ShuffleNoteSyncActor, bytes: Data, id: String) throws -> ShuffleNoteSyncDocument {
+    do { return try ShuffleNoteSyncDocument(actor: actor, savedBytes: bytes) }
+    catch { throw ShuffleNoteSyncRepositoryError.malformedRemoteDocument(id) }
+  }
+
+  private func fetchDocument(scope: ShuffleNoteSyncScope, id: String) throws -> ShuffleNoteSyncStoredDocument? {
+    let s = try statement("SELECT automerge,projection,local_generation,sent_generation,tombstone,server_fields FROM sn_sync_documents WHERE scope_key=? AND document_id=?")
+    try s.bind(scope.key, at: 1); try s.bind(id, at: 2)
+    guard try s.stepRow() else { return nil }
+    return .init(scope: scope, id: id, automergeBytes: s.data(at: 0)!, text: s.string(at: 1)!, localGeneration: s.int64(at: 2), sentGeneration: s.int64(at: 3), isTombstone: s.int64(at: 4) != 0, serverSystemFields: s.data(at: 5))
+  }
+
+  private func updateDocument(scope: ShuffleNoteSyncScope, id: String, bytes: Data, text: String, generation: Int64, sentGeneration: Int64, tombstone: Bool, serverFields: Data?, insertIfMissing: Bool = false) throws {
+    let sql = insertIfMissing
+      ? "INSERT INTO sn_sync_documents(scope_key,document_id,automerge,projection,local_generation,sent_generation,tombstone,server_fields) VALUES(?,?,?,?,?,?,?,?) ON CONFLICT(scope_key,document_id) DO UPDATE SET automerge=excluded.automerge,projection=excluded.projection,local_generation=excluded.local_generation,sent_generation=excluded.sent_generation,tombstone=excluded.tombstone,server_fields=excluded.server_fields"
+      : "UPDATE sn_sync_documents SET automerge=?,projection=?,local_generation=?,sent_generation=?,tombstone=?,server_fields=? WHERE scope_key=? AND document_id=?"
+    let s = try statement(sql)
+    if insertIfMissing {
+      try s.bind(scope.key, at: 1); try s.bind(id, at: 2); try s.bind(bytes, at: 3); try s.bind(text, at: 4); try s.bind(generation, at: 5); try s.bind(sentGeneration, at: 6); try s.bind(tombstone ? Int64(1) : 0, at: 7); try s.bind(serverFields, at: 8)
+    } else {
+      try s.bind(bytes, at: 1); try s.bind(text, at: 2); try s.bind(generation, at: 3); try s.bind(sentGeneration, at: 4); try s.bind(tombstone ? Int64(1) : 0, at: 5); try s.bind(serverFields, at: 6); try s.bind(scope.key, at: 7); try s.bind(id, at: 8)
+    }
+    try s.done()
+  }
+
+  private func updateProjection(scope: ShuffleNoteSyncScope, id: String, text: String, tombstone: Bool) throws {
+    let s = try statement("INSERT INTO sn_sync_projection(scope_key,document_id,text,tombstone) VALUES(?,?,?,?) ON CONFLICT(scope_key,document_id) DO UPDATE SET text=excluded.text,tombstone=excluded.tombstone")
+    try s.bind(scope.key, at: 1); try s.bind(id, at: 2); try s.bind(text, at: 3); try s.bind(tombstone ? Int64(1) : 0, at: 4); try s.done()
+  }
+
+  private func insertOutbox(scope: ShuffleNoteSyncScope, id: String, generation: Int64, bytes: Data, text: String, tombstone: Bool, fields: Data?) throws {
+    let s = try statement("INSERT OR REPLACE INTO sn_sync_outbox(scope_key,document_id,generation,automerge,projection,tombstone,server_fields,acked) VALUES(?,?,?,?,?,?,?,0)")
+    try s.bind(scope.key, at: 1); try s.bind(id, at: 2); try s.bind(generation, at: 3); try s.bind(bytes, at: 4); try s.bind(text, at: 5); try s.bind(tombstone ? Int64(1) : 0, at: 6); try s.bind(fields, at: 7); try s.done()
+  }
+
+  private func insertRecovery(scope: ShuffleNoteSyncScope, id: String, generation: Int64, reason: String, bytes: Data, text: String) throws {
+    let s = try statement("INSERT INTO sn_sync_recovery(scope_key,document_id,generation,reason,automerge,projection,created_at) VALUES(?,?,?,?,?,?,?)")
+    try s.bind(scope.key, at: 1); try s.bind(id, at: 2); try s.bind(generation, at: 3); try s.bind(reason, at: 4); try s.bind(bytes, at: 5); try s.bind(text, at: 6); try s.bind(Date().timeIntervalSince1970, at: 7); try s.done()
+  }
+
+  private func acknowledgeAll(scope: ShuffleNoteSyncScope, id: String) throws {
+    let s = try statement("UPDATE sn_sync_outbox SET acked=1 WHERE scope_key=? AND document_id=?")
+    try s.bind(scope.key, at: 1); try s.bind(id, at: 2); try s.done()
+  }
+
+  private func acknowledgeOutboxThrough(scope: ShuffleNoteSyncScope, id: String, generation: Int64, fields: Data?) throws {
+    let s = try statement("UPDATE sn_sync_outbox SET acked=1,server_fields=COALESCE(?,server_fields) WHERE scope_key=? AND document_id=? AND generation<=?")
+    try s.bind(fields, at: 1); try s.bind(scope.key, at: 2); try s.bind(id, at: 3); try s.bind(generation, at: 4); try s.done()
+  }
+
+  private func transaction<T>(_ body: () throws -> T) throws -> T {
+    try execute("BEGIN IMMEDIATE")
+    do {
+      let result = try body()
+      if failNextCommit { failNextCommit = false; throw ShuffleNoteSyncRepositoryError.sqlite("injected pre-commit failure") }
+      try execute("COMMIT")
+      return result
+    } catch {
+      try? execute("ROLLBACK")
+      throw error
+    }
+  }
+
+  private func locked<T>(_ body: () throws -> T) rethrows -> T { lock.lock(); defer { lock.unlock() }; return try body() }
+
+  private func execute(_ sql: String) throws {
+    var message: UnsafeMutablePointer<CChar>?
+    let result = sqlite3_exec(db, sql, nil, nil, &message)
+    guard result == SQLITE_OK else {
+      let text = message.map { String(cString: $0) } ?? String(cString: sqlite3_errmsg(db))
+      sqlite3_free(message)
+      throw ShuffleNoteSyncRepositoryError.sqlite(text)
+    }
+  }
+
+  private func statement(_ sql: String) throws -> SQLiteStatement {
+    var stmt: OpaquePointer?
+    let result = sqlite3_prepare_v2(db, sql, -1, &stmt, nil)
+    guard result == SQLITE_OK, let stmt else { throw ShuffleNoteSyncRepositoryError.sqlite(String(cString: sqlite3_errmsg(db))) }
+    return SQLiteStatement(db: db, handle: stmt)
+  }
+}
+
+private final class SQLiteStatement {
+  private let db: OpaquePointer
+  private let handle: OpaquePointer
+  init(db: OpaquePointer, handle: OpaquePointer) { self.db = db; self.handle = handle }
+  deinit { sqlite3_finalize(handle) }
+  func bind(_ value: String, at index: Int32) throws { try check(sqlite3_bind_text(handle, index, value, -1, sqliteTransient)) }
+  func bind(_ value: Int64, at index: Int32) throws { try check(sqlite3_bind_int64(handle, index, value)) }
+  func bind(_ value: Double, at index: Int32) throws { try check(sqlite3_bind_double(handle, index, value)) }
+  func bind(_ value: Data?, at index: Int32) throws {
+    guard let value else { try check(sqlite3_bind_null(handle, index)); return }
+    if value.isEmpty { try check(sqlite3_bind_zeroblob(handle, index, 0)); return }
+    try value.withUnsafeBytes { raw in
+      try check(sqlite3_bind_blob(handle, index, raw.baseAddress, Int32(value.count), sqliteTransient))
+    }
+  }
+  func stepRow() throws -> Bool {
+    let result = sqlite3_step(handle)
+    if result == SQLITE_ROW { return true }
+    if result == SQLITE_DONE { return false }
+    throw ShuffleNoteSyncRepositoryError.sqlite(String(cString: sqlite3_errmsg(db)))
+  }
+  func done() throws { guard try !stepRow() else { throw ShuffleNoteSyncRepositoryError.sqlite("unexpected row") } }
+  func string(at index: Int32) -> String? { guard let value = sqlite3_column_text(handle,index) else { return nil }; return String(cString:value) }
+  func int64(at index: Int32) -> Int64 { sqlite3_column_int64(handle,index) }
+  func data(at index: Int32) -> Data? {
+    guard sqlite3_column_type(handle,index) != SQLITE_NULL else { return nil }
+    let count = Int(sqlite3_column_bytes(handle,index))
+    guard let bytes = sqlite3_column_blob(handle,index) else { return Data() }
+    return Data(bytes: bytes, count: count)
+  }
+  private func check(_ result: Int32) throws {
+    guard result == SQLITE_OK else { throw ShuffleNoteSyncRepositoryError.sqlite(String(cString: sqlite3_errmsg(db))) }
+  }
+}
+
+private let sqliteTransient = unsafeBitCast(-1, to: sqlite3_destructor_type.self)
