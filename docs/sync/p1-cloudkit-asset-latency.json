@@ -1,0 +1,354 @@
+{
+  "accountStatus": "available (checked in the signed harness before all requests)",
+  "appIdentifier": "com.whitehander.shufflenote",
+  "artifactNote": "Original process log captured all per-run durations and hash-match booleans. Harness report-file write was denied by the copied app sandbox entitlement; SHA-256 values below were recomputed from the exact deterministic synthetic generator, while received==expected was directly checked and logged by the harness.",
+  "container": "iCloud.com.whitehander.shufflenote",
+  "database": "CloudKit Development private database",
+  "device": {
+    "macOS": "27.0",
+    "model": "Mac17,8"
+  },
+  "measurementDate": "2026-09-24 Asia/Seoul",
+  "method": {
+    "latencyDoesNotClaim": "Apple service guarantee or iPhone-to-Mac end-to-end sync latency.",
+    "latencyIncludes": "CloudKit API round trip from the host app process; local synthetic file preparation excluded.",
+    "operation": "For each synthetic CKAsset, time CKDatabase.save then CKDatabase.record fetch; read fetched CKAsset and compare SHA-256.",
+    "payloadGenerator": "Deterministic pseudorandom bytes from an LCG seeded by sizeBytes * 100 + iteration; no user note content.",
+    "sampleCounts": {
+      "1024": 10,
+      "1048576": 10,
+      "65536": 10
+    }
+  },
+  "network": {
+    "condition": "Host network, unthrottled; no deliberate latency/loss shaping",
+    "defaultRouteInterface": "en0 (Wi-Fi)",
+    "limitation": "Only one network condition was measured; signal quality and throughput were not independently instrumented.",
+    "ssidRecorded": false
+  },
+  "samples": [
+    {
+      "downloadSeconds": 0.331391458,
+      "error": null,
+      "hashMatchedInHarness": true,
+      "iteration": 1,
+      "sizeBytes": 1024,
+      "syntheticPayloadSHA256": "a7ab5d245aefd8877b8b669a06f82e614b0b30aa9e92171629d19e412517f704",
+      "uploadSeconds": 2.211580042
+    },
+    {
+      "downloadSeconds": 0.338851209,
+      "error": null,
+      "hashMatchedInHarness": true,
+      "iteration": 2,
+      "sizeBytes": 1024,
+      "syntheticPayloadSHA256": "28efeec6eee9113dd8ddcff1f119d39d25103e2af6aaf062597e8d74cbc32d61",
+      "uploadSeconds": 1.4242315
+    },
+    {
+      "downloadSeconds": 0.322900625,
+      "error": null,
+      "hashMatchedInHarness": true,
+      "iteration": 3,
+      "sizeBytes": 1024,
+      "syntheticPayloadSHA256": "ac93356308ff6925c8eed1a4ce83536214db69bcf2009e0fc8b3bfe1955d188f",
+      "uploadSeconds": 1.452452667
+    },
+    {
+      "downloadSeconds": 0.316152167,
+      "error": null,
+      "hashMatchedInHarness": true,
+      "iteration": 4,
+      "sizeBytes": 1024,
+      "syntheticPayloadSHA256": "597ed7bb24d86ccba6d88911b7472954afa4d90fe29cb1f5deee26a865104153",
+      "uploadSeconds": 1.478106959
+    },
+    {
+      "downloadSeconds": 0.322819291,
+      "error": null,
+      "hashMatchedInHarness": true,
+      "iteration": 5,
+      "sizeBytes": 1024,
+      "syntheticPayloadSHA256": "aa89428570ce223a0d3d2a3510518fb7b035bb6844de79ea04a5adf0839adbcb",
+      "uploadSeconds": 1.486456917
+    },
+    {
+      "downloadSeconds": 0.326887042,
+      "error": null,
+      "hashMatchedInHarness": true,
+      "iteration": 6,
+      "sizeBytes": 1024,
+      "syntheticPayloadSHA256": "3e2845ff877ba3c0a6fde7af32e28c5f2fe252c0baa14c4b6c579c44e87f7bcd",
+      "uploadSeconds": 1.468232084
+    },
+    {
+      "downloadSeconds": 0.322605625,
+      "error": null,
+      "hashMatchedInHarness": true,
+      "iteration": 7,
+      "sizeBytes": 1024,
+      "syntheticPayloadSHA256": "4d8358a06c7a083af0a5c718e991ef7a38641df4d4ef7c1a1daab3fd5c89bfce",
+      "uploadSeconds": 1.478425291
+    },
+    {
+      "downloadSeconds": 0.314003792,
+      "error": null,
+      "hashMatchedInHarness": true,
+      "iteration": 8,
+      "sizeBytes": 1024,
+      "syntheticPayloadSHA256": "94159a72f65a33a1e400207623686dc2244315dd2edb4d078f5b86f42d6ca7fd",
+      "uploadSeconds": 1.421532917
+    },
+    {
+      "downloadSeconds": 0.338270292,
+      "error": null,
+      "hashMatchedInHarness": true,
+      "iteration": 9,
+      "sizeBytes": 1024,
+      "syntheticPayloadSHA256": "e8ddb198d73dd9c682f859c7b3f886c8c4146eda109e98550844bb10a83e6ecb",
+      "uploadSeconds": 1.415674917
+    },
+    {
+      "downloadSeconds": 0.319936292,
+      "error": null,
+      "hashMatchedInHarness": true,
+      "iteration": 10,
+      "sizeBytes": 1024,
+      "syntheticPayloadSHA256": "d467affde301a3b4b03dd7f11b1c28b82ab28de0d8f10f583e4f50efda547d70",
+      "uploadSeconds": 1.449951292
+    },
+    {
+      "downloadSeconds": 0.334459167,
+      "error": null,
+      "hashMatchedInHarness": true,
+      "iteration": 1,
+      "sizeBytes": 65536,
+      "syntheticPayloadSHA256": "99dee3b87e5317836613055a5a270007c59526c39a00a9cfa5366511960798fb",
+      "uploadSeconds": 1.544617666
+    },
+    {
+      "downloadSeconds": 0.328781542,
+      "error": null,
+      "hashMatchedInHarness": true,
+      "iteration": 2,
+      "sizeBytes": 65536,
+      "syntheticPayloadSHA256": "24998a7e8a734831a28b1c176c8cbc65940ad84acd577c92d89eec0f370939d6",
+      "uploadSeconds": 1.452274
+    },
+    {
+      "downloadSeconds": 0.342361917,
+      "error": null,
+      "hashMatchedInHarness": true,
+      "iteration": 3,
+      "sizeBytes": 65536,
+      "syntheticPayloadSHA256": "f8452173c8cf338f437bf9c6f5b1f5be17dccf2be0a16abd6940d6e623ee6f0a",
+      "uploadSeconds": 1.414415334
+    },
+    {
+      "downloadSeconds": 0.329878292,
+      "error": null,
+      "hashMatchedInHarness": true,
+      "iteration": 4,
+      "sizeBytes": 65536,
+      "syntheticPayloadSHA256": "fcb1c52039fb190c24115fa41741a2d99480760bbb71e614cf2668be62551824",
+      "uploadSeconds": 1.444619917
+    },
+    {
+      "downloadSeconds": 0.327179917,
+      "error": null,
+      "hashMatchedInHarness": true,
+      "iteration": 5,
+      "sizeBytes": 65536,
+      "syntheticPayloadSHA256": "f4c1420a0eb23b0c8dfc2f802527733959fc135b8d2f66c76a0e997577c19ed0",
+      "uploadSeconds": 1.468352125
+    },
+    {
+      "downloadSeconds": 0.320456667,
+      "error": null,
+      "hashMatchedInHarness": true,
+      "iteration": 6,
+      "sizeBytes": 65536,
+      "syntheticPayloadSHA256": "b12c4dabea3821810d1cf59b9d70b3f75e72c20a4cc452d337bde0a29ed6fbd8",
+      "uploadSeconds": 1.522678416
+    },
+    {
+      "downloadSeconds": 0.395675209,
+      "error": null,
+      "hashMatchedInHarness": true,
+      "iteration": 7,
+      "sizeBytes": 65536,
+      "syntheticPayloadSHA256": "b062f2b4d449468eda45db92e9f2a53e953c1b25ef10423cf008e83d9364a2cc",
+      "uploadSeconds": 1.530407084
+    },
+    {
+      "downloadSeconds": 0.320474416,
+      "error": null,
+      "hashMatchedInHarness": true,
+      "iteration": 8,
+      "sizeBytes": 65536,
+      "syntheticPayloadSHA256": "8ec50ce96344f0bab264048b0dc10fdc9b30b2031f0d5cb684d1eba6784d0fa9",
+      "uploadSeconds": 1.564203416
+    },
+    {
+      "downloadSeconds": 0.31893175,
+      "error": null,
+      "hashMatchedInHarness": true,
+      "iteration": 9,
+      "sizeBytes": 65536,
+      "syntheticPayloadSHA256": "4ecfd6457ee88211036a95e7290eabb35153a17d41df66623f054bf90225ab70",
+      "uploadSeconds": 1.433208459
+    },
+    {
+      "downloadSeconds": 0.349677208,
+      "error": null,
+      "hashMatchedInHarness": true,
+      "iteration": 10,
+      "sizeBytes": 65536,
+      "syntheticPayloadSHA256": "145d869e6c66b08070f0208d34f6dd74f9fd75f16a82232b5d8cd3c291d3b797",
+      "uploadSeconds": 1.572778459
+    },
+    {
+      "downloadSeconds": 0.335260958,
+      "error": null,
+      "hashMatchedInHarness": true,
+      "iteration": 1,
+      "sizeBytes": 1048576,
+      "syntheticPayloadSHA256": "6e0739f38091eb35e38e79eed3fb55651bacdcc9fd61d0bdb035b319f6c55a16",
+      "uploadSeconds": 1.885303375
+    },
+    {
+      "downloadSeconds": 0.334805583,
+      "error": null,
+      "hashMatchedInHarness": true,
+      "iteration": 2,
+      "sizeBytes": 1048576,
+      "syntheticPayloadSHA256": "2f87223e125b6f9ab761e578d6dc1dbc188cd13bb4ce7c1b755dd5ccb4bb7cb8",
+      "uploadSeconds": 2.133998542
+    },
+    {
+      "downloadSeconds": 0.336334,
+      "error": null,
+      "hashMatchedInHarness": true,
+      "iteration": 3,
+      "sizeBytes": 1048576,
+      "syntheticPayloadSHA256": "9010b5435ccd56ad133315a5df24a37486ded38cd06f2007955793cf2a7cbe24",
+      "uploadSeconds": 2.170819667
+    },
+    {
+      "downloadSeconds": 0.328494125,
+      "error": null,
+      "hashMatchedInHarness": true,
+      "iteration": 4,
+      "sizeBytes": 1048576,
+      "syntheticPayloadSHA256": "6de7f23e5266412893f8cb239db693a63c07eb054e7449ea45dd7b3417dbb572",
+      "uploadSeconds": 2.019736959
+    },
+    {
+      "downloadSeconds": 0.332058625,
+      "error": null,
+      "hashMatchedInHarness": true,
+      "iteration": 5,
+      "sizeBytes": 1048576,
+      "syntheticPayloadSHA256": "695ae5f4b5e64267842ea5ce56124ad66c03e47354b363bf6731321a9c3bb3d4",
+      "uploadSeconds": 1.800727333
+    },
+    {
+      "downloadSeconds": 0.388384,
+      "error": null,
+      "hashMatchedInHarness": true,
+      "iteration": 6,
+      "sizeBytes": 1048576,
+      "syntheticPayloadSHA256": "09780ff490cad406a9c63387792349ddb9ad6398d1455573d5088dbcfc822e5a",
+      "uploadSeconds": 1.619035458
+    },
+    {
+      "downloadSeconds": 0.325530666,
+      "error": null,
+      "hashMatchedInHarness": true,
+      "iteration": 7,
+      "sizeBytes": 1048576,
+      "syntheticPayloadSHA256": "b84d805f6d39ee46298b146d14ff7041322dd28b7941952a829b81b934560cc8",
+      "uploadSeconds": 1.866728875
+    },
+    {
+      "downloadSeconds": 0.326908083,
+      "error": null,
+      "hashMatchedInHarness": true,
+      "iteration": 8,
+      "sizeBytes": 1048576,
+      "syntheticPayloadSHA256": "34c863fb6aebd1f9c6a9ca4504cd6e8c31c7385a70a6d89b7fb9c67638eeba7b",
+      "uploadSeconds": 1.796297833
+    },
+    {
+      "downloadSeconds": 0.345354292,
+      "error": null,
+      "hashMatchedInHarness": true,
+      "iteration": 9,
+      "sizeBytes": 1048576,
+      "syntheticPayloadSHA256": "3e41a004f345c20efbaec249b43fe193d8172b9daaf3b8e8f2862eb5e4b0d33e",
+      "uploadSeconds": 1.592616125
+    },
+    {
+      "downloadSeconds": 0.325847334,
+      "error": null,
+      "hashMatchedInHarness": true,
+      "iteration": 10,
+      "sizeBytes": 1048576,
+      "syntheticPayloadSHA256": "bbef19abfbb49de2885c17939b48f842028d9b853612ba987ddfc1ee3b51bf87",
+      "uploadSeconds": 1.794570292
+    }
+  ],
+  "signingIdentity": "Apple Development: SANGMIN JUNG (N96ZW78N3Y)",
+  "summary": [
+    {
+      "allHashesMatched": true,
+      "downloadSeconds": {
+        "max": 0.338851209,
+        "median": 0.322859958,
+        "min": 0.314003792
+      },
+      "runs": 10,
+      "sizeBytes": 1024,
+      "uploadSeconds": {
+        "max": 2.211580042,
+        "median": 1.4603423755,
+        "min": 1.415674917
+      }
+    },
+    {
+      "allHashesMatched": true,
+      "downloadSeconds": {
+        "max": 0.395675209,
+        "median": 0.329329917,
+        "min": 0.31893175
+      },
+      "runs": 10,
+      "sizeBytes": 65536,
+      "uploadSeconds": {
+        "max": 1.572778459,
+        "median": 1.4955152704999999,
+        "min": 1.414415334
+      }
+    },
+    {
+      "allHashesMatched": true,
+      "downloadSeconds": {
+        "max": 0.388384,
+        "median": 0.333432104,
+        "min": 0.325530666
+      },
+      "runs": 10,
+      "sizeBytes": 1048576,
+      "uploadSeconds": {
+        "max": 2.170819667,
+        "median": 1.833728104,
+        "min": 1.592616125
+      }
+    }
+  ],
+  "zoneCleanup": {
+    "evidence": "The harness awaited deleteRecordZone before writing its report; no cleanup error appeared in stdout/stderr. All requests completed.",
+    "succeeded": true,
+    "zoneNamePrefix": "P1AssetLatency-"
+  }
+}

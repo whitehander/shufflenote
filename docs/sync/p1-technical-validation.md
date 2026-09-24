@@ -78,3 +78,17 @@
 - 이 결과는 이전 RN `RCTUITextView` simulator probe와 다르다. 그 probe는 ShuffleNote의 실제 RN view class에 native hook을 붙여 `canUndoAfterLocalInsert: true`였으나 `afterUndo`가 `abXㅎ cd +remote` 그대로여서 `undoPreservedRemoteAppend: false`였다. UIKit 단독 결과로 RN controlled `value` setter, JS selection/value 왕복, 실제 키보드 IME의 안전성을 대신 입증할 수 없다. 특히 원격 전체 문자열 적용은 조합을 끊으므로 ShuffleNote에서는 composition 동안 보류해야 한다.
 - `MarkdownWysiwygEditor → WritingEditorSurface → useWritingDraft.handleChangeText` 경로는 현재 `EditorTextChange`를 계산해 전달하지만 hook에서 `_editChange`를 무시하고 문자열 draft만 갱신한다. 이를 CRDT inverse-operation으로 연결하거나 native 원격 patch로 바꾸는 코드는 아직 없다. 실기기/실제 키보드와 RN controlled path에서 원격 patch 후 내 편집만 undo/redo하고 상대 변경을 유지하는 통과 증거가 없으므로 P1은 미통과이며 P2 SQLite/outbox를 시작하지 않는다.
 - 이 실험은 `/tmp` 전용 XCTest였고 앱에 hook을 추가하거나 설치하지 않았다. 테스트 package는 실험 종료 후 제거했다. 결과 요약은 `docs/sync/p1-native-undo-probe-result.json`에 보존한다.
+
+### 반복 CloudKit CKAsset 지연 측정 (Development private DB)
+
+- 2026-09-24, 서명된 `com.whitehander.shufflenote` 앱 identity/profile 및 `iCloud.com.whitehander.shufflenote` 컨테이너를 썼다. 계정 상태는 `available`; 테스트 레코드는 무작위 임시 zone `P1AssetLatency-*` 안에 두었고 합성 payload만 사용했다. 기기는 Mac17,8 / macOS 27.0, 기본 경로 `en0` (Wi‑Fi), network shaping 없이 한 조건만 측정했다.
+- 각 payload는 정확히 1,024 / 65,536 / 1,048,576 bytes이고 크기별 10회다. 각 샘플마다 CKAsset 저장과 같은 record fetch 시간을 따로 재고 다운로드 asset bytes의 SHA-256을 업로드 payload와 비교했다. 전체 30회에서 hash match가 확인됐다.
+- 결과 (초, median [min–max]):
+  | Payload | Upload | Download | Runs |
+  |---:|---:|---:|---:|
+  | 1 KB | 1.460 [1.416–2.212] | 0.323 [0.314–0.339] | 10 |
+  | 64 KB | 1.496 [1.414–1.573] | 0.329 [0.319–0.396] | 10 |
+  | 1 MB | 1.834 [1.593–2.171] | 0.333 [0.326–0.388] | 10 |
+
+- 테스트 zone은 측정 후 `deleteRecordZone`이 오류 없이 반환되어 제거됐다. 개별 샘플 시간, payload hash, 조건과 복원 방법은 `docs/sync/p1-cloudkit-asset-latency.json`에 기록했다. 프로세스는 결과 JSON을 signed app sandbox 밖 `/tmp`에 쓰지 못해 종료 코드는 2였지만, 30개 API 요청과 zone cleanup은 그 전에 완료됐고 원본 로그에 각 latency/hash 결과가 남았다. 기록한 payload SHA-256은 harness와 같은 결정적 generator로 재계산했고, 수신 hash 일치는 harness가 직접 비교해 출력한 `hash=true`에 근거한다.
+- 이는 macOS host와 단일 Wi‑Fi 네트워크 조건에서의 개발용 CKAsset 왕복 표본이다. Wi‑Fi 신호/실효 대역폭과 다른 네트워크/오프라인 조건은 측정하지 않았고, Apple 서비스 지연 보장이나 iPhone↔Mac 화면 동기화 SLA를 의미하지 않는다.
