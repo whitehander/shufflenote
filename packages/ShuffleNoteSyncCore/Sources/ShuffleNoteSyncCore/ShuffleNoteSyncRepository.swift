@@ -67,6 +67,25 @@ public struct ShuffleNoteSyncInboxRecord: Sendable {
   }
 }
 
+/// Invalid remote material is retained without decoding or modifying its bytes.
+public struct ShuffleNoteSyncQuarantineRecord: Sendable, Equatable {
+  public let documentID: String
+  public let reason: String
+  public let wireBytes: Data
+
+  public init(documentID: String, reason: String, wireBytes: Data) {
+    self.documentID = documentID
+    self.reason = reason
+    self.wireBytes = wireBytes
+  }
+}
+
+public struct ShuffleNoteSyncQuarantineItem: Sendable, Equatable {
+  public let documentID: String
+  public let reason: String
+  public let wireBytes: Data
+}
+
 public struct ShuffleNoteSyncRecoveryItem: Sendable {
   public let documentID: String
   public let generation: Int64
@@ -149,6 +168,11 @@ public final class ShuffleNoteSyncRepository: @unchecked Sendable {
         applied INTEGER NOT NULL DEFAULT 0,
         PRIMARY KEY(scope_key, page_id, document_id)
       );
+      CREATE TABLE IF NOT EXISTS sn_sync_quarantine (
+        scope_key TEXT NOT NULL, page_id TEXT NOT NULL, document_id TEXT NOT NULL,
+        reason TEXT NOT NULL, wire_bytes BLOB NOT NULL,
+        PRIMARY KEY(scope_key, page_id, document_id)
+      );
       """)
   }
 
@@ -217,10 +241,19 @@ public final class ShuffleNoteSyncRepository: @unchecked Sendable {
   }
 
   public func pendingOutbox(scope: ShuffleNoteSyncScope, limit: Int = 100) throws -> [ShuffleNoteSyncOutboxAttempt] {
+    try pendingOutbox(scope: scope, limit: limit, excludingDocumentIDs: [])
+  }
+
+  public func pendingOutbox(scope: ShuffleNoteSyncScope, limit: Int, excludingDocumentIDs: Set<String>) throws -> [ShuffleNoteSyncOutboxAttempt] {
     guard !scope.isLocalOnly else { return [] }
     return try locked {
-      let s = try statement("SELECT o.document_id,o.generation,o.automerge,o.projection,o.tombstone,COALESCE(o.server_fields,d.server_fields) FROM sn_sync_outbox o JOIN sn_sync_documents d USING(scope_key,document_id) WHERE o.scope_key=? AND o.acked=0 AND NOT EXISTS (SELECT 1 FROM sn_sync_outbox newer WHERE newer.scope_key=o.scope_key AND newer.document_id=o.document_id AND newer.generation>o.generation AND newer.acked=0) ORDER BY o.document_id,o.generation LIMIT ?")
-      try s.bind(scope.key, at: 1); try s.bind(Int64(limit), at: 2)
+      let exclusion = excludingDocumentIDs.isEmpty ? "" : " AND o.document_id NOT IN (\(Array(repeating: "?", count: excludingDocumentIDs.count).joined(separator: ",")))"
+      let sql = "SELECT o.document_id,o.generation,o.automerge,o.projection,o.tombstone,COALESCE(o.server_fields,d.server_fields) FROM sn_sync_outbox o JOIN sn_sync_documents d USING(scope_key,document_id) WHERE o.scope_key=? AND o.acked=0 AND NOT EXISTS (SELECT 1 FROM sn_sync_quarantine q WHERE q.scope_key=o.scope_key AND q.document_id=o.document_id) AND NOT EXISTS (SELECT 1 FROM sn_sync_outbox newer WHERE newer.scope_key=o.scope_key AND newer.document_id=o.document_id AND newer.generation>o.generation AND newer.acked=0)\(exclusion) ORDER BY o.document_id,o.generation LIMIT ?"
+      let s = try statement(sql)
+      try s.bind(scope.key, at: 1)
+      var bindingIndex: Int32 = 2
+      for id in excludingDocumentIDs.sorted() { try s.bind(id, at: bindingIndex); bindingIndex += 1 }
+      try s.bind(Int64(limit), at: bindingIndex)
       var rows: [ShuffleNoteSyncOutboxAttempt] = []
       while try s.stepRow() {
         rows.append(.init(scope: scope, documentID: s.string(at: 0)!, generation: s.int64(at: 1), automergeBytes: s.data(at: 2)!, text: s.string(at: 3)!, isTombstone: s.int64(at: 4) != 0, serverSystemFields: s.data(at: 5)))
@@ -230,9 +263,18 @@ public final class ShuffleNoteSyncRepository: @unchecked Sendable {
   }
 
   public func acknowledge(_ attempt: ShuffleNoteSyncOutboxAttempt, serverSystemFields: Data?) throws {
+    try acknowledge(attempt, serverSystemFields: serverSystemFields, expectedAccountEpoch: nil)
+  }
+
+  /// Rejects stale CloudKit callbacks while ACKing only the exact attempted generation.
+  public func acknowledge(_ attempt: ShuffleNoteSyncOutboxAttempt, serverSystemFields: Data?, expectedAccountEpoch: Int64?) throws {
     guard !attempt.scope.isLocalOnly else { throw ShuffleNoteSyncRepositoryError.localScopeCannotBeSent }
     try locked {
       try transaction {
+        if let expectedAccountEpoch {
+          let state = try zoneState(scope: attempt.scope)
+          guard state.accountEpoch == expectedAccountEpoch else { throw ShuffleNoteSyncRepositoryError.staleAccountEpoch }
+        }
         let snapshot = try statement("SELECT automerge,tombstone FROM sn_sync_outbox WHERE scope_key=? AND document_id=? AND generation=?")
         try snapshot.bind(attempt.scope.key, at: 1); try snapshot.bind(attempt.documentID, at: 2); try snapshot.bind(attempt.generation, at: 3)
         guard try snapshot.stepRow(), snapshot.data(at: 0) == attempt.automergeBytes, (snapshot.int64(at: 1) != 0) == attempt.isTombstone else {
@@ -270,11 +312,36 @@ public final class ShuffleNoteSyncRepository: @unchecked Sendable {
     }
   }
 
+  public func clearZoneToken(scope: ShuffleNoteSyncScope, expectedAccountEpoch: Int64) throws {
+    try locked {
+      try transaction {
+        let state = try zoneState(scope: scope)
+        guard state.accountEpoch == expectedAccountEpoch else { throw ShuffleNoteSyncRepositoryError.staleAccountEpoch }
+        let update = try statement("UPDATE sn_sync_zone_state SET zone_token=NULL WHERE scope_key=? AND account_epoch=?")
+        try update.bind(scope.key, at: 1); try update.bind(expectedAccountEpoch, at: 2); try update.done()
+      }
+    }
+  }
+
+  public func hasAcknowledgedDocuments(scope: ShuffleNoteSyncScope) throws -> Bool {
+    try locked {
+      let query = try statement("SELECT 1 FROM sn_sync_documents WHERE scope_key=? AND sent_generation>0 LIMIT 1")
+      try query.bind(scope.key, at: 1)
+      return try query.stepRow()
+    }
+  }
+
   /// Stores the complete page and advances its opaque token in one transaction.
   /// Payloads are decoded before the transaction, so malformed pages cannot move it.
   public func persistInboxPage(scope: ShuffleNoteSyncScope, pageID: String, accountEpoch: Int64, records: [ShuffleNoteSyncInboxRecord], nextToken: Data?) throws {
+    try persistInboxPage(scope: scope, pageID: pageID, accountEpoch: accountEpoch, records: records, quarantinedRecords: [], nextToken: nextToken)
+  }
+
+  /// Commits validated records, quarantines, and the next token atomically.
+  public func persistInboxPage(scope: ShuffleNoteSyncScope, pageID: String, accountEpoch: Int64, records: [ShuffleNoteSyncInboxRecord], quarantinedRecords: [ShuffleNoteSyncQuarantineRecord], nextToken: Data?) throws {
     guard !scope.isLocalOnly else { throw ShuffleNoteSyncRepositoryError.localScopeCannotBeSent }
-    guard Set(records.map(\.documentID)).count == records.count else { throw ShuffleNoteSyncRepositoryError.conflictingInboxPageReplay }
+    let allIDs = records.map(\.documentID) + quarantinedRecords.map(\.documentID)
+    guard Set(allIDs).count == allIDs.count else { throw ShuffleNoteSyncRepositoryError.conflictingInboxPageReplay }
     let actor = try stableActorID(context: "inbox-validation")
     for record in records where !record.isTombstone {
       guard let bytes = record.automergeBytes else { throw ShuffleNoteSyncRepositoryError.malformedRemoteDocument(record.documentID) }
@@ -304,6 +371,18 @@ public final class ShuffleNoteSyncRepository: @unchecked Sendable {
               throw ShuffleNoteSyncRepositoryError.conflictingInboxPageReplay
             }
           }
+          let priorQuarantine = try statement("SELECT document_id,reason,wire_bytes FROM sn_sync_quarantine WHERE scope_key=? AND page_id=? ORDER BY document_id")
+          try priorQuarantine.bind(scope.key, at: 1); try priorQuarantine.bind(pageID, at: 2)
+          var savedQuarantine: [String: (String, Data)] = [:]
+          while try priorQuarantine.stepRow() {
+            savedQuarantine[priorQuarantine.string(at: 0)!] = (priorQuarantine.string(at: 1)!, priorQuarantine.data(at: 2)!)
+          }
+          guard savedQuarantine.count == quarantinedRecords.count else { throw ShuffleNoteSyncRepositoryError.conflictingInboxPageReplay }
+          for record in quarantinedRecords {
+            guard let prior = savedQuarantine[record.documentID], prior.0 == record.reason, prior.1 == record.wireBytes else {
+              throw ShuffleNoteSyncRepositoryError.conflictingInboxPageReplay
+            }
+          }
           // A repeated page is already durable. In particular, do not rewind a
           // token that may have advanced after this page was first committed.
           return
@@ -314,9 +393,23 @@ public final class ShuffleNoteSyncRepository: @unchecked Sendable {
           let item = try statement("INSERT INTO sn_sync_inbox_records(scope_key,page_id,document_id,automerge,tombstone,server_fields,applied) VALUES(?,?,?,?,?,?,0)")
           try item.bind(scope.key, at: 1); try item.bind(pageID, at: 2); try item.bind(record.documentID, at: 3); try item.bind(record.automergeBytes, at: 4); try item.bind(record.isTombstone ? Int64(1) : 0, at: 5); try item.bind(record.serverSystemFields, at: 6); try item.done()
         }
+        for record in quarantinedRecords {
+          let item = try statement("INSERT INTO sn_sync_quarantine(scope_key,page_id,document_id,reason,wire_bytes) VALUES(?,?,?,?,?)")
+          try item.bind(scope.key, at: 1); try item.bind(pageID, at: 2); try item.bind(record.documentID, at: 3); try item.bind(record.reason, at: 4); try item.bind(record.wireBytes, at: 5); try item.done()
+        }
         let update = try statement("INSERT INTO sn_sync_zone_state(scope_key,account_epoch,zone_token) VALUES(?,?,?) ON CONFLICT(scope_key) DO UPDATE SET zone_token=excluded.zone_token")
         try update.bind(scope.key, at: 1); try update.bind(accountEpoch, at: 2); try update.bind(nextToken, at: 3); try update.done()
       }
+    }
+  }
+
+  public func quarantineItems(scope: ShuffleNoteSyncScope, documentID: String? = nil) throws -> [ShuffleNoteSyncQuarantineItem] {
+    try locked {
+      let s = try statement("SELECT document_id,reason,wire_bytes FROM sn_sync_quarantine WHERE scope_key=? AND (? IS NULL OR document_id=?) ORDER BY page_id,document_id")
+      try s.bind(scope.key, at: 1); try s.bind(documentID, at: 2); try s.bind(documentID, at: 3)
+      var rows: [ShuffleNoteSyncQuarantineItem] = []
+      while try s.stepRow() { rows.append(.init(documentID: s.string(at: 0)!, reason: s.string(at: 1)!, wireBytes: s.data(at: 2)!)) }
+      return rows
     }
   }
 
@@ -514,6 +607,10 @@ private final class SQLiteStatement {
   init(db: OpaquePointer, handle: OpaquePointer) { self.db = db; self.handle = handle }
   deinit { sqlite3_finalize(handle) }
   func bind(_ value: String, at index: Int32) throws { try check(sqlite3_bind_text(handle, index, value, -1, sqliteTransient)) }
+  func bind(_ value: String?, at index: Int32) throws {
+    guard let value else { try check(sqlite3_bind_null(handle, index)); return }
+    try bind(value, at: index)
+  }
   func bind(_ value: Int64, at index: Int32) throws { try check(sqlite3_bind_int64(handle, index, value)) }
   func bind(_ value: Double, at index: Int32) throws { try check(sqlite3_bind_double(handle, index, value)) }
   func bind(_ value: Data?, at index: Int32) throws {

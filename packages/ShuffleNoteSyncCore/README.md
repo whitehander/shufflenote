@@ -48,12 +48,46 @@ outbox/recovery consequence, and applied marker. A later account epoch clears
 only that scope's token; stale epoch callbacks are rejected. Failed local or
 inbox transactions roll back.
 
-The repository is a durable seam, not a platform integration. P3 still needs
-the CloudKit transport, CAS handling, and asset staging. P4/P5 still need to
-connect iOS and macOS note edits and their existing databases/projection
-readers to this API, define stable installation context and account identity,
-and handle UI publication/errors. No CloudKit exchange, app-level sync, or
-two-device convergence is claimed by P2.
+## P3 CloudKit transport
+
+`ShuffleNoteCloudKitClient` uses only the configured container's private
+database, the `ShuffleNoteSyncV2` custom zone, and `SyncNoteV2` records. Its
+environment is an explicit constructor input; Development and Production do
+not share tokens or account scope. The user record name is SHA-256 scoped before
+it is stored locally. Stable record names reversibly encode the existing note
+ID. Writes carry the schema/payload version and exact asset SHA-256, retain CK
+system fields for compare-and-swap, and use
+`.ifServerRecordUnchanged`. A CloudKit conflict is merged through the durable
+P2 inbox before a bounded retry; tombstones are saved as record updates.
+
+`ShuffleNoteSyncCoordinator` serializes runs, verifies the active scope and
+account epoch around asynchronous callbacks, fetches every incremental page,
+and commits each page's valid inbox records, a deterministic typed CloudKit
+record-observation envelope for malformed-record quarantine,
+and opaque next token in one SQLite transaction. Quarantined IDs are excluded
+from normal upload selection. Zone subscriptions only trigger reconciliation;
+foreground or other scheduled reconciliation fetches from the durable token as
+well. Save requests are per-record so one failure cannot discard another
+document's exact generation ACK. Transient retries are finite, add jitter, and
+wait at least the server's retry-after value. A `changeTokenExpired` response
+clears only that scope's token and starts a full scan; an established missing
+zone is not recreated automatically.
+
+CKAssets are staged to app-owned temporary files and retained until the awaited
+CloudKit operation completes. Downloaded assets are copied to `Data` before
+the page can commit. The test port exercises the coordinator without making
+live CloudKit calls. P3 mock results do not establish signing, subscription
+delivery, Development/Production account access, or device-to-device
+convergence. P4/P5 still need to connect app note edits and their existing
+database/projection readers to this API, supply a stable installation context,
+and publish UI state.
+
+CloudKit's `CKRecord` API exposes decoded field values and system-field
+archiving, not the original response's network bytes. Quarantine therefore
+stores a deterministic, versioned observation envelope: known field types have
+explicit tags and lossless representations where the SDK exposes them, and
+downloaded asset bytes are retained exactly. This envelope must not be
+described as a byte-for-byte copy of CloudKit's wire response.
 
 ## Known limits
 
