@@ -1,9 +1,10 @@
 # 폰–맥 iCloud 전용 양방향 동기화 계획
 
 - 개정일: 2026-09-23
-- 상태: **구현 진행 중. P0와 P1의 동기화 기반은 완료했으나 편집기 gate가 실패했다. 아래 P1a 편집 세션 검증 전까지 P2는 시작하지 않는다.**
+- 상태: **구현 진행 중. P0/P1 기술 기반과 P1a 편집기 gate를 통과했다. 다음 단계는 P2 로컬 저장 코어이며 P3 CloudKit 전송은 P2의 durable transaction gate를 통과한 뒤 시작한다.**
 - 이 개정판은 이전 WebSocket/자체 서버 계획을 대체한다. 후속 구현 담당은 Luna 모델 에이전트다.
 - 사용자 확정 조건: 운영 서버 없이 로컬 저장소와 사용자의 iCloud 계정만 이용한다. 짧은 지연을 허용하며 문자 추가/수정/삭제, 본문 비우기, 문서 생성/삭제가 양방향으로 정확히 수렴해야 한다.
+- 2026-09-25 테스트 환경 결정: 이후 iOS 검증은 iPhone 실기기 대신 iOS Simulator만 사용한다. 시뮬레이터 통과는 실제 iPhone의 키보드·백그라운드 전달 동작까지 입증하지 않는 것으로 기록한다.
 
 ## 1. 최종 권장안
 
@@ -203,14 +204,14 @@ Mac 본창/빠른 입력 → 공통 Swift SyncCore → Mac SQLite
 |---|---|---|
 | P0 계약 고정 | 신설 `docs/sync/cloudkit-v2-contract.md`, `fixtures/sync/` | 레코드/DB schema, token/inbox, 삭제/계정/이전, 동일 ID seed 경쟁+동시 로컬 편집 journal fixture, 오류 정책과 기대 결과 작성 |
 | P1 기술 검증 | 신설 `packages/ShuffleNoteSyncCore/`, 기존 Expo native module의 연결 어댑터/plugin, `macos/Package.swift`, 개발용 CloudKit 설정/서명 검사 | iOS+Mac 같은 CRDT 바이너리 교환/병합/재시작. macOS 13 지원 확인. 생성 iOS 프로젝트 재생성 후 링크. 개발용 signed app에서 CKAsset 전송량/크기/충돌 POC. 편집기 가능성은 P1a에서 별도 판정 |
-| P1a 편집 세션 검증 | `MarkdownWysiwygEditor`의 operation/session 어댑터, 필요한 최소 iOS native TextView adapter, 합성 데이터 test harness/observer | SQLite/outbox/CloudKit 없이 메모리 세션으로 로컬 편집·원격 CRDT patch·marked-text defer·selection anchor·local-only undo/redo를 실제 iPhone에서 검증. 원격 append 뒤 로컬 undo가 원격 내용을 지우지 않고 재적용/redo도 수렴 |
+| P1a 편집 세션 검증 | `MarkdownWysiwygEditor`의 operation/session 어댑터, 필요한 최소 iOS native TextView adapter, 합성 데이터 test harness/observer | SQLite/outbox/CloudKit 없이 메모리 세션으로 로컬 편집·원격 CRDT patch·marked-text defer·selection anchor·local-only undo/redo를 iOS Simulator에서 검증. 원격 append 뒤 로컬 undo가 원격 내용을 지우지 않고 재적용/redo도 수렴. 실제 iPhone의 키보드·백그라운드 동작은 이번 검증 범위에서 주장하지 않음 |
 | P2 로컬 코어 | SyncCore SQLite repository/CRDT/outbox/inbox/recovery, 양쪽 database 경로 어댑터 | 한 트랜잭션 저장, commit 전후 종료 복구, 새 generation 보호, actor 복제 격리, 계정 scope 테스트 |
 | P3 CloudKit 전송 | SyncCore CloudKit adapter/coordinator/scheduler, 현재 Mac CloudKit 서비스의 참고 코드 | CAS save/merge/delete, per-record 실패, 증분 page/token, 구독/재시도/알림 누락 보완. 모의 클라이언트 통과 후 개발용 private zone에서 검증 |
 | P4 iPhone 연결 | `src/store/useNotesStore.ts`, `src/services/database.ts`, `src/features/writing/useWritingDraft.ts`, `writingDraftPersistence.ts`, `src/components/MarkdownWysiwygEditor.tsx`, `src/navigation/AppNavigator.tsx`, `modules/shufflenote-cloud-kit/` | 모든 문서 쓰기를 코어로 연결. 열린 문서 patch·삭제·IME·커서·undo. old draft 재저장/동기화 루프 없음 |
 | P5 Mac 연결 | `NoteStore.swift`, `Views.swift`, `CurrentLineTextEditor.swift`, `QuickInputController.swift`, `CloudSyncController.swift`, `AppDelegate.swift`, `Models.swift` | 본창+빠른 입력+폰의 동일 문서 수렴. 10초 전체 scan/late draft flush 제거. 실제 원격 알림/활성화 경로 |
 | P6 계정/서명/상태 | `app.json`, iOS 재생성 plugin, Mac entitlements/`build-app.sh`, `AppPreferences.swift`, 양쪽 설정/번역, `src/types/note.ts` | CloudKit 권한/동일 environment 확인, 계정 전환 격리, 정확한 상태 문구. Apple 외부 설정 변경은 승인된 범위에서만 실행 |
 | P7 이전/복구 | 신설 migration coordinator + 기존 MD codecs/구 CloudKit read-only importer | 중복 seed/상이한 원본/삭제 마커/중단 재개/양쪽 최초 이전/되돌리기 리허설 통과 |
-| P8 통합 검증 | 신설 `docs/sync/verification.md`, 관련 테스트/증거 | 실제 iPhone Release와 Mac 앱에서 아래 검증표. 개발/운영 환경을 구별해 결과 기록 |
+| P8 통합 검증 | 신설 `docs/sync/verification.md`, 관련 테스트/증거 | iOS Simulator와 Mac 앱에서 아래 검증표. 개발/운영 환경을 구별하고 시뮬레이터 결과를 실제 iPhone 동작 증거와 혼동하지 않도록 기록 |
 | P9 기본 경로 전환 | `src/services/iCloudDrive*`, 현재 Drive/CloudKit 서비스 factory, 설정 안내/문서 | P8 통과 후 신규 writer 기본 활성화. importer/export 유지. 자체 서버/로그인 의존 0개 확인 |
 
 P1~P8은 기능 플래그/합성 데이터/개발용 계정으로 먼저 검증한다. 실제 사용자 자료 이전 전에 백업과 dry run 결과를 확인한다. 공통 코어·schema는 한 Luna 에이전트가 소유한다. 계약 확정 뒤 iPhone/Mac 연결은 독립 Luna 에이전트에 병렬 배정할 수 있으며 공통 계약 수정은 상위에 보고한다. P1a는 기존 plan 순서의 deadlock을 막기 위해 P4 편집 session 계약 중 UI/IME/undo proof에 필요한 최소 부분을 앞으로 당긴다. 이 단계를 통과해도 durable SQLite 저장이나 CloudKit 송수신은 추가하지 않는다.
@@ -225,6 +226,12 @@ P1~P8은 기능 플래그/합성 데이터/개발용 계정으로 먼저 검증�
 - 따라서 P1은 **부분 완료**이며 현재 전체 계획은 P1 gate에서 멈춰 있다. 실기기 SyncCore smoke, iPhone↔Mac CloudKit Development private DB의 Automerge CKAsset 양방향 교환·merge·save/reload, Mac host 단일 Wi‑Fi에서 1 KB/64 KB/1 MB 각 10회(30/30 hash 일치)는 통과했다. 그러나 signed iPhone 16 test bundle의 실제 RN `RCTUITextView`에서는 JS controlled-value 원격 append 적용 때 native selection이 6–6에서 18–18로 이동하고 `canUndo`가 true에서 false로 바뀌었다. 1,200 native samples 전체에 `markedTextRange`가 없었는데, iPhone Mirroring의 외부 Mac 키보드 입력이 한글을 확정해 실제 IME composition은 이 run에서 검증하지 못했다. 따라서 P1a에서 편집 세션 contract를 메모리 전용으로 먼저 구현·실기기 검증한다. P1a 완료와 CKAsset 두 번째 네트워크 조건 측정 전에는 P2 SQLite core를 시작하지 않는다. 상세 근거는 `docs/sync/p1-technical-validation.md`, `docs/sync/p1-cloudkit-asset-latency.json`, `.omo/evidence/p1-physical-editor-native-observer-undo-redo.json`, `.omo/evidence/p1-editor-feasibility-reassessment-20260924.md`에 기록한다.
 
 - P1a 실행 기록(2026-09-24): 별도 actor cursor/원격 삽입 Swift 테스트 4개, `npm run typecheck`, `npm run test:writing` 22개는 통과했다. 격리 Release bundle의 iOS native module 등록, 실기기 빌드·설치·launch 및 simulator의 RN TextInput→native `attach`도 관찰했다. 하지만 실제 iPhone에서 한글 software keyboard/marked range/원격 보류/selection/undo-redo는 관측하지 못했다. 직접 실행은 앱 화면 대신 잠금 화면이 캡처됐고 evidence 파일은 쓰이지 않았다. 실기기 XCTest는 UI test 초기화 전 `com.apple.sharing.authentication Code=12` 통신 timeout으로 실패했고, simulator XCTest는 Korean key 검색 이전에 임시 predicate 수정/번들 실행 오류로 실패했다. 따라서 P1a는 **미통과**이며 P2는 보류한다. 작업 중 확인한 native session의 caret anchor는 text-change notification에서만 갱신되어 caret-only selection 직후 원격 merge가 일어나면 stale할 가능성이 있어, 실기기 proof 전 별도 보완이 필요하다. 실행별 증거와 정리는 `.omo/evidence/p1a-physical-editor-result.md` 및 `.omo/evidence/p1a-simulator-ui-runner-result.md`에 남겼다. CKAsset 두 번째 네트워크 조건도 아직 측정하지 않았다.
+
+#### 실행 현황 (2026-09-25)
+
+- P1a Simulator gate는 Run35에서 통과했다. 실제 `UITextView`에 deterministic marked text를 주입하고 원격 append를 보류한 뒤 composition commit, local Undo, Redo를 순서대로 실행했다. 확정 뒤 `가기준 문장 [REMOTE-P1A]`, Undo 뒤 `기준 문장 [REMOTE-P1A]`, Redo 뒤 `가기준 문장 [REMOTE-P1A]`가 되었고, 원격 텍스트와 로컬 변경이 각각 보존됨을 확인했다. Run32–34에서는 잘못된 테스트 hook이 merge 직후 오래된 `UITextView` 텍스트를 다시 commit해 원격 append의 삭제 operation을 만든 것이 확인되어 hook의 불필요한 reconcile을 제거했다. 이후 Run35는 성공했다. Run32 당시의 추적 문서에는 최종 본문 해석 오류가 있었으며 `.omo/evidence/p1a-diagnostic-trace-run32.md`에서 정정했다. 재현 및 결과는 `.omo/evidence/p1a-simulator-result.md`에 기록한다.
+- 이번 검증은 iOS Simulator에서의 deterministic marked-text 동작만 증명한다. 시뮬레이터 한글 software keyboard, 실제 iPhone 키보드, background CloudKit 알림 전달은 검증하지 않았다. 사용자의 기기 연결 해제 결정에 따라 이후 모든 iOS 테스트는 Simulator 전용으로 수행한다.
+- P2는 P1a gate 통과 후 시작한다. CKAsset 두 번째 네트워크 조건 측정과 P2의 SQLite crash/recovery/account-scope gate는 아직 남아 있다.
 
 P1의 개발용 CloudKit capability/profile/동일 container 연결과 Development private DB 양방향 CRDT POC는 완료했다. P6에서는 Production 환경 검증, 계정 전환, 상태 UI를 마무리한다. 현재 CKAsset 지연 표본은 단일 Mac Wi‑Fi 조건에서 얻었고 지속 편집 부하·배터리·다른 네트워크 상태는 측정하지 않았다.
 

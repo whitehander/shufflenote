@@ -90,4 +90,23 @@ final class ShuffleNoteSyncDocumentTests: XCTestCase {
     try reloaded.replaceText(with: "수정 ✅")
     XCTAssertEqual(try reloaded.text, "수정 ✅")
   }
+
+  func testCursorTracksSelectionAcrossAConcurrentRemoteInsertion() throws {
+    let seed = try ShuffleNoteSyncDocument(actor: ShuffleNoteSyncActor("actor-seed"), text: "기준 문장")
+    let seedBytes = seed.save()
+
+    var phone = try ShuffleNoteSyncDocument(actor: ShuffleNoteSyncActor("actor-phone"), savedBytes: seedBytes)
+    var mac = try ShuffleNoteSyncDocument(actor: ShuffleNoteSyncActor("actor-mac"), savedBytes: seedBytes)
+
+    // The cursor is created at the caret before the local edit. It must resolve
+    // after the remote append without guessing from UTF-16 string diffs.
+    let caret = try phone.cursor(at: 2)
+    try phone.insert("ㅎ", at: 2)
+    try mac.insert(" [REMOTE-P1A]", at: UInt64(try mac.text.unicodeScalars.count))
+    try phone.merge(mac)
+
+    XCTAssertEqual(try phone.text, "기준ㅎ 문장 [REMOTE-P1A]")
+    XCTAssertEqual(try phone.position(of: caret), 3)
+  }
+
 }

@@ -21,6 +21,16 @@ public struct ShuffleNoteSyncActor: Hashable, Sendable {
   }
 }
 
+/// An opaque Automerge cursor anchored to one location in the text object.
+///
+/// Unlike an integer offset, this remains meaningful when another actor merges
+/// an insertion or deletion before it. UI adapters must still translate their
+/// UTF-16 selections to this package's Unicode-scalar offsets before creating
+/// a cursor.
+public struct ShuffleNoteSyncCursor: Hashable, Sendable {
+  fileprivate let cursor: Cursor
+}
+
 public struct ShuffleNoteSyncDocument: Sendable {
   private var document: Document
 
@@ -68,6 +78,30 @@ public struct ShuffleNoteSyncDocument: Sendable {
       throw ShuffleNoteSyncCoreError.missingTextObject
     }
     try document.spliceText(obj: textObjectId, start: index, delete: length, value: "")
+  }
+
+  /// Replaces a Unicode-scalar range with text in one CRDT operation.
+  public mutating func splice(at index: UInt64, delete length: Int64, insert text: String) throws {
+    guard let textObjectId = try textObjectId() else {
+      throw ShuffleNoteSyncCoreError.missingTextObject
+    }
+    try document.spliceText(obj: textObjectId, start: index, delete: length, value: text)
+  }
+
+  /// Creates a CRDT-stable anchor for a Unicode-scalar text offset.
+  public func cursor(at index: UInt64) throws -> ShuffleNoteSyncCursor {
+    guard let textObjectId = try textObjectId() else {
+      throw ShuffleNoteSyncCoreError.missingTextObject
+    }
+    return ShuffleNoteSyncCursor(cursor: try document.cursor(obj: textObjectId, position: index))
+  }
+
+  /// Resolves a previously created CRDT anchor to its current Unicode-scalar offset.
+  public func position(of cursor: ShuffleNoteSyncCursor) throws -> UInt64 {
+    guard let textObjectId = try textObjectId() else {
+      throw ShuffleNoteSyncCoreError.missingTextObject
+    }
+    return try document.position(obj: textObjectId, cursor: cursor.cursor)
   }
 
   public mutating func replaceText(with text: String) throws {

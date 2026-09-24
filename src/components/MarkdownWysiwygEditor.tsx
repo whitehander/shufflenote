@@ -14,6 +14,13 @@ interface MarkdownWysiwygEditorProps {
   backgroundColor: string;
   colorScheme: ThemeMode;
   inputAccessoryViewID?: TextInputProps['inputAccessoryViewID'];
+  /**
+   * An open-document session owns value application while composing/merging.
+   * The ordinary writing path remains controlled; this mode exists only for a
+   * session that applies native CRDT patches without a whole-string RN update.
+   */
+  nativeSession?: boolean;
+  onNativeTextInputReady?: (input: TextInput | null) => void;
   onChangeText: (text: string, editChange?: EditorTextChange) => void;
   panHandlers?: GestureResponderHandlers;
   placeholder: string;
@@ -33,7 +40,9 @@ export const MarkdownWysiwygEditor = ({
   backgroundColor,
   colorScheme,
   inputAccessoryViewID,
+  nativeSession = false,
   onChangeText,
+  onNativeTextInputReady,
   panHandlers,
   placeholder,
   placeholderTextColor,
@@ -121,8 +130,10 @@ export const MarkdownWysiwygEditor = ({
       inputAccessoryViewID={inputAccessoryViewID}
       keyboardAppearance={colorScheme === 'dark' ? 'dark' : 'light'}
       multiline
-      onChangeText={handleChangeText}
-      onKeyPress={handleKeyPress}
+      defaultValue={nativeSession ? value : undefined}
+      onChangeText={nativeSession ? undefined : handleChangeText}
+      onKeyPress={nativeSession ? undefined : handleKeyPress}
+      ref={onNativeTextInputReady}
       onSelectionChange={handleSelectionChange}
       placeholder={placeholder}
       placeholderTextColor={placeholderTextColor}
@@ -138,7 +149,7 @@ export const MarkdownWysiwygEditor = ({
         style,
       ]}
       textAlignVertical="top"
-      value={value}
+      value={nativeSession ? undefined : value}
       {...panHandlers}
     />
   );
