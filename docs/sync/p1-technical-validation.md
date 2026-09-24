@@ -70,3 +70,11 @@
 - CKAsset 실측은 여러 번과 네트워크 조건별로 반복하되, CloudKit 지연 상한을 약속하지 않는다.
 
 위 조건을 통과하기 전에는 로컬 SQLite/outbox 구현(P2)을 시작하지 않는다.
+
+### Undo manager 분리 재현 (UIKit 단독)
+
+- React Native 경로와 UIKit 동작을 분리하기 위해 `/tmp/shufflenote-undo-probe`의 임시 Swift Package `UndoProbe`에 두 개의 iOS XCTest를 만들었다. iPhone 17 Pro Max / iOS 26.5 simulator에서 `DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer xcodebuild -quiet -scheme UndoProbe -destination 'platform=iOS Simulator,id=1F60BDB3-5479-4729-972C-E378F6AE842B' test`가 종료 코드 0, 2 passed / 0 failed였다. 결과 bundle은 `~/Library/Developer/Xcode/DerivedData/UndoProbe-ctimkwtbyahbqqfjtstitogmbkrt/Logs/Test/Test-UndoProbe-2026.09.24_13-51-27-+0900.xcresult`이다.
+- 양쪽 테스트는 `UITextView.insertText("X")`로 로컬 입력 후 `setMarkedText("ㅎ", ...)`로 한국어 조합 범위를 만들었다. 하나는 undo registration을 끈 동안 원격 append를 `attributedText`로 적용했고, 다른 하나는 전체 `text`를 교체했다. 둘 다 원격 반영 전 `markedTextRange != nil`, 전체 문자열 적용 뒤 `markedTextRange == nil`, undo 뒤 문자열 `ab cd +remote`를 확인했다. 즉 이 standalone UIKit 조합에서는 두 setter 모두 조합 상태를 종료했지만 undo는 로컬 `X`와 조합 입력을 취소하고 원격 append를 남겼다.
+- 이 결과는 이전 RN `RCTUITextView` simulator probe와 다르다. 그 probe는 ShuffleNote의 실제 RN view class에 native hook을 붙여 `canUndoAfterLocalInsert: true`였으나 `afterUndo`가 `abXㅎ cd +remote` 그대로여서 `undoPreservedRemoteAppend: false`였다. UIKit 단독 결과로 RN controlled `value` setter, JS selection/value 왕복, 실제 키보드 IME의 안전성을 대신 입증할 수 없다. 특히 원격 전체 문자열 적용은 조합을 끊으므로 ShuffleNote에서는 composition 동안 보류해야 한다.
+- `MarkdownWysiwygEditor → WritingEditorSurface → useWritingDraft.handleChangeText` 경로는 현재 `EditorTextChange`를 계산해 전달하지만 hook에서 `_editChange`를 무시하고 문자열 draft만 갱신한다. 이를 CRDT inverse-operation으로 연결하거나 native 원격 patch로 바꾸는 코드는 아직 없다. 실기기/실제 키보드와 RN controlled path에서 원격 patch 후 내 편집만 undo/redo하고 상대 변경을 유지하는 통과 증거가 없으므로 P1은 미통과이며 P2 SQLite/outbox를 시작하지 않는다.
+- 이 실험은 `/tmp` 전용 XCTest였고 앱에 hook을 추가하거나 설치하지 않았다. 테스트 package는 실험 종료 후 제거했다. 결과 요약은 `docs/sync/p1-native-undo-probe-result.json`에 보존한다.

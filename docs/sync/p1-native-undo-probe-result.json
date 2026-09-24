@@ -1,0 +1,28 @@
+{
+  "testRun": {
+    "scheme": "UndoProbe",
+    "destination": "iPhone 17 Pro Max (iOS Simulator 26.5)",
+    "command": "DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer xcodebuild -quiet -scheme UndoProbe -destination 'platform=iOS Simulator,id=1F60BDB3-5479-4729-972C-E378F6AE842B' test",
+    "exitCode": 0,
+    "passedTests": 2,
+    "failedTests": 0
+  },
+  "scenarios": [
+    {
+      "name": "marked composition then attributedText remote append with undo registration disabled",
+      "markedTextRangeBeforeRemoteApply": true,
+      "markedTextRangeAfterRemoteApply": false,
+      "textAfterUndo": "ab cd +remote",
+      "result": "passed"
+    },
+    {
+      "name": "marked composition then whole text remote append",
+      "markedTextRangeBeforeRemoteApply": true,
+      "markedTextRangeAfterRemoteApply": false,
+      "textAfterUndo": "ab cd +remote",
+      "result": "passed"
+    }
+  ],
+  "interpretation": "UIKit-only behavior differs from the existing React Native RCTUITextView probe, which failed undo preservation. This does not validate ShuffleNote's controlled TextInput or real keyboard IME path.",
+  "p1Gate": "not-passed"
+}
