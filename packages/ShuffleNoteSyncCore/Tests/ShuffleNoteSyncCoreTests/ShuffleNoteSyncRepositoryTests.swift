@@ -159,6 +159,39 @@ final class ShuffleNoteSyncRepositoryTests: XCTestCase {
     XCTAssertEqual(try repository.pendingOutbox(scope: cloud).map(\.documentID), ["independent-note"])
   }
 
+  func testResolvingSeedConflictAcceptsChosenSnapshotAndPreservesRecoveryCopy() throws {
+    let fixture = try DatabaseFixture()
+    let repository = try ShuffleNoteSyncRepository(databaseURL: fixture.url)
+    let phone = try repository.createDocument(scope: cloud, id: "baseline-note", text: "phone baseline", context: "phone")
+    let mac = try ShuffleNoteSyncDocument(actor: ShuffleNoteSyncActor("mac"), text: "mac version")
+    let conflict = try repository.admitSeed(
+      scope: cloud,
+      id: "baseline-note",
+      automergeBytes: mac.save(),
+      isTombstone: false,
+      sourcePayloadHash: ShuffleNoteSyncSeedHash.sha256("live:mac version"),
+      context: "mac"
+    )
+
+    XCTAssertEqual(conflict.outcome, .conflict)
+    XCTAssertTrue(try repository.pendingOutbox(scope: cloud).isEmpty)
+
+    try repository.resolveSeedConflicts(scope: cloud, using: phone, context: "phone-baseline-reset")
+
+    XCTAssertFalse(try repository.seedPendingItems(scope: cloud, documentID: "baseline-note").contains { $0.state == .conflict })
+    XCTAssertEqual(try repository.seedPendingItems(scope: cloud, documentID: "baseline-note").filter { $0.state == .resolved }.count, 1)
+    XCTAssertEqual(try repository.pendingOutbox(scope: cloud).map(\.text), ["phone baseline"])
+    XCTAssertEqual(try repository.recoveryItems(scope: cloud, documentID: "baseline-note").map(\.text), ["mac version"])
+    XCTAssertEqual(try repository.admitSeed(
+      scope: cloud,
+      id: "baseline-note",
+      automergeBytes: phone.automergeBytes,
+      isTombstone: false,
+      sourcePayloadHash: ShuffleNoteSyncSeedHash.sha256("live:phone baseline"),
+      context: "mac"
+    ).outcome, .alreadyAdmitted)
+  }
+
   func testRepeatedSeedConflictDoesNotDuplicateRecoveryCopy() throws {
     let fixture = try DatabaseFixture()
     let repository = try ShuffleNoteSyncRepository(databaseURL: fixture.url)

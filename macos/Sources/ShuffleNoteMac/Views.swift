@@ -43,6 +43,7 @@ struct OrganizerView: View {
   @State private var sortKey: NoteSortKey = .recent
   @State private var selectedNoteID: String?
   @State private var draftContent = ""
+  @State private var savedDraftContent = ""
   @State private var autosaveTask: DispatchWorkItem?
   @State private var settingsVisible = false
   @State private var noteListWidth = DesktopLayout.noteListDefaultWidth
@@ -129,6 +130,7 @@ struct OrganizerView: View {
     }
     .onAppear(perform: selectInitialNote)
     .onChange(of: draftContent) { _ in
+      guard draftContent != savedDraftContent else { return }
       scheduleAutosave()
     }
     .onReceive(store.$notes) { _ in
@@ -163,6 +165,7 @@ struct OrganizerView: View {
       saveDraftNow()
     }
     selectedNoteID = note.id
+    savedDraftContent = note.content
     draftContent = note.content
   }
 
@@ -223,6 +226,7 @@ struct OrganizerView: View {
 
   private func createBlankNoteFromDeletion() {
     selectedNoteID = nil
+    savedDraftContent = ""
     draftContent = ""
     guard let note = store.createBlankNote() else {
       return
@@ -249,6 +253,7 @@ struct OrganizerView: View {
     let noteID = note.id
     let content = draftContent
     let task = DispatchWorkItem {
+      savedDraftContent = content
       store.updateNote(id: noteID, content: content)
       autosaveTask = nil
     }
@@ -259,10 +264,15 @@ struct OrganizerView: View {
   private func saveDraftNow() {
     autosaveTask?.cancel()
     autosaveTask = nil
-    guard let note = selectedNote, note.content != draftContent else {
+    guard let selectedNoteID,
+          let note = store.notes.first(where: { $0.id == selectedNoteID }) else {
+      savedDraftContent = draftContent
       return
     }
-    store.updateNote(id: note.id, content: draftContent)
+    if note.content != draftContent {
+      store.updateNote(id: note.id, content: draftContent)
+    }
+    savedDraftContent = draftContent
   }
 
   private func refreshSelectionAndDraftFromStoreIfSafe() {
@@ -273,6 +283,7 @@ struct OrganizerView: View {
         selectNote(first, savingCurrentDraft: false)
       } else {
         self.selectedNoteID = nil
+        savedDraftContent = ""
         draftContent = ""
       }
       return
@@ -281,6 +292,7 @@ struct OrganizerView: View {
     guard autosaveTask == nil, let note = selectedNote, note.content != draftContent else {
       return
     }
+    savedDraftContent = note.content
     draftContent = note.content
   }
 }

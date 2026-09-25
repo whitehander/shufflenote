@@ -128,6 +128,7 @@ public enum ShuffleNoteSyncSeedPendingState: String, Sendable {
   case admitted
   case conflict
   case tombstone
+  case resolved
 }
 
 public struct ShuffleNoteSyncSeedPendingItem: Sendable, Equatable {
@@ -436,6 +437,42 @@ public final class ShuffleNoteSyncRepository: @unchecked Sendable {
         try recordSeedPending(scope: scope, id: id, sourcePayloadHash: sourcePayloadHash, seedHeads: seedHeads,
                               bytes: automergeBytes, text: seedText, tombstone: isTombstone, state: isTombstone ? .tombstone : .admitted)
         return .init(outcome: .created, document: try fetchDocument(scope: scope, id: id)!)
+      }
+    }
+  }
+
+  /// Accepts an explicitly chosen canonical snapshot for future seed checks
+  /// while retaining the losing source versions in the recovery journal.
+  public func resolveSeedConflicts(
+    scope: ShuffleNoteSyncScope,
+    using document: ShuffleNoteSyncStoredDocument,
+    context: String
+  ) throws {
+    let actor = try stableActorID(context: context)
+    let decoded = try decodedDocument(actor: actor, bytes: document.automergeBytes, id: document.id)
+    let source = document.isTombstone ? "deleted:\(document.id)" : "live:\(document.text)"
+    let sourceHash = ShuffleNoteSyncSeedHash.sha256(source)
+    let seedHeads = document.seedHeads ?? decoded.headData
+    let state: ShuffleNoteSyncSeedPendingState = document.isTombstone ? .tombstone : .admitted
+
+    try locked {
+      try transaction {
+        let resolve = try statement("UPDATE sn_sync_seed_pending SET state='resolved',updated_at=? WHERE scope_key=? AND document_id=? AND state='conflict'")
+        try resolve.bind(Date().timeIntervalSince1970, at: 1)
+        try resolve.bind(scope.key, at: 2)
+        try resolve.bind(document.id, at: 3)
+        try resolve.done()
+        try recordSeedAdmission(scope: scope, id: document.id, sourcePayloadHash: sourceHash, seedHeads: seedHeads)
+        try recordSeedPending(
+          scope: scope,
+          id: document.id,
+          sourcePayloadHash: sourceHash,
+          seedHeads: seedHeads,
+          bytes: document.automergeBytes,
+          text: document.text,
+          tombstone: document.isTombstone,
+          state: state
+        )
       }
     }
   }
@@ -1192,7 +1229,7 @@ public final class ShuffleNoteSyncRepository: @unchecked Sendable {
         seed_heads=excluded.seed_heads,automerge=excluded.automerge,projection=excluded.projection,
         tombstone=excluded.tombstone,
         state=CASE
-          WHEN excluded.state='pending' AND sn_sync_seed_pending.state IN ('admitted','conflict','tombstone') THEN sn_sync_seed_pending.state
+          WHEN excluded.state='pending' AND sn_sync_seed_pending.state IN ('admitted','conflict','tombstone','resolved') THEN sn_sync_seed_pending.state
           ELSE excluded.state
         END,
         updated_at=excluded.updated_at
