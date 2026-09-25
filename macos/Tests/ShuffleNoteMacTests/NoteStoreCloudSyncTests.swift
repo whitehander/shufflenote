@@ -122,7 +122,7 @@ final class NoteStoreCloudSyncTests: XCTestCase {
     XCTAssertEqual(store.notes.first?.content, "offline edit before account")
   }
 
-  func testOfflineRestartEditUsesLocalSyncCoreInsteadOfStaleNotesProjection() throws {
+  func testOfflineRestartEditPreservesBothSidesWhenInitialSeedConflicts() throws {
     let directory = FileManager.default.temporaryDirectory
       .appendingPathComponent(UUID().uuidString, isDirectory: true)
     let databaseURL = directory.appendingPathComponent("shufflenote-test.db")
@@ -154,10 +154,17 @@ final class NoteStoreCloudSyncTests: XCTestCase {
     let localAfterOfflineEdit = try XCTUnwrap(restarted.syncRepositoryForCoordinator?.storedDocument(scope: localScope(), id: note.id))
     XCTAssertEqual(localAfterOfflineEdit.text, "offline edit after restart")
 
-    try restarted.prepareForSync(scope: scope)
+    XCTAssertThrowsError(try restarted.prepareForSync(scope: scope)) { error in
+      guard case let NoteStoreSyncBridgeError.seedNeedsReview(documentID) = error else {
+        return XCTFail("Expected the conflicting initial seed to require review, got \(error)")
+      }
+      XCTAssertEqual(documentID, note.id)
+    }
 
     let cloudAfterPrepare = try XCTUnwrap(restarted.syncRepositoryForCoordinator?.storedDocument(scope: scope, id: note.id))
-    XCTAssertEqual(cloudAfterPrepare.text, "offline edit after restart")
+    XCTAssertEqual(cloudAfterPrepare.text, "sync core canonical before crash")
+    let localAfterPrepare = try XCTUnwrap(restarted.syncRepositoryForCoordinator?.storedDocument(scope: localScope(), id: note.id))
+    XCTAssertEqual(localAfterPrepare.text, "offline edit after restart")
     XCTAssertEqual(restarted.notes.first?.content, "offline edit after restart")
   }
 

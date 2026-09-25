@@ -94,6 +94,25 @@ public struct ShuffleNoteSyncRecoveryItem: Sendable {
   public let text: String
 }
 
+/// Result of admitting a canonical seed. Conflicts intentionally return the
+/// existing document unchanged so callers can present a recovery decision.
+public enum ShuffleNoteSyncSeedAdmissionOutcome: Sendable, Equatable {
+  case created
+  case alreadyAdmitted
+  case conflict
+  case tombstoneDominates
+}
+
+public struct ShuffleNoteSyncSeedAdmission: Sendable {
+  public let outcome: ShuffleNoteSyncSeedAdmissionOutcome
+  public let document: ShuffleNoteSyncStoredDocument
+
+  public init(outcome: ShuffleNoteSyncSeedAdmissionOutcome, document: ShuffleNoteSyncStoredDocument) {
+    self.outcome = outcome
+    self.document = document
+  }
+}
+
 public enum ShuffleNoteSyncRepositoryError: Error, Equatable {
   case sqlite(String)
   case missingDocument
@@ -153,6 +172,11 @@ public final class ShuffleNoteSyncRepository: @unchecked Sendable {
         recovery_id INTEGER PRIMARY KEY AUTOINCREMENT, scope_key TEXT NOT NULL,
         document_id TEXT NOT NULL, generation INTEGER NOT NULL, reason TEXT NOT NULL,
         automerge BLOB NOT NULL, projection TEXT NOT NULL, created_at REAL NOT NULL
+      );
+      CREATE TABLE IF NOT EXISTS sn_sync_seed_admissions (
+        scope_key TEXT NOT NULL, document_id TEXT NOT NULL,
+        source_payload_hash TEXT NOT NULL, admitted_at REAL NOT NULL,
+        PRIMARY KEY(scope_key, document_id, source_payload_hash)
       );
       CREATE TABLE IF NOT EXISTS sn_sync_zone_state (
         scope_key TEXT PRIMARY KEY NOT NULL, account_epoch INTEGER NOT NULL DEFAULT 0,
@@ -238,6 +262,71 @@ public final class ShuffleNoteSyncRepository: @unchecked Sendable {
 
   public func storedDocument(scope: ShuffleNoteSyncScope, id: String) throws -> ShuffleNoteSyncStoredDocument {
     try locked { guard let value = try fetchDocument(scope: scope, id: id) else { throw ShuffleNoteSyncRepositoryError.missingDocument }; return value }
+  }
+
+  /// Admit a first canonical seed without ever CRDT-merging it into an
+  /// unrelated existing document. The caller supplies a stable hash of the
+  /// source payload (for example, the canonical legacy note text).
+  ///
+  /// Ordinary post-seed edits continue to use `mergeDocument`.
+  @discardableResult
+  public func admitSeed(
+    scope: ShuffleNoteSyncScope,
+    id: String,
+    automergeBytes: Data,
+    isTombstone: Bool,
+    sourcePayloadHash: String,
+    context: String
+  ) throws -> ShuffleNoteSyncSeedAdmission {
+    guard !sourcePayloadHash.isEmpty else {
+      throw ShuffleNoteSyncRepositoryError.sqlite("seed source payload hash must not be empty")
+    }
+    let actor = try stableActorID(context: context)
+    if !isTombstone { _ = try decodedDocument(actor: actor, bytes: automergeBytes, id: id) }
+
+    return try locked {
+      try transaction {
+        if let current = try fetchDocument(scope: scope, id: id) {
+          if current.isTombstone {
+            return .init(outcome: .tombstoneDominates, document: current)
+          }
+
+          // A source tombstone is authoritative even when text exists locally.
+          if isTombstone {
+            if current.localGeneration > current.sentGeneration {
+              try insertRecovery(scope: scope, id: id, generation: current.localGeneration, reason: "seed-tombstone-unsent", bytes: current.automergeBytes, text: current.text)
+            }
+            let next = current.localGeneration + 1
+            try acknowledgeAll(scope: scope, id: id)
+            try updateDocument(scope: scope, id: id, bytes: current.automergeBytes, text: current.text, generation: next, sentGeneration: current.sentGeneration, tombstone: true, serverFields: current.serverSystemFields)
+            try updateProjection(scope: scope, id: id, text: current.text, tombstone: true)
+            try insertOutbox(scope: scope, id: id, generation: next, bytes: current.automergeBytes, text: current.text, tombstone: true, fields: current.serverSystemFields)
+            try recordSeedAdmission(scope: scope, id: id, sourcePayloadHash: sourcePayloadHash)
+            return .init(outcome: .tombstoneDominates, document: try fetchDocument(scope: scope, id: id)!)
+          }
+
+          let admitted = try statement("SELECT 1 FROM sn_sync_seed_admissions WHERE scope_key=? AND document_id=? AND source_payload_hash=?")
+          try admitted.bind(scope.key, at: 1); try admitted.bind(id, at: 2); try admitted.bind(sourcePayloadHash, at: 3)
+          if try admitted.stepRow() {
+            return .init(outcome: .alreadyAdmitted, document: current)
+          }
+
+          return .init(outcome: .conflict, document: current)
+        }
+
+        let text: String
+        if isTombstone {
+          text = ""
+        } else {
+          text = try decodedDocument(actor: actor, bytes: automergeBytes, id: id).text
+        }
+        try updateDocument(scope: scope, id: id, bytes: automergeBytes, text: text, generation: 1, sentGeneration: 0, tombstone: isTombstone, serverFields: nil, insertIfMissing: true)
+        try updateProjection(scope: scope, id: id, text: text, tombstone: isTombstone)
+        try insertOutbox(scope: scope, id: id, generation: 1, bytes: automergeBytes, text: text, tombstone: isTombstone, fields: nil)
+        try recordSeedAdmission(scope: scope, id: id, sourcePayloadHash: sourcePayloadHash)
+        return .init(outcome: .created, document: try fetchDocument(scope: scope, id: id)!)
+      }
+    }
   }
 
   @discardableResult
@@ -634,6 +723,11 @@ public final class ShuffleNoteSyncRepository: @unchecked Sendable {
   private func insertRecovery(scope: ShuffleNoteSyncScope, id: String, generation: Int64, reason: String, bytes: Data, text: String) throws {
     let s = try statement("INSERT INTO sn_sync_recovery(scope_key,document_id,generation,reason,automerge,projection,created_at) VALUES(?,?,?,?,?,?,?)")
     try s.bind(scope.key, at: 1); try s.bind(id, at: 2); try s.bind(generation, at: 3); try s.bind(reason, at: 4); try s.bind(bytes, at: 5); try s.bind(text, at: 6); try s.bind(Date().timeIntervalSince1970, at: 7); try s.done()
+  }
+
+  private func recordSeedAdmission(scope: ShuffleNoteSyncScope, id: String, sourcePayloadHash: String) throws {
+    let s = try statement("INSERT OR IGNORE INTO sn_sync_seed_admissions(scope_key,document_id,source_payload_hash,admitted_at) VALUES(?,?,?,?)")
+    try s.bind(scope.key, at: 1); try s.bind(id, at: 2); try s.bind(sourcePayloadHash, at: 3); try s.bind(Date().timeIntervalSince1970, at: 4); try s.done()
   }
 
   private func acknowledgeAll(scope: ShuffleNoteSyncScope, id: String) throws {

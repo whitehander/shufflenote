@@ -1,5 +1,17 @@
 import Automerge
+import CryptoKit
 import Foundation
+
+/// Stable SHA-256 identifiers for canonical seed source payloads.
+public enum ShuffleNoteSyncSeedHash {
+  /// Hashes the exact UTF-8 bytes of a canonical text or tombstone string.
+  /// The lowercase hexadecimal result is stable across platforms.
+  public static func sha256(_ canonicalString: String) -> String {
+    SHA256.hash(data: Data(canonicalString.utf8))
+      .map { String(format: "%02x", $0) }
+      .joined()
+  }
+}
 
 public enum ShuffleNoteSyncCoreError: Error, Equatable {
   case invalidActorID

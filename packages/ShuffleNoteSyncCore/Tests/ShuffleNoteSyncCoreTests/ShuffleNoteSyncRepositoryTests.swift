@@ -102,6 +102,60 @@ final class ShuffleNoteSyncRepositoryTests: XCTestCase {
     XCTAssertTrue(try repository.pendingOutbox(scope: local).isEmpty)
   }
 
+  func testSeedAdmissionCreatesOnceAndPersistsIdempotencyLedger() throws {
+    let fixture = try DatabaseFixture()
+    var repository: ShuffleNoteSyncRepository? = try ShuffleNoteSyncRepository(databaseURL: fixture.url)
+    let seed = try ShuffleNoteSyncDocument(actor: ShuffleNoteSyncActor("legacy-seed"), text: "canonical")
+    let first = try repository!.admitSeed(scope: cloud, id: "seed-admission", automergeBytes: seed.save(), isTombstone: false, sourcePayloadHash: "sha256:canonical", context: "phone")
+    XCTAssertEqual(first.outcome, .created)
+    XCTAssertEqual(first.document.text, "canonical")
+    let originalOutbox = try XCTUnwrap(repository!.pendingOutbox(scope: cloud).first)
+    repository = nil
+
+    let reopened = try ShuffleNoteSyncRepository(databaseURL: fixture.url)
+    let repeatAdmission = try reopened.admitSeed(scope: cloud, id: "seed-admission", automergeBytes: seed.save(), isTombstone: false, sourcePayloadHash: "sha256:canonical", context: "phone")
+    XCTAssertEqual(repeatAdmission.outcome, .alreadyAdmitted)
+    XCTAssertEqual(repeatAdmission.document.automergeBytes, first.document.automergeBytes)
+    let pending = try XCTUnwrap(reopened.pendingOutbox(scope: cloud).first)
+    XCTAssertEqual(pending.generation, originalOutbox.generation)
+    XCTAssertEqual(pending.automergeBytes, originalOutbox.automergeBytes)
+  }
+
+  func testSeedAdmissionRefusesDifferentSourceWithoutChangingDocumentOrOutbox() throws {
+    let fixture = try DatabaseFixture()
+    let repository = try ShuffleNoteSyncRepository(databaseURL: fixture.url)
+    let first = try ShuffleNoteSyncDocument(actor: ShuffleNoteSyncActor("legacy-one"), text: "first source")
+    let other = try ShuffleNoteSyncDocument(actor: ShuffleNoteSyncActor("legacy-two"), text: "second source")
+    let admitted = try repository.admitSeed(scope: cloud, id: "seed-conflict", automergeBytes: first.save(), isTombstone: false, sourcePayloadHash: "hash-one", context: "phone")
+    let originalOutbox = try XCTUnwrap(repository.pendingOutbox(scope: cloud).first)
+
+    let conflict = try repository.admitSeed(scope: cloud, id: "seed-conflict", automergeBytes: other.save(), isTombstone: false, sourcePayloadHash: "hash-two", context: "mac")
+    XCTAssertEqual(conflict.outcome, .conflict)
+    XCTAssertEqual(conflict.document.automergeBytes, admitted.document.automergeBytes)
+    XCTAssertEqual(conflict.document.text, "first source")
+    XCTAssertEqual(conflict.document.localGeneration, 1)
+    let pending = try XCTUnwrap(repository.pendingOutbox(scope: cloud).first)
+    XCTAssertEqual(pending.generation, originalOutbox.generation)
+    XCTAssertEqual(pending.automergeBytes, originalOutbox.automergeBytes)
+    XCTAssertEqual(pending.text, originalOutbox.text)
+  }
+
+  func testSeedAdmissionLetsTombstonesDominateAndNeverResurrects() throws {
+    let fixture = try DatabaseFixture()
+    let repository = try ShuffleNoteSyncRepository(databaseURL: fixture.url)
+    let seed = try ShuffleNoteSyncDocument(actor: ShuffleNoteSyncActor("legacy-live"), text: "live text")
+    _ = try repository.admitSeed(scope: cloud, id: "seed-delete", automergeBytes: seed.save(), isTombstone: false, sourcePayloadHash: "live-hash", context: "phone")
+    let deletion = try repository.admitSeed(scope: cloud, id: "seed-delete", automergeBytes: seed.save(), isTombstone: true, sourcePayloadHash: "live-hash", context: "mac")
+    XCTAssertEqual(deletion.outcome, .tombstoneDominates)
+    XCTAssertTrue(deletion.document.isTombstone)
+    XCTAssertTrue(try XCTUnwrap(repository.pendingOutbox(scope: cloud).first).isTombstone)
+
+    let laterLive = try repository.admitSeed(scope: cloud, id: "seed-delete", automergeBytes: seed.save(), isTombstone: false, sourcePayloadHash: "later-live", context: "phone")
+    XCTAssertEqual(laterLive.outcome, .tombstoneDominates)
+    XCTAssertTrue(laterLive.document.isTombstone)
+    XCTAssertTrue(try XCTUnwrap(repository.pendingOutbox(scope: cloud).first).isTombstone)
+  }
+
   func testMergeDocumentPropagatesLocalTombstoneToCloudScope() throws {
     let fixture = try DatabaseFixture()
     let repository = try ShuffleNoteSyncRepository(databaseURL: fixture.url)

@@ -1,7 +1,7 @@
 # 폰–맥 iCloud 전용 양방향 동기화 계획
 
 - 개정일: 2026-09-23
-- 상태: **구현 진행 중. P0/P1 기술 기반, P1a 편집기 gate, P2 durable SQLite core, P3 CloudKit 전송 코어 gate를 통과했다. 다음 단계는 P4 iPhone 앱 연결이다.**
+- 상태: **구현 진행 중. P0/P1/P1a/P2/P3 및 P4/P5 로컬 연결 검증을 진행했다. P6는 계정/운영 서명 확인이 남았고, P7 seed admission 보호를 부분 구현했다. 안전한 migration dry run과 사용자의 이전 승인 전까지 모든 앱의 CloudKit 동기화는 차단한다.**
 - 이 개정판은 이전 WebSocket/자체 서버 계획을 대체한다. 후속 구현 담당은 Luna 모델 에이전트다.
 - 사용자 확정 조건: 운영 서버 없이 로컬 저장소와 사용자의 iCloud 계정만 이용한다. 짧은 지연을 허용하며 문자 추가/수정/삭제, 본문 비우기, 문서 생성/삭제가 양방향으로 정확히 수렴해야 한다.
 - 2026-09-25 테스트 환경 결정: 이후 iOS 검증은 iPhone 실기기 대신 iOS Simulator만 사용한다. 시뮬레이터 통과는 실제 iPhone의 키보드·백그라운드 전달 동작까지 입증하지 않는 것으로 기록한다.
@@ -198,7 +198,7 @@ Mac 본창/빠른 입력 → 공통 Swift SyncCore → Mac SQLite
 
 ## 9. Luna 구현 단계와 파일 소유권
 
-각 단계는 구현 → 관련 검증 → 실제 diff 검토 → 집중 커밋 → 인계 기록 순서다. **P0, P1 기술 기반, P1a 편집기 gate, P2 SQLite core, P3 CloudKit transport core는 완료했다. P4 iOS 및 P5 macOS 앱 연결 구현과 로컬 검증도 진행했다. P6 계정/서명 확인은 시작했지만 아직 진행 중이다.** P8의 실제 iCloud 송수신·기기 간 수렴과 P9 기본 경로 전환은 아직 완료로 보지 않는다. 기존 계획의 서버/인증 backend 단계는 폐기됐다.
+각 단계는 구현 → 관련 검증 → 실제 diff 검토 → 집중 커밋 → 인계 기록 순서다. **P0, P1 기술 기반, P1a 편집기 gate, P2 SQLite core, P3 CloudKit transport core는 완료했다. P4/P5 앱 연결과 로컬 검증은 진행했으나 사용자 데이터로 iCloud 수렴은 미검증이다. P6 계정/운영 서명은 진행 중이며, P7은 seed admission/동일 ID 충돌 차단과 전역 CloudKit hold gate만 구현했다.** P7의 journal/CloudKit seed metadata/복구 dry run, P8 실제 iCloud 송수신, P9 기본 경로 전환은 미완료다. 기존 계획의 서버/인증 backend 단계는 폐기됐다.
 
 | 단계 | 소유 범위 | 완료 기준 |
 |---|---|---|
@@ -268,6 +268,14 @@ P1의 개발용 CloudKit capability/profile/동일 container 연결과 Developme
 
 P1에서 CRDT 연결/문자 인덱스/IME/최소 OS가 실패하거나 큰 asset을 5초 간격으로 보내는 비용이 과도하면 그 최소 재현과 측정치를 보고하고 계획을 수정한다. 실제 controlled-value 원격 append가 selection/undo를 깨뜨린 결과에 따라 P1a를 추가했다. 이 proof는 P4의 operation/session 계약을 SQLite보다 먼저 고정하기 위한 것이며, text 덮어쓰기나 OS 지원 축소로 우회하지 않는다. CKSyncEngine을 별도 추가해 두 엔진이 한 DB를 쓰게 하지 않는다.
 
+#### P7 seed admission 보호 (2026-09-25, 부분 진행)
+
+- SyncCore에 additive `sn_sync_seed_admissions` 원장을 추가했다. scope+문서 ID+원본 payload hash로 최초 admission을 원자 기록하며, 동일 해시 재실행은 멱등 처리한다. 이미 존재하는 문서에 다른 독립 seed를 일반 CRDT merge하지 않고 충돌로 거부한다. 기존/수신 tombstone은 live seed보다 우선한다.
+- iOS와 Mac의 로컬→계정 scope 초기 복사 경로를 admission API로 바꾸고, Mac 충돌 시 CloudKit coordinator 진입 전에 명시적으로 멈추게 했다. 일반 `mergeDocument`는 공통 CRDT 이력이 생긴 이후의 동기화 경로로 유지한다.
+- 모든 앱 CloudKit 네트워크 접근은 `ShuffleNoteSyncMigrationSafety.cloudSyncApproved` gate로 차단했다. 기존 Mac 앱의 `iCloudSyncEnabled` 설정은 켜져 있었고 실행 프로세스를 종료해 추가 전송 가능성을 멈췄다. 설정값이나 문서 내용은 변경하지 않았다. 이전 프로세스에서 이미 전송된 내역이 있는지는 확인되지 않았으므로 미확인 상태로 둔다.
+- 합성 임시 SQLite 테스트에서 seed 생성/재실행, 상이한 원본의 변경 없는 충돌 거부, tombstone 우선, 해시 고정 벡터를 검증했다. SyncCore 39개 통과, macOS 52개 중 1 visual snapshot 의도 제외 통과, TypeScript 검증 통과. iPhone 17 Pro Max Simulator arm64 Release 빌드·설치·실행을 확인했으며 실기기는 사용하지 않았다. Expo/React Native Swift module-context 경고는 빌드 로그에 남아 있으나 최종 명령은 성공 종료했다.
+- **P7 미완료:** CloudKit 레코드의 `seedSourceHash`/`seedHeads`, `seedPending` journal, 패한 기기 원본·후속 편집 recovery, 중단 재개 migration ledger, 기존 Drive/구 zone read-only inventory, 실제 local backup 및 dry run이 남았다. 현재 gate는 열면 안 된다. 실제 사용자 자료 이전은 dry run 결과를 먼저 보여준 뒤 별도 승인 받아 진행한다.
+
 ### 단계별 인계 문구
 
 > 이 계획의 Pn만 Luna 모델로 구현한다. 지정된 파일을 소유하고 공유 저장소의 다른 작업을 되돌리지 않는다. 시작 시 AGENTS.md/Git 상태/선행 단계 증거를 확인한다. 자체 서버·외부 로그인·Firebase·WebSocket은 추가하지 않는다. 성공 기준 테스트와 diff를 확인하고 집중 커밋을 남긴다. 결과에 변경 파일, 커밋, 실행 명령/종료 코드, 증거, 미검증/차단 항목을 기록한다. push/PR/release/실데이터 삭제는 별도 승인 범위다. 빌드나 모의 테스트 통과를 실제 iCloud 양방향 수렴으로 표현하지 않는다.
@@ -324,9 +332,9 @@ npx expo-doctor
 
 신설 코어는 `swift test --package-path packages/ShuffleNoteSyncCore`로 검증하도록 구성한다. 테스트용 CloudKit port는 계정 전환, token, asset, CAS 충돌/부분 실패를 주입할 수 있어야 한다. `CloudNoteSyncTests`, `CloudSyncControllerTests`, `NoteStoreCloudSyncTests`, `QuickInputControllerTests`, `MarkdownListEditingTests`와 기존 writing/Drive 테스트를 새 의미에 맞게 확장한다. 존재하지 않는 `npm test`를 완료 조건으로 사용하지 않는다.
 
-실기기는 AGENTS.md의 로컬 iPhone Release 빌드→설치→실행을 따른다. 대상 `Mark‘s iPhone 16`, UDID `00008140-000979AE3082201C`. `DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer`를 사용하고 EAS는 사용하지 않는다. Mac은 실제 signed app으로 실행하며 Swift 테스트 성공을 iCloud entitlement 검증으로 대신하지 않는다.
+사용자의 지시에 따라 이후 iOS 검증은 iPhone 실기기가 아니라 iOS Simulator에서만 한다. Release Simulator 빌드·설치·실행 결과는 실기기의 keyboard, background push, iCloud behavior 증거와 구분한다. `DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer`를 사용하고 EAS는 사용하지 않는다. Mac은 실제 signed local app으로 실행하며 Swift 테스트 성공을 iCloud entitlement 검증으로 대신하지 않는다.
 
-완료는 기능 테스트, signed 빌드/실행, **동일 iCloud 계정의 폰·맥 실제 입력·빈 본문·삭제·오프라인 복구**, 데이터 이전 리허설까지 통과했을 때다. Production schema/profile 검증이 미완료면 ‘개발 환경 검증 완료/운영 전환 대기’로 남긴다. 어떤 경우에도 소스 변경만으로 양방향 동기화 완료라고 보고하지 않는다.
+완료는 기능 테스트, signed Mac 빌드/실행, iOS Simulator 빌드/실행, 승인된 합성 자료의 양방향 CloudKit 교환·입력·빈 본문·삭제·오프라인 복구, 데이터 이전 리허설까지 통과했을 때다. iPhone 실기기 검증은 사용자의 지시에 따라 범위에서 제외하며, Simulator 결과를 실기기 검증으로 표현하지 않는다. Production schema/profile 검증이 미완료면 ‘개발 환경 검증 완료/운영 전환 대기’로 남긴다. 어떤 경우에도 소스 변경만으로 양방향 동기화 완료라고 보고하지 않는다.
 
 ## 12. 공식 근거와 검증 한계
 

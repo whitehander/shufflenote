@@ -4,7 +4,7 @@ import XCTest
 
 @MainActor
 final class CloudSyncControllerTests: XCTestCase {
-  func testSyncSeedsExistingMacNotesIntoSyncCoreAndRunsCoordinator() async throws {
+  func testSyncIsBlockedBeforeLegacyMacNotesCanReachCloudKit() throws {
     let store = makeStore()
     let note = try XCTUnwrap(store.addNote(content: "기존 맥 노트"))
     let scope = testScope(account: "ck-test")
@@ -20,15 +20,13 @@ final class CloudSyncControllerTests: XCTestCase {
 
     preferences.iCloudSyncEnabled = true
     controller.syncNow()
-    try await waitForSync(controller)
 
-    let stored = try XCTUnwrap(try store.syncRepositoryForCoordinator?.storedDocument(scope: scope, id: note.id))
-    XCTAssertEqual(stored.text, "기존 맥 노트")
-    XCTAssertEqual(coordinator.callCount, 1)
-    XCTAssertNil(controller.lastError)
+    XCTAssertEqual(store.notes.first(where: { $0.id == note.id })?.content, "기존 맥 노트")
+    XCTAssertEqual(coordinator.callCount, 0)
+    XCTAssertEqual(controller.lastError, ShuffleNoteSyncMigrationSafety.holdMessage)
   }
 
-  func testSyncAppliesRemoteProjectionWithoutDeletedMarker() async throws {
+  func testSyncDoesNotApplyRemoteProjectionBeforeMigrationReview() throws {
     let store = makeStore()
     let scope = testScope(account: "ck-projection")
     let client = MockSyncClient(scope: scope)
@@ -46,14 +44,30 @@ final class CloudSyncControllerTests: XCTestCase {
 
     preferences.iCloudSyncEnabled = true
     controller.syncNow()
-    try await waitForSync(controller)
 
-    XCTAssertEqual(store.notes.map(\.id), ["remote-note"])
-    XCTAssertEqual(store.notes.map(\.content), ["원격 노트"])
+    XCTAssertTrue(store.notes.isEmpty)
+    XCTAssertEqual(controller.lastError, ShuffleNoteSyncMigrationSafety.holdMessage)
     XCTAssertTrue(store.deletedNoteMarkers().isEmpty)
   }
 
   func testEnabledSyncWithoutCloudClientReportsCloudKitUnavailable() {
+    let store = makeStore()
+    let preferences = makePreferences()
+    let controller = CloudSyncController(
+      store: store,
+      preferences: preferences,
+      migrationApproved: { true },
+      clientFactory: { nil }
+    )
+
+    preferences.iCloudSyncEnabled = true
+    controller.syncNow()
+
+    XCTAssertFalse(controller.syncing)
+    XCTAssertEqual(controller.lastError, "이 빌드에서는 iCloud CloudKit 동기화를 사용할 수 없습니다.")
+  }
+
+  func testSyncRemainsBlockedUntilMigrationReviewAndDoesNotCreateCloudClient() {
     let store = makeStore()
     let preferences = makePreferences()
     let controller = CloudSyncController(
@@ -66,7 +80,33 @@ final class CloudSyncControllerTests: XCTestCase {
     controller.syncNow()
 
     XCTAssertFalse(controller.syncing)
-    XCTAssertEqual(controller.lastError, "이 빌드에서는 iCloud CloudKit 동기화를 사용할 수 없습니다.")
+    XCTAssertEqual(controller.lastError, ShuffleNoteSyncMigrationSafety.holdMessage)
+  }
+
+  func testLegacySeedConflictStopsBeforeCoordinatorAndPreservesBothScopes() async throws {
+    let store = makeStore()
+    let note = try XCTUnwrap(store.addNote(content: "로컬 원본"))
+    let scope = testScope(account: "ck-seed-conflict")
+    let repository = try XCTUnwrap(store.syncRepositoryForCoordinator)
+    _ = try repository.createDocument(scope: scope, id: note.id, text: "다른 계정 원본", context: "remote-fixture")
+    let coordinator = RecordingCoordinator()
+    let preferences = makePreferences()
+    let controller = CloudSyncController(
+      store: store,
+      preferences: preferences,
+      migrationApproved: { true },
+      clientFactory: { MockSyncClient(scope: scope) },
+      coordinatorFactory: { _, _ in coordinator }
+    )
+
+    preferences.iCloudSyncEnabled = true
+    controller.syncNow()
+    try await waitForSync(controller)
+
+    XCTAssertEqual(controller.lastError?.contains("검토가 필요"), true)
+    XCTAssertEqual(coordinator.callCount, 0)
+    XCTAssertEqual(store.notes.first(where: { $0.id == note.id })?.content, "로컬 원본")
+    XCTAssertEqual(try repository.storedDocument(scope: scope, id: note.id).text, "다른 계정 원본")
   }
 
   private func makeStore() -> NoteStore {

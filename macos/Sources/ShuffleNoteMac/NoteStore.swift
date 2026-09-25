@@ -285,12 +285,11 @@ final class NoteStore: ObservableObject {
         }
       } catch ShuffleNoteSyncRepositoryError.missingDocument {
         let localStored = try commitLocalSyncDocument(id: note.id, content: note.content, allowCreate: false)
-        _ = try syncRepository.mergeDocument(
+        _ = try admitMigrationSeed(
           scope: scope,
-          id: localStored.id,
-          automergeBytes: localStored.automergeBytes,
-          isTombstone: localStored.isTombstone,
-          context: syncActorContext
+          document: localStored,
+          context: syncActorContext,
+          repository: syncRepository
         )
       }
     }
@@ -315,12 +314,11 @@ final class NoteStore: ObservableObject {
 
     let projected = try syncRepository.projectedDocuments(scope: scope)
     for document in projected {
-      _ = try syncRepository.mergeDocument(
+      _ = try admitMigrationSeed(
         scope: localSyncScope,
-        id: document.id,
-        automergeBytes: document.automergeBytes,
-        isTombstone: document.isTombstone,
-        context: syncActorContext
+        document: document,
+        context: syncActorContext,
+        repository: syncRepository
       )
     }
 
@@ -342,12 +340,11 @@ final class NoteStore: ObservableObject {
     do {
       let localStored = try commitLocalSyncDocument(id: id, content: content, allowCreate: allowCreate)
       if let activeSyncScope, activeSyncScope != localSyncScope {
-        _ = try syncRepository.mergeDocument(
+        _ = try admitMigrationSeed(
           scope: activeSyncScope,
-          id: localStored.id,
-          automergeBytes: localStored.automergeBytes,
-          isTombstone: localStored.isTombstone,
-          context: syncActorContext
+          document: localStored,
+          context: syncActorContext,
+          repository: syncRepository
         )
       }
       syncBridgeError = nil
@@ -366,12 +363,11 @@ final class NoteStore: ObservableObject {
     do {
       let localDeleted = try deleteLocalSyncDocument(id: id)
       if let activeSyncScope, activeSyncScope != localSyncScope {
-        _ = try syncRepository.mergeDocument(
+        _ = try admitMigrationSeed(
           scope: activeSyncScope,
-          id: localDeleted.id,
-          automergeBytes: localDeleted.automergeBytes,
-          isTombstone: localDeleted.isTombstone,
-          context: syncActorContext
+          document: localDeleted,
+          context: syncActorContext,
+          repository: syncRepository
         )
       }
       syncBridgeError = nil
@@ -424,14 +420,34 @@ final class NoteStore: ObservableObject {
     }
 
     for document in try syncRepository.projectedDocuments(scope: localSyncScope) {
-      _ = try syncRepository.mergeDocument(
+      _ = try admitMigrationSeed(
         scope: scope,
-        id: document.id,
-        automergeBytes: document.automergeBytes,
-        isTombstone: document.isTombstone,
-        context: syncActorContext
+        document: document,
+        context: syncActorContext,
+        repository: syncRepository
       )
     }
+  }
+
+  private func admitMigrationSeed(
+    scope: ShuffleNoteSyncScope,
+    document: ShuffleNoteSyncStoredDocument,
+    context: String,
+    repository: ShuffleNoteSyncRepository
+  ) throws -> ShuffleNoteSyncStoredDocument {
+    let source = document.isTombstone ? "deleted:\(document.id)" : "live:\(document.text)"
+    let admission = try repository.admitSeed(
+      scope: scope,
+      id: document.id,
+      automergeBytes: document.automergeBytes,
+      isTombstone: document.isTombstone,
+      sourcePayloadHash: ShuffleNoteSyncSeedHash.sha256(source),
+      context: context
+    )
+    guard admission.outcome != .conflict else {
+      throw NoteStoreSyncBridgeError.seedNeedsReview(document.id)
+    }
+    return admission.document
   }
 
   private func recoverLocalSyncProjection() throws {
@@ -684,11 +700,14 @@ final class NoteStore: ObservableObject {
 
 enum NoteStoreSyncBridgeError: LocalizedError {
   case repositoryUnavailable(String)
+  case seedNeedsReview(String)
 
   var errorDescription: String? {
     switch self {
     case .repositoryUnavailable(let message):
       message
+    case .seedNeedsReview(let documentID):
+      "메모 \(documentID)의 기존 동기화 내용과 이 기기의 원본이 달라 검토가 필요합니다. 두 원본은 보존했으며 자동으로 합치지 않았습니다."
     }
   }
 }

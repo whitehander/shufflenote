@@ -34,6 +34,7 @@ final class CloudSyncController: ObservableObject {
 
   private let store: NoteStore
   private let preferences: AppPreferences
+  private let migrationApproved: @Sendable () -> Bool
   private let clientFactory: @Sendable () -> (any ShuffleNoteSyncCloudClient & MacCloudAccountClient)?
   private let coordinatorFactory: @Sendable (ShuffleNoteSyncRepository, any ShuffleNoteSyncCloudClient) -> any MacSyncCoordinating
   private var client: (any ShuffleNoteSyncCloudClient & MacCloudAccountClient)?
@@ -47,6 +48,7 @@ final class CloudSyncController: ObservableObject {
   init(
     store: NoteStore,
     preferences: AppPreferences,
+    migrationApproved: @escaping @Sendable () -> Bool = { ShuffleNoteSyncMigrationSafety.cloudSyncApproved },
     clientFactory: @escaping @Sendable () -> (any ShuffleNoteSyncCloudClient & MacCloudAccountClient)? = {
       ShuffleNoteCloudKitClient(environment: .development)
     },
@@ -56,6 +58,7 @@ final class CloudSyncController: ObservableObject {
   ) {
     self.store = store
     self.preferences = preferences
+    self.migrationApproved = migrationApproved
     self.clientFactory = clientFactory
     self.coordinatorFactory = coordinatorFactory
 
@@ -80,6 +83,13 @@ final class CloudSyncController: ObservableObject {
   func syncNow() {
     pendingWorkItem?.cancel()
     pendingWorkItem = nil
+
+    guard migrationApproved() else {
+      pendingSync = false
+      syncing = false
+      lastError = ShuffleNoteSyncMigrationSafety.holdMessage
+      return
+    }
 
     guard preferences.iCloudSyncEnabled else {
       pendingSync = false
@@ -116,6 +126,14 @@ final class CloudSyncController: ObservableObject {
     pendingWorkItem = nil
 
     if enabled {
+      guard migrationApproved() else {
+        timer?.invalidate()
+        timer = nil
+        pendingSync = false
+        syncing = false
+        lastError = ShuffleNoteSyncMigrationSafety.holdMessage
+        return
+      }
       guard resolvedClient() != nil else {
         timer?.invalidate()
         timer = nil
@@ -162,7 +180,7 @@ final class CloudSyncController: ObservableObject {
   }
 
   private func scheduleReconciliation() {
-    guard preferences.iCloudSyncEnabled else {
+    guard preferences.iCloudSyncEnabled, migrationApproved() else {
       return
     }
 

@@ -1,4 +1,5 @@
 import SwiftUI
+import ShuffleNoteSyncCore
 
 struct SettingsModalView: View {
   @ObservedObject var preferences: AppPreferences
@@ -6,6 +7,10 @@ struct SettingsModalView: View {
   @Environment(\.dismiss) private var dismiss
 
   private var syncStatusText: String {
+    if !ShuffleNoteSyncMigrationSafety.cloudSyncApproved {
+      return ShuffleNoteSyncMigrationSafety.holdMessage
+    }
+
     if cloudSyncController.syncing {
       return "iCloud와 동기화 중..."
     }
@@ -66,6 +71,7 @@ struct SettingsModalView: View {
 
         Toggle("iCloud 동기화", isOn: $preferences.iCloudSyncEnabled)
           .toggleStyle(.switch)
+          .disabled(!ShuffleNoteSyncMigrationSafety.cloudSyncApproved)
 
         HStack(spacing: 10) {
           Label(syncStatusText, systemImage: preferences.iCloudSyncEnabled ? "icloud.fill" : "icloud.slash")
@@ -80,7 +86,7 @@ struct SettingsModalView: View {
           } label: {
             Label("지금 동기화", systemImage: "arrow.triangle.2.circlepath")
           }
-          .disabled(!preferences.iCloudSyncEnabled || cloudSyncController.syncing)
+          .disabled(!ShuffleNoteSyncMigrationSafety.cloudSyncApproved || !preferences.iCloudSyncEnabled || cloudSyncController.syncing)
         }
       }
 

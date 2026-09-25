@@ -2,6 +2,15 @@ import XCTest
 @testable import ShuffleNoteSyncCore
 
 final class ShuffleNoteSyncDocumentTests: XCTestCase {
+  func testSeedSHA256UsesStableUTF8HexEncoding() {
+    XCTAssertEqual(
+      ShuffleNoteSyncSeedHash.sha256("abc"),
+      "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+    )
+    XCTAssertEqual(ShuffleNoteSyncSeedHash.sha256("삭제"), "6139b6c3ed73cd4aa3849fcf25698abce9b6d870ddb9fcb0565ad1372a97c06c")
+    XCTAssertEqual(ShuffleNoteSyncSeedHash.sha256(""), "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855")
+  }
+
   func testSavesLoadsAndMergesDifferentInsertionsAcrossActors() throws {
     let base = try ShuffleNoteSyncDocument(actor: ShuffleNoteSyncActor("actor-base"), text: "one two")
     let baseBytes = base.save()

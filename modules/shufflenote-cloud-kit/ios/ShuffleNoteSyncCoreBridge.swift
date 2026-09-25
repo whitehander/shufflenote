@@ -141,6 +141,13 @@ enum ShuffleNoteSyncCoreBridge {
   }
 
   static func syncCloudDocuments(databaseName: String, notes: [ShuffleNoteCloudNote], deletedNotes: [ShuffleNoteCloudDeletedNote]) async throws -> [String: Any] {
+    guard ShuffleNoteSyncMigrationSafety.cloudSyncApproved else {
+      throw NSError(
+        domain: "ShuffleNoteCloudKit",
+        code: 7,
+        userInfo: [NSLocalizedDescriptionKey: ShuffleNoteSyncMigrationSafety.holdMessage]
+      )
+    }
     _ = try recoverLocalProjection(databaseName: databaseName)
     let repository = try repository(databaseName: databaseName)
     let client = ShuffleNoteCloudKitClient(environment: .development)
@@ -187,52 +194,84 @@ enum ShuffleNoteSyncCoreBridge {
     var seededCount = 0
 
     for document in localDocuments {
-      try seedDocument(document, into: accountScope, repository: repository)
-      seededCount += 1
+      let admission = try admitSeedDocument(document, into: accountScope, repository: repository)
+      if admission.outcome == .created {
+        seededCount += 1
+      }
     }
 
     for note in notes where !note.id.isEmpty && !localIDs.contains(note.id) {
-      try mergeTextDocument(scope: accountScope, id: note.id, text: note.content, repository: repository)
-      seededCount += 1
+      if try mergeTextDocument(scope: accountScope, id: note.id, text: note.content, repository: repository) == .created {
+        seededCount += 1
+      }
     }
 
     for deletedNote in deletedNotes where !deletedNote.id.isEmpty && !localIDs.contains(deletedNote.id) {
-      try mergeSyntheticTombstone(scope: accountScope, id: deletedNote.id, repository: repository)
-      seededCount += 1
+      if try mergeSyntheticTombstone(scope: accountScope, id: deletedNote.id, repository: repository) == .created {
+        seededCount += 1
+      }
     }
 
     return seededCount
   }
 
-  private static func seedDocument(_ document: ShuffleNoteSyncStoredDocument, into scope: ShuffleNoteSyncScope, repository: ShuffleNoteSyncRepository) throws {
-    _ = try repository.mergeDocument(
+  @discardableResult
+  private static func admitSeedDocument(_ document: ShuffleNoteSyncStoredDocument, into scope: ShuffleNoteSyncScope, repository: ShuffleNoteSyncRepository) throws -> ShuffleNoteSyncSeedAdmission {
+    try admitSeed(
       scope: scope,
       id: document.id,
       automergeBytes: document.automergeBytes,
       isTombstone: document.isTombstone,
-      context: "ios-scope-merge-\(document.id)"
+      sourcePayloadHash: document.isTombstone
+        ? ShuffleNoteSyncSeedHash.sha256("deleted:\(document.id)")
+        : ShuffleNoteSyncSeedHash.sha256("live:\(document.text)"),
+      context: "ios-scope-seed-\(document.id)",
+      repository: repository
     )
   }
 
-  private static func mergeTextDocument(scope: ShuffleNoteSyncScope, id: String, text: String, repository: ShuffleNoteSyncRepository) throws {
+  private static func mergeTextDocument(scope: ShuffleNoteSyncScope, id: String, text: String, repository: ShuffleNoteSyncRepository) throws -> ShuffleNoteSyncSeedAdmissionOutcome {
     let document = try ShuffleNoteSyncDocument(actor: ShuffleNoteSyncActor("ios-legacy-seed-\(id)"), text: text)
-    _ = try repository.mergeDocument(
+    return try admitSeed(
       scope: scope,
       id: id,
       automergeBytes: document.save(),
       isTombstone: false,
-      context: "ios-legacy-scope-merge-\(id)"
-    )
+      sourcePayloadHash: ShuffleNoteSyncSeedHash.sha256("live:\(text)"),
+      context: "ios-legacy-scope-seed-\(id)",
+      repository: repository
+    ).outcome
   }
 
-  private static func mergeSyntheticTombstone(scope: ShuffleNoteSyncScope, id: String, repository: ShuffleNoteSyncRepository) throws {
+  private static func mergeSyntheticTombstone(scope: ShuffleNoteSyncScope, id: String, repository: ShuffleNoteSyncRepository) throws -> ShuffleNoteSyncSeedAdmissionOutcome {
     let document = try ShuffleNoteSyncDocument(actor: ShuffleNoteSyncActor("ios-delete-seed-\(id)"), text: "")
-    _ = try repository.mergeDocument(
+    return try admitSeed(
       scope: scope,
       id: id,
       automergeBytes: document.save(),
       isTombstone: true,
-      context: "ios-delete-scope-merge-\(id)"
+      sourcePayloadHash: ShuffleNoteSyncSeedHash.sha256("deleted:\(id)"),
+      context: "ios-delete-scope-seed-\(id)",
+      repository: repository
+    ).outcome
+  }
+
+  private static func admitSeed(
+    scope: ShuffleNoteSyncScope,
+    id: String,
+    automergeBytes: Data,
+    isTombstone: Bool,
+    sourcePayloadHash: String,
+    context: String,
+    repository: ShuffleNoteSyncRepository
+  ) throws -> ShuffleNoteSyncSeedAdmission {
+    return try repository.admitSeed(
+      scope: scope,
+      id: id,
+      automergeBytes: automergeBytes,
+      isTombstone: isTombstone,
+      sourcePayloadHash: sourcePayloadHash,
+      context: context
     )
   }
 
@@ -241,7 +280,7 @@ enum ShuffleNoteSyncCoreBridge {
     accountDocuments: [ShuffleNoteSyncStoredDocument]
   ) throws {
     for document in accountDocuments {
-      try seedDocument(document, into: localScope, repository: repository)
+      _ = try admitSeedDocument(document, into: localScope, repository: repository)
     }
   }
 

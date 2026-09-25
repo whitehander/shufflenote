@@ -43,10 +43,16 @@ public class ShuffleNoteCloudKitModule: Module {
     }
 
     AsyncFunction("checkAccountStatus") { () -> String in
-      await cloudKitAccountStatus()
+      guard ShuffleNoteSyncMigrationSafety.cloudSyncApproved else {
+        return "couldNotDetermine"
+      }
+      return await cloudKitAccountStatus()
     }
 
     AsyncFunction("ensureSubscription") { () -> [String: Any] in
+      guard ShuffleNoteSyncMigrationSafety.cloudSyncApproved else {
+        return ["success": false]
+      }
       let repository = try ShuffleNoteSyncCoreBridge.repository(databaseName: "shufflenote.db")
       let client = ShuffleNoteCloudKitClient(environment: .development)
       let account = try await client.currentAccount()
