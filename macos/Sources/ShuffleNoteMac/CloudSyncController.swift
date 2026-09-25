@@ -238,6 +238,7 @@ final class CloudSyncController: ObservableObject {
           subscriptionReady: report.subscriptionReady
         )
         lastSyncedAt = Date()
+        lastError = store.syncBridgeError
         syncing = false
       } catch {
         lastError = error.localizedDescription

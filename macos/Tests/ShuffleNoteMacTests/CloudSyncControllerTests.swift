@@ -24,8 +24,8 @@ final class CloudSyncControllerTests: XCTestCase {
 
     XCTAssertEqual(store.notes.first(where: { $0.id == note.id })?.content, "기존 맥 노트")
     XCTAssertEqual(coordinator.callCount, 1)
-    XCTAssertNil(controller.lastSyncedAt)
-    XCTAssertEqual(controller.lastError?.contains("검토가 필요"), true)
+    XCTAssertNotNil(controller.lastSyncedAt)
+    XCTAssertEqual(controller.lastError?.contains("검토"), true)
   }
 
   func testGloballyEnabledSyncAppliesRemoteProjection() async throws {
@@ -91,8 +91,9 @@ final class CloudSyncControllerTests: XCTestCase {
     controller.syncNow()
     try await waitForSync(controller)
 
-    XCTAssertEqual(controller.lastError?.contains("검토가 필요"), true)
-    XCTAssertEqual(coordinator.callCount, 0)
+    XCTAssertEqual(controller.lastError?.contains("검토"), true)
+    XCTAssertEqual(coordinator.callCount, 1)
+    XCTAssertNotNil(controller.lastSyncedAt)
     XCTAssertEqual(store.notes.first(where: { $0.id == note.id })?.content, "로컬 원본")
     XCTAssertEqual(try repository.storedDocument(scope: scope, id: note.id).text, "다른 계정 원본")
   }

@@ -137,16 +137,26 @@ final class ShuffleNoteSyncRepositoryTests: XCTestCase {
     XCTAssertEqual(conflict.document.automergeBytes, admitted.document.automergeBytes)
     XCTAssertEqual(conflict.document.text, "first source")
     XCTAssertEqual(conflict.document.localGeneration, 1)
-    let pending = try XCTUnwrap(repository.pendingOutbox(scope: cloud).first)
-    XCTAssertEqual(pending.generation, originalOutbox.generation)
-    XCTAssertEqual(pending.automergeBytes, originalOutbox.automergeBytes)
-    XCTAssertEqual(pending.text, originalOutbox.text)
+    XCTAssertTrue(try repository.pendingOutbox(scope: cloud).isEmpty, "A conflicted document must be held from CloudKit upload.")
+    XCTAssertEqual(originalOutbox.text, "first source")
     let recovery = try XCTUnwrap(repository.recoveryItems(scope: cloud, documentID: "seed-conflict").last)
     XCTAssertEqual(recovery.text, "second source")
     XCTAssertTrue(recovery.reason.contains("hash-two"))
     let pendingSeeds = try repository.seedPendingItems(scope: cloud, documentID: "seed-conflict")
     XCTAssertEqual(pendingSeeds.map(\.sourcePayloadHash).sorted(), ["hash-one", "hash-two"])
     XCTAssertEqual(pendingSeeds.first(where: { $0.sourcePayloadHash == "hash-two" })?.state, .conflict)
+  }
+
+  func testSeedConflictHoldsOnlyThatDocumentFromOutbox() throws {
+    let fixture = try DatabaseFixture()
+    let repository = try ShuffleNoteSyncRepository(databaseURL: fixture.url)
+    let existing = try ShuffleNoteSyncDocument(actor: ShuffleNoteSyncActor("existing"), text: "kept")
+    let conflicting = try ShuffleNoteSyncDocument(actor: ShuffleNoteSyncActor("conflicting"), text: "held")
+    _ = try repository.admitSeed(scope: cloud, id: "held-note", automergeBytes: existing.save(), isTombstone: false, sourcePayloadHash: "existing", context: "mac")
+    _ = try repository.admitSeed(scope: cloud, id: "held-note", automergeBytes: conflicting.save(), isTombstone: false, sourcePayloadHash: "conflict", context: "phone")
+    _ = try repository.createDocument(scope: cloud, id: "independent-note", text: "send me", context: "mac")
+
+    XCTAssertEqual(try repository.pendingOutbox(scope: cloud).map(\.documentID), ["independent-note"])
   }
 
   func testRepeatedSeedConflictDoesNotDuplicateRecoveryCopy() throws {
@@ -182,7 +192,7 @@ final class ShuffleNoteSyncRepositoryTests: XCTestCase {
     XCTAssertEqual(recovery.reason, "seed-conflict-drive-body-hash")
     XCTAssertEqual(recovery.text, driveBody)
     XCTAssertEqual(try repository.seedPendingItems(scope: cloud, documentID: "same-id").first(where: { $0.sourcePayloadHash == "drive-body-hash" })?.state, .conflict)
-    XCTAssertEqual(try repository.pendingOutbox(scope: cloud).map(\.text), [""])
+    XCTAssertTrue(try repository.pendingOutbox(scope: cloud).isEmpty)
   }
 
   func testSeedAdmissionLetsTombstonesDominateAndNeverResurrects() throws {

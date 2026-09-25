@@ -291,7 +291,8 @@ public final class ShuffleNoteCloudKitClient: ShuffleNoteSyncCloudClient, @unche
   }
 
   private func isMissingItem(_ error: Error) -> Bool {
-    (error as? CKError)?.code == .unknownItem
+    guard let code = (error as? CKError)?.code else { return false }
+    return code == .unknownItem || code == .zoneNotFound || code == .userDeletedZone
   }
 
   private func map(_ error: Error) -> ShuffleNoteSyncTransportError {

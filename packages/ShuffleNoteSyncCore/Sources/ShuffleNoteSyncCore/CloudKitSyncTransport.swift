@@ -127,6 +127,33 @@ public enum ShuffleNoteSyncTransportError: Error, Sendable, Equatable {
   case syncAlreadyRunning
 }
 
+extension ShuffleNoteSyncTransportError: LocalizedError {
+  public var errorDescription: String? {
+    switch self {
+    case .serverRecordChanged:
+      return "CloudKit 문서가 다른 기기에서 변경되어 동기화 재시도가 필요합니다."
+    case .retryable:
+      return "CloudKit 연결이 일시적으로 불안정합니다. 잠시 뒤 다시 동기화합니다."
+    case .limitExceeded:
+      return "CloudKit 요청 한도를 넘었습니다. 잠시 뒤 다시 동기화합니다."
+    case .unknownItem:
+      return "CloudKit에서 동기화 문서를 찾을 수 없습니다."
+    case .zoneUnavailable:
+      return "CloudKit 동기화 영역에 접근할 수 없습니다."
+    case .changeTokenExpired:
+      return "CloudKit 변경 기록이 만료되어 전체 새로고침이 필요합니다."
+    case let .permanent(message):
+      return message
+    case let .invalidRecord(message):
+      return "CloudKit 문서 형식 오류: \(message)"
+    case .scopeMismatch:
+      return "CloudKit 계정 또는 동기화 환경이 일치하지 않습니다."
+    case .syncAlreadyRunning:
+      return "이 계정의 동기화가 이미 진행 중입니다."
+    }
+  }
+}
+
 public protocol ShuffleNoteSyncCloudClient: Sendable {
   func currentAccount() async throws -> ShuffleNoteSyncCloudAccount
   func ensureZone(scope: ShuffleNoteSyncScope, allowCreate: Bool) async throws

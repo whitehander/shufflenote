@@ -154,18 +154,41 @@ final class NoteStoreCloudSyncTests: XCTestCase {
     let localAfterOfflineEdit = try XCTUnwrap(restarted.syncRepositoryForCoordinator?.storedDocument(scope: localScope(), id: note.id))
     XCTAssertEqual(localAfterOfflineEdit.text, "offline edit after restart")
 
-    XCTAssertThrowsError(try restarted.prepareForSync(scope: scope)) { error in
-      guard case let NoteStoreSyncBridgeError.seedNeedsReview(documentID) = error else {
-        return XCTFail("Expected the conflicting initial seed to require review, got \(error)")
-      }
-      XCTAssertEqual(documentID, note.id)
-    }
+    XCTAssertNoThrow(try restarted.prepareForSync(scope: scope))
 
     let cloudAfterPrepare = try XCTUnwrap(restarted.syncRepositoryForCoordinator?.storedDocument(scope: scope, id: note.id))
     XCTAssertEqual(cloudAfterPrepare.text, "sync core canonical before crash")
     let localAfterPrepare = try XCTUnwrap(restarted.syncRepositoryForCoordinator?.storedDocument(scope: localScope(), id: note.id))
     XCTAssertEqual(localAfterPrepare.text, "offline edit after restart")
     XCTAssertEqual(restarted.notes.first?.content, "offline edit after restart")
+  }
+
+  func testCloudSeedConflictDoesNotBlockLocalEditsDeletionOrOtherSyncPreparation() throws {
+    let store = makeStore()
+    let scope = testScope(account: "ck-local-save-on-conflict")
+    let note = try XCTUnwrap(store.addNote(content: "local starting point"))
+    try store.prepareForSync(scope: scope)
+    let repository = try XCTUnwrap(store.syncRepositoryForCoordinator)
+    _ = try repository.editDocument(scope: scope, id: note.id, text: "existing cloud version", context: "remote-fixture")
+
+    store.updateNote(id: note.id, content: "first local edit")
+    XCTAssertEqual(store.notes.first?.content, "first local edit")
+    XCTAssertEqual(try repository.storedDocument(scope: scope, id: note.id).text, "existing cloud version")
+    let conflictCount = try repository.seedPendingItems(scope: scope, documentID: note.id).filter { $0.state == .conflict }.count
+    XCTAssertGreaterThan(conflictCount, 0)
+
+    store.updateNote(id: note.id, content: "later local edit")
+    try store.prepareForSync(scope: scope)
+
+    XCTAssertEqual(store.notes.first?.content, "later local edit")
+    XCTAssertEqual(try repository.storedDocument(scope: scope, id: note.id).text, "existing cloud version")
+    XCTAssertEqual(try repository.seedPendingItems(scope: scope, documentID: note.id).filter { $0.state == .conflict }.count, conflictCount)
+
+    store.deleteNote(id: note.id)
+
+    XCTAssertTrue(store.notes.isEmpty)
+    XCTAssertEqual(store.deletedNoteMarkers().map(\.id), [note.id])
+    XCTAssertEqual(try repository.storedDocument(scope: scope, id: note.id).text, "existing cloud version")
   }
 
   private func makeStore() -> NoteStore {

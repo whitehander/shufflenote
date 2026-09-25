@@ -276,6 +276,10 @@ final class NoteStore: ObservableObject {
     syncBridgeError = nil
     try mergeLocalSyncScope(into: scope)
     for note in notes {
+      if try hasSeedConflict(scope: scope, documentID: note.id, repository: syncRepository) {
+        syncBridgeError = "일부 메모가 기존 iCloud 내용과 충돌해 검토 대기 중입니다. 다른 메모는 계속 동기화됩니다."
+        continue
+      }
       do {
         let stored = try syncRepository.storedDocument(scope: scope, id: note.id)
         if stored.isTombstone {
@@ -313,17 +317,29 @@ final class NoteStore: ObservableObject {
     }
 
     let projected = try syncRepository.projectedDocuments(scope: scope)
+    var conflictedIDs = Set<String>()
     for document in projected {
-      _ = try admitMigrationSeed(
-        scope: localSyncScope,
-        document: document,
-        context: syncActorContext,
-        repository: syncRepository
-      )
+      if try hasSeedConflict(scope: scope, documentID: document.id, repository: syncRepository) {
+        conflictedIDs.insert(document.id)
+        syncBridgeError = "일부 메모가 기존 로컬 내용과 충돌해 검토 대기 중입니다."
+        continue
+      }
+      do {
+        _ = try admitMigrationSeed(
+          scope: localSyncScope,
+          document: document,
+          context: syncActorContext,
+          repository: syncRepository
+        )
+      } catch NoteStoreSyncBridgeError.seedNeedsReview {
+        conflictedIDs.insert(document.id)
+        syncBridgeError = "일부 메모가 기존 로컬 내용과 충돌해 검토 대기 중입니다."
+      }
     }
 
-    let liveDocuments = projected.filter { !$0.isTombstone }
-    let tombstoneIDs = projected.filter(\.isTombstone).map(\.id)
+    let applicable = projected.filter { !conflictedIDs.contains($0.id) }
+    let liveDocuments = applicable.filter { !$0.isTombstone }
+    let tombstoneIDs = applicable.filter(\.isTombstone).map(\.id)
     removeSyncedNotes(ids: tombstoneIDs)
 
     for document in liveDocuments {
@@ -340,18 +356,29 @@ final class NoteStore: ObservableObject {
     do {
       let localStored = try commitLocalSyncDocument(id: id, content: content, allowCreate: allowCreate)
       if let activeSyncScope, activeSyncScope != localSyncScope {
-        _ = try admitMigrationSeed(
-          scope: activeSyncScope,
-          document: localStored,
-          context: syncActorContext,
-          repository: syncRepository
-        )
+        if try hasSeedConflict(scope: activeSyncScope, documentID: id, repository: syncRepository) {
+          syncBridgeError = "이 메모는 기존 iCloud 내용과 충돌해 동기화 검토 대기 중입니다. 입력한 내용은 이 Mac에 저장했습니다."
+        } else {
+          _ = try admitMigrationSeed(
+            scope: activeSyncScope,
+            document: localStored,
+            context: syncActorContext,
+            repository: syncRepository
+          )
+          syncBridgeError = nil
+        }
+      } else {
+        syncBridgeError = nil
       }
-      syncBridgeError = nil
+      return true
+    } catch NoteStoreSyncBridgeError.seedNeedsReview {
+      syncBridgeError = "이 메모는 기존 iCloud 내용과 충돌해 동기화 검토 대기 중입니다. 입력한 내용은 이 Mac에 저장했습니다."
       return true
     } catch {
       syncBridgeError = "SyncCore 저장 실패: \(error.localizedDescription)"
-      return false
+      // The Notes SQLite projection is the immediate local save path. A SyncCore
+      // failure must not discard text the user just entered.
+      return true
     }
   }
 
@@ -363,18 +390,27 @@ final class NoteStore: ObservableObject {
     do {
       let localDeleted = try deleteLocalSyncDocument(id: id)
       if let activeSyncScope, activeSyncScope != localSyncScope {
-        _ = try admitMigrationSeed(
-          scope: activeSyncScope,
-          document: localDeleted,
-          context: syncActorContext,
-          repository: syncRepository
-        )
+        if try hasSeedConflict(scope: activeSyncScope, documentID: id, repository: syncRepository) {
+          syncBridgeError = "이 메모는 기존 iCloud 내용과 충돌해 동기화 검토 대기 중입니다. 삭제는 이 Mac에 저장했습니다."
+        } else {
+          _ = try admitMigrationSeed(
+            scope: activeSyncScope,
+            document: localDeleted,
+            context: syncActorContext,
+            repository: syncRepository
+          )
+          syncBridgeError = nil
+        }
+      } else {
+        syncBridgeError = nil
       }
-      syncBridgeError = nil
+      return true
+    } catch NoteStoreSyncBridgeError.seedNeedsReview {
+      syncBridgeError = "이 메모는 기존 iCloud 내용과 충돌해 동기화 검토 대기 중입니다. 삭제는 이 Mac에 저장했습니다."
       return true
     } catch {
       syncBridgeError = "SyncCore 삭제 실패: \(error.localizedDescription)"
-      return false
+      return true
     }
   }
 
@@ -420,13 +456,29 @@ final class NoteStore: ObservableObject {
     }
 
     for document in try syncRepository.projectedDocuments(scope: localSyncScope) {
-      _ = try admitMigrationSeed(
-        scope: scope,
-        document: document,
-        context: syncActorContext,
-        repository: syncRepository
-      )
+      guard try !hasSeedConflict(scope: scope, documentID: document.id, repository: syncRepository) else {
+        syncBridgeError = "일부 메모가 기존 iCloud 내용과 충돌해 검토 대기 중입니다. 다른 메모는 계속 동기화됩니다."
+        continue
+      }
+      do {
+        _ = try admitMigrationSeed(
+          scope: scope,
+          document: document,
+          context: syncActorContext,
+          repository: syncRepository
+        )
+      } catch NoteStoreSyncBridgeError.seedNeedsReview {
+        syncBridgeError = "일부 메모가 기존 iCloud 내용과 충돌해 검토 대기 중입니다. 다른 메모는 계속 동기화됩니다."
+      }
     }
+  }
+
+  private func hasSeedConflict(
+    scope: ShuffleNoteSyncScope,
+    documentID: String,
+    repository: ShuffleNoteSyncRepository
+  ) throws -> Bool {
+    try repository.seedPendingItems(scope: scope, documentID: documentID).contains { $0.state == .conflict }
   }
 
   private func admitMigrationSeed(
