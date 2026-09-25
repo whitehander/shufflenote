@@ -48,12 +48,15 @@ public struct ShuffleNoteSyncCloudRecord: Sendable, Equatable {
   public let payload: Data?
   public let payloadHash: String?
   public let systemFields: Data?
+  public let seedSourceHash: String?
+  public let seedHeads: Data?
   /// Encoded CloudKit fields and exact downloaded asset bytes, for quarantine.
   public let wireBytes: Data
 
   public init(documentID: String, recordName: String? = nil, schemaVersion: Int64 = ShuffleNoteSyncCloudKitContract.schemaVersion,
               payloadVersion: Int64 = ShuffleNoteSyncCloudKitContract.payloadVersion, isTombstone: Bool,
-              payload: Data?, payloadHash: String?, systemFields: Data?, wireBytes: Data? = nil) {
+              payload: Data?, payloadHash: String?, systemFields: Data?, seedSourceHash: String? = nil,
+              seedHeads: Data? = nil, wireBytes: Data? = nil) {
     self.documentID = documentID
     self.recordName = recordName ?? ShuffleNoteSyncCloudKitContract.recordName(for: documentID)
     self.schemaVersion = schemaVersion
@@ -62,6 +65,8 @@ public struct ShuffleNoteSyncCloudRecord: Sendable, Equatable {
     self.payload = payload
     self.payloadHash = payloadHash
     self.systemFields = systemFields
+    self.seedSourceHash = seedSourceHash
+    self.seedHeads = seedHeads
     self.wireBytes = wireBytes ?? payload ?? Data()
   }
 
@@ -333,7 +338,9 @@ public actor ShuffleNoteSyncCoordinator {
         isTombstone: attempt.isTombstone,
         payload: attempt.isTombstone ? nil : attempt.automergeBytes,
         payloadHash: attempt.isTombstone ? nil : ShuffleNoteSyncCloudKitContract.sha256(attempt.automergeBytes),
-        systemFields: attempt.serverSystemFields
+        systemFields: attempt.serverSystemFields,
+        seedSourceHash: attempt.seedSourceHash,
+        seedHeads: attempt.seedHeads
       )
       do {
         let saved = try await client.save(proposed, scope: scope, policy: .ifServerRecordUnchanged)
@@ -398,7 +405,8 @@ public actor ShuffleNoteSyncCoordinator {
       catch { throw ShuffleNoteSyncTransportError.invalidRecord("malformed Automerge payload") }
     }
     return .init(documentID: valid.documentID, automergeBytes: valid.payload,
-                 isTombstone: valid.isTombstone, serverSystemFields: valid.systemFields)
+                 isTombstone: valid.isTombstone, serverSystemFields: valid.systemFields,
+                 seedSourceHash: valid.seedSourceHash, seedHeads: valid.seedHeads)
   }
 
   private func ensureEpoch(_ scope: ShuffleNoteSyncScope, _ epoch: Int64) throws {

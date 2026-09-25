@@ -214,6 +214,12 @@ public final class ShuffleNoteCloudKitClient: ShuffleNoteSyncCloudClient, @unche
     record["deletedAt"] = portable.isTombstone ? (record["deletedAt"] ?? Date() as CKRecordValue) : nil
     record["displayUpdatedAt"] = Date()
     record["payloadHash"] = portable.payloadHash as CKRecordValue?
+    if let seedSourceHash = portable.seedSourceHash {
+      record["seedSourceHash"] = seedSourceHash as CKRecordValue
+    }
+    if let seedHeads = portable.seedHeads {
+      record["seedHeads"] = seedHeads as CKRecordValue
+    }
     var stagedAsset: ShuffleNoteSyncStagedAsset?
     if let payload = portable.payload {
       let asset: ShuffleNoteSyncStagedAsset
@@ -264,14 +270,18 @@ public final class ShuffleNoteCloudKitClient: ShuffleNoteSyncCloudClient, @unche
     let payloadVersion = (record["payloadVersion"] as? NSNumber)?.int64Value ?? -1
     let deletedNumber = record["isDeleted"] as? NSNumber
     let hash = record["payloadHash"] as? String
+    let seedSourceHash = record["seedSourceHash"] as? String
+    let seedHeads = record["seedHeads"] as? Data
     let deleted = deletedNumber?.intValue == 1
     let wire = try ShuffleNoteCloudKitRecordEnvelope.encode(record: record, systemFields: systemFields, assetBytes: assetBytes)
     guard recognizedIdentity, let deletedNumber, deletedNumber.intValue == 0 || deletedNumber.intValue == 1 else {
       return .init(documentID: id, schemaVersion: -1, payloadVersion: payloadVersion, isTombstone: deleted,
-                   payload: assetBytes, payloadHash: hash, systemFields: systemFields, wireBytes: wire)
+                   payload: assetBytes, payloadHash: hash, systemFields: systemFields,
+                   seedSourceHash: seedSourceHash, seedHeads: seedHeads, wireBytes: wire)
     }
     return .init(documentID: id, schemaVersion: schema, payloadVersion: payloadVersion, isTombstone: deleted,
-                 payload: assetBytes, payloadHash: hash, systemFields: systemFields, wireBytes: wire)
+                 payload: assetBytes, payloadHash: hash, systemFields: systemFields,
+                 seedSourceHash: seedSourceHash, seedHeads: seedHeads, wireBytes: wire)
   }
 
   private func encodeSystemFields(_ record: CKRecord) throws -> Data {

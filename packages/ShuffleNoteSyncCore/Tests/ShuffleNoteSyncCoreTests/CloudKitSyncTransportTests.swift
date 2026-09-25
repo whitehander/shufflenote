@@ -227,7 +227,43 @@ final class CloudKitSyncTransportTests: XCTestCase {
     XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: directory.path), [])
   }
 
+  func testPortableCloudRecordSerializesSeedMetadata() throws {
+    let payload = Data("seed payload".utf8)
+    let seedHeads = Data(#"{"format":"ShuffleNote.SeedHeads.v1"}"#.utf8)
+    let record = ShuffleNoteSyncCloudRecord(documentID: "seed-cloud", isTombstone: false, payload: payload,
+                                            payloadHash: ShuffleNoteSyncCloudKitContract.sha256(payload),
+                                            systemFields: Data([0x01]), seedSourceHash: "source-hash",
+                                            seedHeads: seedHeads)
+    let valid = try record.validated()
+    XCTAssertEqual(valid.seedSourceHash, "source-hash")
+    XCTAssertEqual(valid.seedHeads, seedHeads)
+  }
+
   #if canImport(CloudKit)
+  func testCloudKitPortableRecordRoundTripsSeedFieldsWithoutNetwork() throws {
+    let zone = CKRecordZone.ID(zoneName: ShuffleNoteSyncCloudKitContract.zoneName, ownerName: CKCurrentUserDefaultName)
+    let id = "seed-cloudkit"
+    let record = CKRecord(recordType: ShuffleNoteSyncCloudKitContract.recordType,
+                          recordID: CKRecord.ID(recordName: ShuffleNoteSyncCloudKitContract.recordName(for: id), zoneID: zone))
+    let payload = Data("seed payload".utf8)
+    let assetURL = FileManager.default.temporaryDirectory.appendingPathComponent("seed-payload-\(UUID().uuidString).asset")
+    try payload.write(to: assetURL)
+    defer { try? FileManager.default.removeItem(at: assetURL) }
+    record["schemaVersion"] = NSNumber(value: ShuffleNoteSyncCloudKitContract.schemaVersion)
+    record["payloadVersion"] = NSNumber(value: ShuffleNoteSyncCloudKitContract.payloadVersion)
+    record["isDeleted"] = NSNumber(value: 0)
+    record["payloadHash"] = ShuffleNoteSyncCloudKitContract.sha256(payload) as CKRecordValue
+    record["payloadAsset"] = CKAsset(fileURL: assetURL)
+    record["seedSourceHash"] = "source-hash" as CKRecordValue
+    record["seedHeads"] = Data([0x10, 0x20]) as CKRecordValue
+
+    let wire = try ShuffleNoteCloudKitRecordEnvelope.encode(record: record, systemFields: Data([0x01]), assetBytes: payload)
+    let object = try XCTUnwrap(JSONSerialization.jsonObject(with: wire) as? [String: Any])
+    let fields = try XCTUnwrap(object["fields"] as? [String: Any])
+    XCTAssertEqual((fields["seedSourceHash"] as? [String: Any])?["value"] as? String, "source-hash")
+    XCTAssertEqual((fields["seedHeads"] as? [String: Any])?["value"] as? String, Data([0x10, 0x20]).base64EncodedString())
+  }
+
   func testCloudKitQuarantineEnvelopeUsesTypedDeterministicValuesAndExactAssetBytes() throws {
     let zone = CKRecordZone.ID(zoneName: ShuffleNoteSyncCloudKitContract.zoneName, ownerName: CKCurrentUserDefaultName)
     let record = CKRecord(recordType: "FutureRecord", recordID: CKRecord.ID(recordName: "future-id", zoneID: zone))

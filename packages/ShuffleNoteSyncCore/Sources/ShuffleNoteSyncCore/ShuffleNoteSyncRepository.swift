@@ -39,6 +39,8 @@ public struct ShuffleNoteSyncStoredDocument: Sendable {
   public let sentGeneration: Int64
   public let isTombstone: Bool
   public let serverSystemFields: Data?
+  public let seedSourceHash: String?
+  public let seedHeads: Data?
 }
 
 /// An immutable snapshot selected from the durable outbox. The transport must
@@ -51,6 +53,8 @@ public struct ShuffleNoteSyncOutboxAttempt: Sendable {
   public let text: String
   public let isTombstone: Bool
   public let serverSystemFields: Data?
+  public let seedSourceHash: String?
+  public let seedHeads: Data?
 }
 
 public struct ShuffleNoteSyncInboxRecord: Sendable {
@@ -58,12 +62,17 @@ public struct ShuffleNoteSyncInboxRecord: Sendable {
   public let automergeBytes: Data?
   public let isTombstone: Bool
   public let serverSystemFields: Data?
+  public let seedSourceHash: String?
+  public let seedHeads: Data?
 
-  public init(documentID: String, automergeBytes: Data?, isTombstone: Bool, serverSystemFields: Data? = nil) {
+  public init(documentID: String, automergeBytes: Data?, isTombstone: Bool, serverSystemFields: Data? = nil,
+              seedSourceHash: String? = nil, seedHeads: Data? = nil) {
     self.documentID = documentID
     self.automergeBytes = automergeBytes
     self.isTombstone = isTombstone
     self.serverSystemFields = serverSystemFields
+    self.seedSourceHash = seedSourceHash
+    self.seedHeads = seedHeads
   }
 }
 
@@ -91,6 +100,42 @@ public struct ShuffleNoteSyncRecoveryItem: Sendable {
   public let generation: Int64
   public let reason: String
   public let automergeBytes: Data
+  public let text: String
+}
+
+public enum ShuffleNoteSyncEditJournalOperation: String, Sendable {
+  case localWrite
+  case seedAdmission
+  case seedTombstone
+  case scopeMerge
+  case remoteApply
+}
+
+public struct ShuffleNoteSyncEditJournalItem: Sendable, Equatable {
+  public let sequence: Int64
+  public let documentID: String
+  public let generation: Int64
+  public let operation: ShuffleNoteSyncEditJournalOperation
+  public let automergeBytes: Data
+  public let text: String
+  public let isTombstone: Bool
+  public let seedSourceHash: String?
+  public let seedHeads: Data?
+}
+
+public enum ShuffleNoteSyncSeedPendingState: String, Sendable {
+  case pending
+  case admitted
+  case conflict
+  case tombstone
+}
+
+public struct ShuffleNoteSyncSeedPendingItem: Sendable, Equatable {
+  public let documentID: String
+  public let sourcePayloadHash: String
+  public let seedHeads: Data
+  public let state: ShuffleNoteSyncSeedPendingState
+  public let isTombstone: Bool
   public let text: String
 }
 
@@ -153,6 +198,7 @@ public final class ShuffleNoteSyncRepository: @unchecked Sendable {
         automerge BLOB NOT NULL, projection TEXT NOT NULL,
         local_generation INTEGER NOT NULL, sent_generation INTEGER NOT NULL DEFAULT 0,
         tombstone INTEGER NOT NULL DEFAULT 0, server_fields BLOB,
+        seed_source_hash TEXT, seed_heads BLOB,
         PRIMARY KEY(scope_key, document_id)
       );
       CREATE TABLE IF NOT EXISTS sn_sync_projection (
@@ -164,6 +210,7 @@ public final class ShuffleNoteSyncRepository: @unchecked Sendable {
         scope_key TEXT NOT NULL, document_id TEXT NOT NULL, generation INTEGER NOT NULL,
         automerge BLOB NOT NULL, projection TEXT NOT NULL, tombstone INTEGER NOT NULL,
         server_fields BLOB, acked INTEGER NOT NULL DEFAULT 0,
+        seed_source_hash TEXT, seed_heads BLOB,
         PRIMARY KEY(scope_key, document_id, generation)
       );
       CREATE INDEX IF NOT EXISTS sn_sync_outbox_pending
@@ -175,9 +222,27 @@ public final class ShuffleNoteSyncRepository: @unchecked Sendable {
       );
       CREATE TABLE IF NOT EXISTS sn_sync_seed_admissions (
         scope_key TEXT NOT NULL, document_id TEXT NOT NULL,
-        source_payload_hash TEXT NOT NULL, admitted_at REAL NOT NULL,
+        source_payload_hash TEXT NOT NULL, seed_heads BLOB,
+        admitted_at REAL NOT NULL,
         PRIMARY KEY(scope_key, document_id, source_payload_hash)
       );
+      CREATE TABLE IF NOT EXISTS sn_sync_seed_pending (
+        scope_key TEXT NOT NULL, document_id TEXT NOT NULL,
+        source_payload_hash TEXT NOT NULL, seed_heads BLOB NOT NULL,
+        automerge BLOB NOT NULL, projection TEXT NOT NULL,
+        tombstone INTEGER NOT NULL, state TEXT NOT NULL,
+        created_at REAL NOT NULL, updated_at REAL NOT NULL,
+        PRIMARY KEY(scope_key, document_id, source_payload_hash)
+      );
+      CREATE TABLE IF NOT EXISTS sn_sync_edit_journal (
+        sequence INTEGER PRIMARY KEY AUTOINCREMENT, scope_key TEXT NOT NULL,
+        document_id TEXT NOT NULL, generation INTEGER NOT NULL, operation TEXT NOT NULL,
+        automerge BLOB NOT NULL, projection TEXT NOT NULL, tombstone INTEGER NOT NULL,
+        seed_source_hash TEXT, seed_heads BLOB, created_at REAL NOT NULL,
+        UNIQUE(scope_key, document_id, generation, operation)
+      );
+      CREATE INDEX IF NOT EXISTS sn_sync_edit_journal_order
+        ON sn_sync_edit_journal(scope_key, document_id, sequence);
       CREATE TABLE IF NOT EXISTS sn_sync_zone_state (
         scope_key TEXT PRIMARY KEY NOT NULL, account_epoch INTEGER NOT NULL DEFAULT 0,
         zone_token BLOB
@@ -189,6 +254,7 @@ public final class ShuffleNoteSyncRepository: @unchecked Sendable {
       CREATE TABLE IF NOT EXISTS sn_sync_inbox_records (
         scope_key TEXT NOT NULL, page_id TEXT NOT NULL, document_id TEXT NOT NULL,
         automerge BLOB, tombstone INTEGER NOT NULL, server_fields BLOB,
+        seed_source_hash TEXT, seed_heads BLOB,
         applied INTEGER NOT NULL DEFAULT 0,
         PRIMARY KEY(scope_key, page_id, document_id)
       );
@@ -198,6 +264,13 @@ public final class ShuffleNoteSyncRepository: @unchecked Sendable {
         PRIMARY KEY(scope_key, page_id, document_id)
       );
       """)
+    try addColumnIfMissing(table: "sn_sync_documents", name: "seed_source_hash", definition: "TEXT")
+    try addColumnIfMissing(table: "sn_sync_documents", name: "seed_heads", definition: "BLOB")
+    try addColumnIfMissing(table: "sn_sync_outbox", name: "seed_source_hash", definition: "TEXT")
+    try addColumnIfMissing(table: "sn_sync_outbox", name: "seed_heads", definition: "BLOB")
+    try addColumnIfMissing(table: "sn_sync_seed_admissions", name: "seed_heads", definition: "BLOB")
+    try addColumnIfMissing(table: "sn_sync_inbox_records", name: "seed_source_hash", definition: "TEXT")
+    try addColumnIfMissing(table: "sn_sync_inbox_records", name: "seed_heads", definition: "BLOB")
   }
 
   deinit { sqlite3_close(db) }
@@ -252,9 +325,10 @@ public final class ShuffleNoteSyncRepository: @unchecked Sendable {
           try insertRecovery(scope: scope, id: id, generation: old.localGeneration, reason: "local-delete-unsent", bytes: old.automergeBytes, text: old.text)
         }
         try acknowledgeAll(scope: scope, id: id)
-        try updateDocument(scope: scope, id: id, bytes: old.automergeBytes, text: old.text, generation: next, sentGeneration: old.sentGeneration, tombstone: true, serverFields: old.serverSystemFields)
+        try updateDocument(scope: scope, id: id, bytes: old.automergeBytes, text: old.text, generation: next, sentGeneration: old.sentGeneration, tombstone: true, serverFields: old.serverSystemFields, seedSourceHash: old.seedSourceHash, seedHeads: old.seedHeads)
         try updateProjection(scope: scope, id: id, text: old.text, tombstone: true)
-        try insertOutbox(scope: scope, id: id, generation: next, bytes: old.automergeBytes, text: old.text, tombstone: true, fields: old.serverSystemFields)
+        try insertOutbox(scope: scope, id: id, generation: next, bytes: old.automergeBytes, text: old.text, tombstone: true, fields: old.serverSystemFields, seedSourceHash: old.seedSourceHash, seedHeads: old.seedHeads)
+        try insertEditJournal(scope: scope, id: id, generation: next, operation: .localWrite, bytes: old.automergeBytes, text: old.text, tombstone: true, seedSourceHash: old.seedSourceHash, seedHeads: old.seedHeads)
         return try fetchDocument(scope: scope, id: id)!
       }
     }
@@ -282,12 +356,22 @@ public final class ShuffleNoteSyncRepository: @unchecked Sendable {
       throw ShuffleNoteSyncRepositoryError.sqlite("seed source payload hash must not be empty")
     }
     let actor = try stableActorID(context: context)
-    if !isTombstone { _ = try decodedDocument(actor: actor, bytes: automergeBytes, id: id) }
+    let seedText: String
+    if isTombstone {
+      seedText = ""
+    } else {
+      seedText = try decodedDocument(actor: actor, bytes: automergeBytes, id: id).text
+    }
+    let seedHeads = try stableSeedHeads(sourcePayloadHash: sourcePayloadHash, automergeBytes: automergeBytes, isTombstone: isTombstone)
 
     return try locked {
       try transaction {
+        try recordSeedPending(scope: scope, id: id, sourcePayloadHash: sourcePayloadHash, seedHeads: seedHeads,
+                              bytes: automergeBytes, text: seedText, tombstone: isTombstone, state: .pending)
         if let current = try fetchDocument(scope: scope, id: id) {
           if current.isTombstone {
+            try recordSeedPending(scope: scope, id: id, sourcePayloadHash: sourcePayloadHash, seedHeads: seedHeads,
+                                  bytes: automergeBytes, text: seedText, tombstone: true, state: .tombstone)
             return .init(outcome: .tombstoneDominates, document: current)
           }
 
@@ -298,10 +382,13 @@ public final class ShuffleNoteSyncRepository: @unchecked Sendable {
             }
             let next = current.localGeneration + 1
             try acknowledgeAll(scope: scope, id: id)
-            try updateDocument(scope: scope, id: id, bytes: current.automergeBytes, text: current.text, generation: next, sentGeneration: current.sentGeneration, tombstone: true, serverFields: current.serverSystemFields)
+            try updateDocument(scope: scope, id: id, bytes: current.automergeBytes, text: current.text, generation: next, sentGeneration: current.sentGeneration, tombstone: true, serverFields: current.serverSystemFields, seedSourceHash: sourcePayloadHash, seedHeads: seedHeads)
             try updateProjection(scope: scope, id: id, text: current.text, tombstone: true)
-            try insertOutbox(scope: scope, id: id, generation: next, bytes: current.automergeBytes, text: current.text, tombstone: true, fields: current.serverSystemFields)
-            try recordSeedAdmission(scope: scope, id: id, sourcePayloadHash: sourcePayloadHash)
+            try insertOutbox(scope: scope, id: id, generation: next, bytes: current.automergeBytes, text: current.text, tombstone: true, fields: current.serverSystemFields, seedSourceHash: sourcePayloadHash, seedHeads: seedHeads)
+            try insertEditJournal(scope: scope, id: id, generation: next, operation: .seedTombstone, bytes: current.automergeBytes, text: current.text, tombstone: true, seedSourceHash: sourcePayloadHash, seedHeads: seedHeads)
+            try recordSeedAdmission(scope: scope, id: id, sourcePayloadHash: sourcePayloadHash, seedHeads: seedHeads)
+            try recordSeedPending(scope: scope, id: id, sourcePayloadHash: sourcePayloadHash, seedHeads: seedHeads,
+                                  bytes: current.automergeBytes, text: current.text, tombstone: true, state: .tombstone)
             return .init(outcome: .tombstoneDominates, document: try fetchDocument(scope: scope, id: id)!)
           }
 
@@ -311,19 +398,19 @@ public final class ShuffleNoteSyncRepository: @unchecked Sendable {
             return .init(outcome: .alreadyAdmitted, document: current)
           }
 
+          try insertRecovery(scope: scope, id: id, generation: 0, reason: "seed-conflict-\(sourcePayloadHash)", bytes: automergeBytes, text: seedText)
+          try recordSeedPending(scope: scope, id: id, sourcePayloadHash: sourcePayloadHash, seedHeads: seedHeads,
+                                bytes: automergeBytes, text: seedText, tombstone: false, state: .conflict)
           return .init(outcome: .conflict, document: current)
         }
 
-        let text: String
-        if isTombstone {
-          text = ""
-        } else {
-          text = try decodedDocument(actor: actor, bytes: automergeBytes, id: id).text
-        }
-        try updateDocument(scope: scope, id: id, bytes: automergeBytes, text: text, generation: 1, sentGeneration: 0, tombstone: isTombstone, serverFields: nil, insertIfMissing: true)
-        try updateProjection(scope: scope, id: id, text: text, tombstone: isTombstone)
-        try insertOutbox(scope: scope, id: id, generation: 1, bytes: automergeBytes, text: text, tombstone: isTombstone, fields: nil)
-        try recordSeedAdmission(scope: scope, id: id, sourcePayloadHash: sourcePayloadHash)
+        try updateDocument(scope: scope, id: id, bytes: automergeBytes, text: seedText, generation: 1, sentGeneration: 0, tombstone: isTombstone, serverFields: nil, seedSourceHash: sourcePayloadHash, seedHeads: seedHeads, insertIfMissing: true)
+        try updateProjection(scope: scope, id: id, text: seedText, tombstone: isTombstone)
+        try insertOutbox(scope: scope, id: id, generation: 1, bytes: automergeBytes, text: seedText, tombstone: isTombstone, fields: nil, seedSourceHash: sourcePayloadHash, seedHeads: seedHeads)
+        try insertEditJournal(scope: scope, id: id, generation: 1, operation: .seedAdmission, bytes: automergeBytes, text: seedText, tombstone: isTombstone, seedSourceHash: sourcePayloadHash, seedHeads: seedHeads)
+        try recordSeedAdmission(scope: scope, id: id, sourcePayloadHash: sourcePayloadHash, seedHeads: seedHeads)
+        try recordSeedPending(scope: scope, id: id, sourcePayloadHash: sourcePayloadHash, seedHeads: seedHeads,
+                              bytes: automergeBytes, text: seedText, tombstone: isTombstone, state: isTombstone ? .tombstone : .admitted)
         return .init(outcome: .created, document: try fetchDocument(scope: scope, id: id)!)
       }
     }
@@ -349,9 +436,10 @@ public final class ShuffleNoteSyncRepository: @unchecked Sendable {
             }
             let next = current.localGeneration + 1
             try acknowledgeAll(scope: scope, id: id)
-            try updateDocument(scope: scope, id: id, bytes: current.automergeBytes, text: current.text, generation: next, sentGeneration: current.sentGeneration, tombstone: true, serverFields: current.serverSystemFields)
+            try updateDocument(scope: scope, id: id, bytes: current.automergeBytes, text: current.text, generation: next, sentGeneration: current.sentGeneration, tombstone: true, serverFields: current.serverSystemFields, seedSourceHash: current.seedSourceHash, seedHeads: current.seedHeads)
             try updateProjection(scope: scope, id: id, text: current.text, tombstone: true)
-            try insertOutbox(scope: scope, id: id, generation: next, bytes: current.automergeBytes, text: current.text, tombstone: true, fields: current.serverSystemFields)
+            try insertOutbox(scope: scope, id: id, generation: next, bytes: current.automergeBytes, text: current.text, tombstone: true, fields: current.serverSystemFields, seedSourceHash: current.seedSourceHash, seedHeads: current.seedHeads)
+            try insertEditJournal(scope: scope, id: id, generation: next, operation: .scopeMerge, bytes: current.automergeBytes, text: current.text, tombstone: true, seedSourceHash: current.seedSourceHash, seedHeads: current.seedHeads)
             return try fetchDocument(scope: scope, id: id)!
           }
 
@@ -365,17 +453,19 @@ public final class ShuffleNoteSyncRepository: @unchecked Sendable {
           }
 
           let next = current.localGeneration + 1
-          try updateDocument(scope: scope, id: id, bytes: mergedBytes, text: mergedText, generation: next, sentGeneration: current.sentGeneration, tombstone: false, serverFields: current.serverSystemFields)
+          try updateDocument(scope: scope, id: id, bytes: mergedBytes, text: mergedText, generation: next, sentGeneration: current.sentGeneration, tombstone: false, serverFields: current.serverSystemFields, seedSourceHash: current.seedSourceHash, seedHeads: current.seedHeads)
           try updateProjection(scope: scope, id: id, text: mergedText, tombstone: false)
-          try insertOutbox(scope: scope, id: id, generation: next, bytes: mergedBytes, text: mergedText, tombstone: false, fields: current.serverSystemFields)
+          try insertOutbox(scope: scope, id: id, generation: next, bytes: mergedBytes, text: mergedText, tombstone: false, fields: current.serverSystemFields, seedSourceHash: current.seedSourceHash, seedHeads: current.seedHeads)
+          try insertEditJournal(scope: scope, id: id, generation: next, operation: .scopeMerge, bytes: mergedBytes, text: mergedText, tombstone: false, seedSourceHash: current.seedSourceHash, seedHeads: current.seedHeads)
           return try fetchDocument(scope: scope, id: id)!
         }
 
         let incoming = try decodedDocument(actor: actor, bytes: automergeBytes, id: id)
         let text = isTombstone ? "" : try incoming.text
-        try updateDocument(scope: scope, id: id, bytes: automergeBytes, text: text, generation: 1, sentGeneration: 0, tombstone: isTombstone, serverFields: nil, insertIfMissing: true)
+        try updateDocument(scope: scope, id: id, bytes: automergeBytes, text: text, generation: 1, sentGeneration: 0, tombstone: isTombstone, serverFields: nil, seedSourceHash: nil, seedHeads: nil, insertIfMissing: true)
         try updateProjection(scope: scope, id: id, text: text, tombstone: isTombstone)
-        try insertOutbox(scope: scope, id: id, generation: 1, bytes: automergeBytes, text: text, tombstone: isTombstone, fields: nil)
+        try insertOutbox(scope: scope, id: id, generation: 1, bytes: automergeBytes, text: text, tombstone: isTombstone, fields: nil, seedSourceHash: nil, seedHeads: nil)
+        try insertEditJournal(scope: scope, id: id, generation: 1, operation: .scopeMerge, bytes: automergeBytes, text: text, tombstone: isTombstone, seedSourceHash: nil, seedHeads: nil)
         return try fetchDocument(scope: scope, id: id)!
       }
     }
@@ -384,7 +474,7 @@ public final class ShuffleNoteSyncRepository: @unchecked Sendable {
   public func projectedDocuments(scope: ShuffleNoteSyncScope) throws -> [ShuffleNoteSyncStoredDocument] {
     try locked {
       let query = try statement("""
-        SELECT document_id,automerge,projection,local_generation,sent_generation,tombstone,server_fields
+        SELECT document_id,automerge,projection,local_generation,sent_generation,tombstone,server_fields,seed_source_hash,seed_heads
         FROM sn_sync_documents
         WHERE scope_key=?
         ORDER BY document_id ASC
@@ -400,7 +490,9 @@ public final class ShuffleNoteSyncRepository: @unchecked Sendable {
           localGeneration: query.int64(at: 3),
           sentGeneration: query.int64(at: 4),
           isTombstone: query.int64(at: 5) != 0,
-          serverSystemFields: query.data(at: 6)
+          serverSystemFields: query.data(at: 6),
+          seedSourceHash: query.string(at: 7),
+          seedHeads: query.data(at: 8)
         ))
       }
       return documents
@@ -415,7 +507,7 @@ public final class ShuffleNoteSyncRepository: @unchecked Sendable {
     guard !scope.isLocalOnly else { return [] }
     return try locked {
       let exclusion = excludingDocumentIDs.isEmpty ? "" : " AND o.document_id NOT IN (\(Array(repeating: "?", count: excludingDocumentIDs.count).joined(separator: ",")))"
-      let sql = "SELECT o.document_id,o.generation,o.automerge,o.projection,o.tombstone,COALESCE(o.server_fields,d.server_fields) FROM sn_sync_outbox o JOIN sn_sync_documents d USING(scope_key,document_id) WHERE o.scope_key=? AND o.acked=0 AND NOT EXISTS (SELECT 1 FROM sn_sync_quarantine q WHERE q.scope_key=o.scope_key AND q.document_id=o.document_id) AND NOT EXISTS (SELECT 1 FROM sn_sync_outbox newer WHERE newer.scope_key=o.scope_key AND newer.document_id=o.document_id AND newer.generation>o.generation AND newer.acked=0)\(exclusion) ORDER BY o.document_id,o.generation LIMIT ?"
+      let sql = "SELECT o.document_id,o.generation,o.automerge,o.projection,o.tombstone,COALESCE(o.server_fields,d.server_fields),COALESCE(o.seed_source_hash,d.seed_source_hash),COALESCE(o.seed_heads,d.seed_heads) FROM sn_sync_outbox o JOIN sn_sync_documents d USING(scope_key,document_id) WHERE o.scope_key=? AND o.acked=0 AND NOT EXISTS (SELECT 1 FROM sn_sync_quarantine q WHERE q.scope_key=o.scope_key AND q.document_id=o.document_id) AND NOT EXISTS (SELECT 1 FROM sn_sync_outbox newer WHERE newer.scope_key=o.scope_key AND newer.document_id=o.document_id AND newer.generation>o.generation AND newer.acked=0)\(exclusion) ORDER BY o.document_id,o.generation LIMIT ?"
       let s = try statement(sql)
       try s.bind(scope.key, at: 1)
       var bindingIndex: Int32 = 2
@@ -423,7 +515,7 @@ public final class ShuffleNoteSyncRepository: @unchecked Sendable {
       try s.bind(Int64(limit), at: bindingIndex)
       var rows: [ShuffleNoteSyncOutboxAttempt] = []
       while try s.stepRow() {
-        rows.append(.init(scope: scope, documentID: s.string(at: 0)!, generation: s.int64(at: 1), automergeBytes: s.data(at: 2)!, text: s.string(at: 3)!, isTombstone: s.int64(at: 4) != 0, serverSystemFields: s.data(at: 5)))
+        rows.append(.init(scope: scope, documentID: s.string(at: 0)!, generation: s.int64(at: 1), automergeBytes: s.data(at: 2)!, text: s.string(at: 3)!, isTombstone: s.int64(at: 4) != 0, serverSystemFields: s.data(at: 5), seedSourceHash: s.string(at: 6), seedHeads: s.data(at: 7)))
       }
       return rows
     }
@@ -453,7 +545,7 @@ public final class ShuffleNoteSyncRepository: @unchecked Sendable {
         if let current, current.localGeneration >= attempt.generation {
           let sent = max(current.sentGeneration, attempt.generation)
           let fields = attempt.generation >= current.sentGeneration ? (serverSystemFields ?? current.serverSystemFields) : current.serverSystemFields
-          try updateDocument(scope: attempt.scope, id: attempt.documentID, bytes: current.automergeBytes, text: current.text, generation: current.localGeneration, sentGeneration: sent, tombstone: current.isTombstone, serverFields: fields)
+          try updateDocument(scope: attempt.scope, id: attempt.documentID, bytes: current.automergeBytes, text: current.text, generation: current.localGeneration, sentGeneration: sent, tombstone: current.isTombstone, serverFields: fields, seedSourceHash: current.seedSourceHash ?? attempt.seedSourceHash, seedHeads: current.seedHeads ?? attempt.seedHeads)
         }
       }
     }
@@ -525,16 +617,17 @@ public final class ShuffleNoteSyncRepository: @unchecked Sendable {
           guard existingPage.int64(at: 0) == accountEpoch, existingPage.data(at: 1) == nextToken else {
             throw ShuffleNoteSyncRepositoryError.conflictingInboxPageReplay
           }
-          let existingRecords = try statement("SELECT document_id,automerge,tombstone,server_fields FROM sn_sync_inbox_records WHERE scope_key=? AND page_id=? ORDER BY document_id")
+          let existingRecords = try statement("SELECT document_id,automerge,tombstone,server_fields,seed_source_hash,seed_heads FROM sn_sync_inbox_records WHERE scope_key=? AND page_id=? ORDER BY document_id")
           try existingRecords.bind(scope.key, at: 1); try existingRecords.bind(pageID, at: 2)
-          var saved: [String: (Data?, Bool, Data?)] = [:]
+          var saved: [String: (Data?, Bool, Data?, String?, Data?)] = [:]
           while try existingRecords.stepRow() {
-            saved[existingRecords.string(at: 0)!] = (existingRecords.data(at: 1), existingRecords.int64(at: 2) != 0, existingRecords.data(at: 3))
+            saved[existingRecords.string(at: 0)!] = (existingRecords.data(at: 1), existingRecords.int64(at: 2) != 0, existingRecords.data(at: 3), existingRecords.string(at: 4), existingRecords.data(at: 5))
           }
           guard saved.count == records.count else { throw ShuffleNoteSyncRepositoryError.conflictingInboxPageReplay }
           for record in records {
             guard let prior = saved[record.documentID], prior.0 == record.automergeBytes,
-                  prior.1 == record.isTombstone, prior.2 == record.serverSystemFields else {
+                  prior.1 == record.isTombstone, prior.2 == record.serverSystemFields,
+                  prior.3 == record.seedSourceHash, prior.4 == record.seedHeads else {
               throw ShuffleNoteSyncRepositoryError.conflictingInboxPageReplay
             }
           }
@@ -557,8 +650,8 @@ public final class ShuffleNoteSyncRepository: @unchecked Sendable {
         let page = try statement("INSERT INTO sn_sync_inbox_pages(scope_key,page_id,account_epoch,next_token) VALUES(?,?,?,?)")
         try page.bind(scope.key, at: 1); try page.bind(pageID, at: 2); try page.bind(accountEpoch, at: 3); try page.bind(nextToken, at: 4); try page.done()
         for record in records {
-          let item = try statement("INSERT INTO sn_sync_inbox_records(scope_key,page_id,document_id,automerge,tombstone,server_fields,applied) VALUES(?,?,?,?,?,?,0)")
-          try item.bind(scope.key, at: 1); try item.bind(pageID, at: 2); try item.bind(record.documentID, at: 3); try item.bind(record.automergeBytes, at: 4); try item.bind(record.isTombstone ? Int64(1) : 0, at: 5); try item.bind(record.serverSystemFields, at: 6); try item.done()
+          let item = try statement("INSERT INTO sn_sync_inbox_records(scope_key,page_id,document_id,automerge,tombstone,server_fields,seed_source_hash,seed_heads,applied) VALUES(?,?,?,?,?,?,?,?,0)")
+          try item.bind(scope.key, at: 1); try item.bind(pageID, at: 2); try item.bind(record.documentID, at: 3); try item.bind(record.automergeBytes, at: 4); try item.bind(record.isTombstone ? Int64(1) : 0, at: 5); try item.bind(record.serverSystemFields, at: 6); try item.bind(record.seedSourceHash, at: 7); try item.bind(record.seedHeads, at: 8); try item.done()
         }
         for record in quarantinedRecords {
           let item = try statement("INSERT INTO sn_sync_quarantine(scope_key,page_id,document_id,reason,wire_bytes) VALUES(?,?,?,?,?)")
@@ -583,18 +676,18 @@ public final class ShuffleNoteSyncRepository: @unchecked Sendable {
   /// Replays each record independently and atomically with its applied marker.
   public func applyPendingInbox(scope: ShuffleNoteSyncScope, context: String) throws {
     let actor = try stableActorID(context: context)
-    let items: [(String, String, Data?, Bool, Data?, Int64)] = try locked {
-      let s = try statement("SELECT r.page_id,r.document_id,r.automerge,r.tombstone,r.server_fields,p.account_epoch FROM sn_sync_inbox_records r JOIN sn_sync_inbox_pages p USING(scope_key,page_id) WHERE r.scope_key=? AND r.applied=0 ORDER BY r.page_id,r.document_id")
+    let items: [(String, String, Data?, Bool, Data?, String?, Data?, Int64)] = try locked {
+      let s = try statement("SELECT r.page_id,r.document_id,r.automerge,r.tombstone,r.server_fields,r.seed_source_hash,r.seed_heads,p.account_epoch FROM sn_sync_inbox_records r JOIN sn_sync_inbox_pages p USING(scope_key,page_id) WHERE r.scope_key=? AND r.applied=0 ORDER BY r.page_id,r.document_id")
       try s.bind(scope.key, at: 1)
-      var rows: [(String, String, Data?, Bool, Data?, Int64)] = []
-      while try s.stepRow() { rows.append((s.string(at: 0)!, s.string(at: 1)!, s.data(at: 2), s.int64(at: 3) != 0, s.data(at: 4), s.int64(at: 5))) }
+      var rows: [(String, String, Data?, Bool, Data?, String?, Data?, Int64)] = []
+      while try s.stepRow() { rows.append((s.string(at: 0)!, s.string(at: 1)!, s.data(at: 2), s.int64(at: 3) != 0, s.data(at: 4), s.string(at: 5), s.data(at: 6), s.int64(at: 7))) }
       return rows
     }
     for item in items {
       try locked {
         try transaction {
           let state = try zoneState(scope: scope)
-          guard state.accountEpoch == item.5 else { throw ShuffleNoteSyncRepositoryError.staleAccountEpoch }
+          guard state.accountEpoch == item.7 else { throw ShuffleNoteSyncRepositoryError.staleAccountEpoch }
           if let current = try fetchDocument(scope: scope, id: item.1) {
             if item.3 {
               if !current.isTombstone {
@@ -603,8 +696,9 @@ public final class ShuffleNoteSyncRepository: @unchecked Sendable {
               }
               try acknowledgeAll(scope: scope, id: item.1)
                 let generation = current.localGeneration + 1
-                try updateDocument(scope: scope, id: item.1, bytes: current.automergeBytes, text: current.text, generation: generation, sentGeneration: generation, tombstone: true, serverFields: item.4)
+                try updateDocument(scope: scope, id: item.1, bytes: current.automergeBytes, text: current.text, generation: generation, sentGeneration: generation, tombstone: true, serverFields: item.4, seedSourceHash: current.seedSourceHash ?? item.5, seedHeads: current.seedHeads ?? item.6)
                 try updateProjection(scope: scope, id: item.1, text: current.text, tombstone: true)
+                try insertEditJournal(scope: scope, id: item.1, generation: generation, operation: .remoteApply, bytes: current.automergeBytes, text: current.text, tombstone: true, seedSourceHash: current.seedSourceHash ?? item.5, seedHeads: current.seedHeads ?? item.6)
               }
             } else if !current.isTombstone, let bytes = item.2 {
               var merged = try decodedDocument(actor: actor, bytes: current.automergeBytes, id: item.1)
@@ -614,13 +708,14 @@ public final class ShuffleNoteSyncRepository: @unchecked Sendable {
               let mergedText = try merged.text
               if mergedBytes != current.automergeBytes {
                 let generation = current.localGeneration + 1
-                try updateDocument(scope: scope, id: item.1, bytes: mergedBytes, text: mergedText, generation: generation, sentGeneration: current.sentGeneration, tombstone: false, serverFields: item.4)
+                try updateDocument(scope: scope, id: item.1, bytes: mergedBytes, text: mergedText, generation: generation, sentGeneration: current.sentGeneration, tombstone: false, serverFields: item.4, seedSourceHash: current.seedSourceHash ?? item.5, seedHeads: current.seedHeads ?? item.6)
                 try updateProjection(scope: scope, id: item.1, text: mergedText, tombstone: false)
-                try insertOutbox(scope: scope, id: item.1, generation: generation, bytes: mergedBytes, text: mergedText, tombstone: false, fields: item.4)
+                try insertOutbox(scope: scope, id: item.1, generation: generation, bytes: mergedBytes, text: mergedText, tombstone: false, fields: item.4, seedSourceHash: current.seedSourceHash ?? item.5, seedHeads: current.seedHeads ?? item.6)
+                try insertEditJournal(scope: scope, id: item.1, generation: generation, operation: .remoteApply, bytes: mergedBytes, text: mergedText, tombstone: false, seedSourceHash: current.seedSourceHash ?? item.5, seedHeads: current.seedHeads ?? item.6)
               } else {
                 let remoteIsExact = item.2 == current.automergeBytes
                 let sentGeneration = remoteIsExact ? max(current.sentGeneration, current.localGeneration) : current.sentGeneration
-                try updateDocument(scope: scope, id: item.1, bytes: current.automergeBytes, text: current.text, generation: current.localGeneration, sentGeneration: sentGeneration, tombstone: false, serverFields: item.4 ?? current.serverSystemFields)
+                try updateDocument(scope: scope, id: item.1, bytes: current.automergeBytes, text: current.text, generation: current.localGeneration, sentGeneration: sentGeneration, tombstone: false, serverFields: item.4 ?? current.serverSystemFields, seedSourceHash: current.seedSourceHash ?? item.5, seedHeads: current.seedHeads ?? item.6)
                 if remoteIsExact {
                   try acknowledgeOutboxThrough(scope: scope, id: item.1, generation: current.localGeneration, fields: item.4)
                 }
@@ -629,13 +724,16 @@ public final class ShuffleNoteSyncRepository: @unchecked Sendable {
           } else {
             if item.3 {
               let seed = try ShuffleNoteSyncDocument(actor: actor, text: "")
-              try updateDocument(scope: scope, id: item.1, bytes: seed.save(), text: "", generation: 1, sentGeneration: 1, tombstone: true, serverFields: item.4, insertIfMissing: true)
+              let bytes = seed.save()
+              try updateDocument(scope: scope, id: item.1, bytes: bytes, text: "", generation: 1, sentGeneration: 1, tombstone: true, serverFields: item.4, seedSourceHash: item.5, seedHeads: item.6, insertIfMissing: true)
               try updateProjection(scope: scope, id: item.1, text: "", tombstone: true)
+              try insertEditJournal(scope: scope, id: item.1, generation: 1, operation: .remoteApply, bytes: bytes, text: "", tombstone: true, seedSourceHash: item.5, seedHeads: item.6)
             } else if let bytes = item.2 {
               let remote = try decodedDocument(actor: actor, bytes: bytes, id: item.1)
               let text = try remote.text
-              try updateDocument(scope: scope, id: item.1, bytes: bytes, text: text, generation: 1, sentGeneration: 1, tombstone: false, serverFields: item.4, insertIfMissing: true)
+              try updateDocument(scope: scope, id: item.1, bytes: bytes, text: text, generation: 1, sentGeneration: 1, tombstone: false, serverFields: item.4, seedSourceHash: item.5, seedHeads: item.6, insertIfMissing: true)
               try updateProjection(scope: scope, id: item.1, text: text, tombstone: false)
+              try insertEditJournal(scope: scope, id: item.1, generation: 1, operation: .remoteApply, bytes: bytes, text: text, tombstone: false, seedSourceHash: item.5, seedHeads: item.6)
             }
           }
           let marker = try statement("UPDATE sn_sync_inbox_records SET applied=1 WHERE scope_key=? AND page_id=? AND document_id=?")
@@ -664,6 +762,63 @@ public final class ShuffleNoteSyncRepository: @unchecked Sendable {
     }
   }
 
+  public func seedPendingItems(scope: ShuffleNoteSyncScope, documentID: String? = nil) throws -> [ShuffleNoteSyncSeedPendingItem] {
+    try locked {
+      let s = try statement("SELECT document_id,source_payload_hash,seed_heads,state,tombstone,projection FROM sn_sync_seed_pending WHERE scope_key=? AND (? IS NULL OR document_id=?) ORDER BY document_id,source_payload_hash")
+      try s.bind(scope.key, at: 1); try s.bind(documentID, at: 2); try s.bind(documentID, at: 3)
+      var rows: [ShuffleNoteSyncSeedPendingItem] = []
+      while try s.stepRow() {
+        guard let state = ShuffleNoteSyncSeedPendingState(rawValue: s.string(at: 3)!) else {
+          throw ShuffleNoteSyncRepositoryError.sqlite("unknown seed pending state")
+        }
+        rows.append(.init(documentID: s.string(at: 0)!, sourcePayloadHash: s.string(at: 1)!, seedHeads: s.data(at: 2)!,
+                          state: state, isTombstone: s.int64(at: 4) != 0, text: s.string(at: 5)!))
+      }
+      return rows
+    }
+  }
+
+  public func localEditJournal(scope: ShuffleNoteSyncScope, documentID: String? = nil) throws -> [ShuffleNoteSyncEditJournalItem] {
+    try locked {
+      let s = try statement("SELECT sequence,document_id,generation,operation,automerge,projection,tombstone,seed_source_hash,seed_heads FROM sn_sync_edit_journal WHERE scope_key=? AND (? IS NULL OR document_id=?) ORDER BY sequence")
+      try s.bind(scope.key, at: 1); try s.bind(documentID, at: 2); try s.bind(documentID, at: 3)
+      var rows: [ShuffleNoteSyncEditJournalItem] = []
+      while try s.stepRow() {
+        guard let op = ShuffleNoteSyncEditJournalOperation(rawValue: s.string(at: 3)!) else {
+          throw ShuffleNoteSyncRepositoryError.sqlite("unknown edit journal operation")
+        }
+        rows.append(.init(sequence: s.int64(at: 0), documentID: s.string(at: 1)!, generation: s.int64(at: 2),
+                          operation: op, automergeBytes: s.data(at: 4)!, text: s.string(at: 5)!,
+                          isTombstone: s.int64(at: 6) != 0, seedSourceHash: s.string(at: 7), seedHeads: s.data(at: 8)))
+      }
+      return rows
+    }
+  }
+
+  @discardableResult
+  public func replayLocalEditJournal(scope: ShuffleNoteSyncScope, documentID: String) throws -> ShuffleNoteSyncStoredDocument {
+    try locked {
+      try transaction {
+        let rows = try localEditJournal(scope: scope, documentID: documentID)
+        guard let latest = rows.max(by: { $0.generation < $1.generation }) else {
+          throw ShuffleNoteSyncRepositoryError.missingDocument
+        }
+        let current = try fetchDocument(scope: scope, id: documentID)
+        try updateDocument(scope: scope, id: documentID, bytes: latest.automergeBytes, text: latest.text,
+                           generation: latest.generation, sentGeneration: current?.sentGeneration ?? 0,
+                           tombstone: latest.isTombstone, serverFields: current?.serverSystemFields,
+                           seedSourceHash: latest.seedSourceHash, seedHeads: latest.seedHeads, insertIfMissing: true)
+        try updateProjection(scope: scope, id: documentID, text: latest.text, tombstone: latest.isTombstone)
+        if !scope.isLocalOnly {
+          try insertOutbox(scope: scope, id: documentID, generation: latest.generation, bytes: latest.automergeBytes,
+                           text: latest.text, tombstone: latest.isTombstone, fields: current?.serverSystemFields,
+                           seedSourceHash: latest.seedSourceHash, seedHeads: latest.seedHeads)
+        }
+        return try fetchDocument(scope: scope, id: documentID)!
+      }
+    }
+  }
+
   private func writeLocal(scope: ShuffleNoteSyncScope, id: String, document: ShuffleNoteSyncDocument, text: String, allowCreate: Bool) throws -> ShuffleNoteSyncStoredDocument {
     try locked {
       try transaction {
@@ -679,9 +834,10 @@ public final class ShuffleNoteSyncRepository: @unchecked Sendable {
     if old?.isTombstone == true { throw ShuffleNoteSyncRepositoryError.tombstoneIsPermanent }
     let generation = (old?.localGeneration ?? 0) + 1
     let bytes = document.save()
-    try updateDocument(scope: scope, id: id, bytes: bytes, text: text, generation: generation, sentGeneration: old?.sentGeneration ?? 0, tombstone: false, serverFields: old?.serverSystemFields, insertIfMissing: true)
+    try updateDocument(scope: scope, id: id, bytes: bytes, text: text, generation: generation, sentGeneration: old?.sentGeneration ?? 0, tombstone: false, serverFields: old?.serverSystemFields, seedSourceHash: old?.seedSourceHash, seedHeads: old?.seedHeads, insertIfMissing: true)
     try updateProjection(scope: scope, id: id, text: text, tombstone: false)
-    try insertOutbox(scope: scope, id: id, generation: generation, bytes: bytes, text: text, tombstone: false, fields: old?.serverSystemFields)
+    try insertOutbox(scope: scope, id: id, generation: generation, bytes: bytes, text: text, tombstone: false, fields: old?.serverSystemFields, seedSourceHash: old?.seedSourceHash, seedHeads: old?.seedHeads)
+    try insertEditJournal(scope: scope, id: id, generation: generation, operation: .localWrite, bytes: bytes, text: text, tombstone: false, seedSourceHash: old?.seedSourceHash, seedHeads: old?.seedHeads)
     return try fetchDocument(scope: scope, id: id)!
   }
 
@@ -691,21 +847,21 @@ public final class ShuffleNoteSyncRepository: @unchecked Sendable {
   }
 
   private func fetchDocument(scope: ShuffleNoteSyncScope, id: String) throws -> ShuffleNoteSyncStoredDocument? {
-    let s = try statement("SELECT automerge,projection,local_generation,sent_generation,tombstone,server_fields FROM sn_sync_documents WHERE scope_key=? AND document_id=?")
+    let s = try statement("SELECT automerge,projection,local_generation,sent_generation,tombstone,server_fields,seed_source_hash,seed_heads FROM sn_sync_documents WHERE scope_key=? AND document_id=?")
     try s.bind(scope.key, at: 1); try s.bind(id, at: 2)
     guard try s.stepRow() else { return nil }
-    return .init(scope: scope, id: id, automergeBytes: s.data(at: 0)!, text: s.string(at: 1)!, localGeneration: s.int64(at: 2), sentGeneration: s.int64(at: 3), isTombstone: s.int64(at: 4) != 0, serverSystemFields: s.data(at: 5))
+    return .init(scope: scope, id: id, automergeBytes: s.data(at: 0)!, text: s.string(at: 1)!, localGeneration: s.int64(at: 2), sentGeneration: s.int64(at: 3), isTombstone: s.int64(at: 4) != 0, serverSystemFields: s.data(at: 5), seedSourceHash: s.string(at: 6), seedHeads: s.data(at: 7))
   }
 
-  private func updateDocument(scope: ShuffleNoteSyncScope, id: String, bytes: Data, text: String, generation: Int64, sentGeneration: Int64, tombstone: Bool, serverFields: Data?, insertIfMissing: Bool = false) throws {
+  private func updateDocument(scope: ShuffleNoteSyncScope, id: String, bytes: Data, text: String, generation: Int64, sentGeneration: Int64, tombstone: Bool, serverFields: Data?, seedSourceHash: String?, seedHeads: Data?, insertIfMissing: Bool = false) throws {
     let sql = insertIfMissing
-      ? "INSERT INTO sn_sync_documents(scope_key,document_id,automerge,projection,local_generation,sent_generation,tombstone,server_fields) VALUES(?,?,?,?,?,?,?,?) ON CONFLICT(scope_key,document_id) DO UPDATE SET automerge=excluded.automerge,projection=excluded.projection,local_generation=excluded.local_generation,sent_generation=excluded.sent_generation,tombstone=excluded.tombstone,server_fields=excluded.server_fields"
-      : "UPDATE sn_sync_documents SET automerge=?,projection=?,local_generation=?,sent_generation=?,tombstone=?,server_fields=? WHERE scope_key=? AND document_id=?"
+      ? "INSERT INTO sn_sync_documents(scope_key,document_id,automerge,projection,local_generation,sent_generation,tombstone,server_fields,seed_source_hash,seed_heads) VALUES(?,?,?,?,?,?,?,?,?,?) ON CONFLICT(scope_key,document_id) DO UPDATE SET automerge=excluded.automerge,projection=excluded.projection,local_generation=excluded.local_generation,sent_generation=excluded.sent_generation,tombstone=excluded.tombstone,server_fields=excluded.server_fields,seed_source_hash=excluded.seed_source_hash,seed_heads=excluded.seed_heads"
+      : "UPDATE sn_sync_documents SET automerge=?,projection=?,local_generation=?,sent_generation=?,tombstone=?,server_fields=?,seed_source_hash=?,seed_heads=? WHERE scope_key=? AND document_id=?"
     let s = try statement(sql)
     if insertIfMissing {
-      try s.bind(scope.key, at: 1); try s.bind(id, at: 2); try s.bind(bytes, at: 3); try s.bind(text, at: 4); try s.bind(generation, at: 5); try s.bind(sentGeneration, at: 6); try s.bind(tombstone ? Int64(1) : 0, at: 7); try s.bind(serverFields, at: 8)
+      try s.bind(scope.key, at: 1); try s.bind(id, at: 2); try s.bind(bytes, at: 3); try s.bind(text, at: 4); try s.bind(generation, at: 5); try s.bind(sentGeneration, at: 6); try s.bind(tombstone ? Int64(1) : 0, at: 7); try s.bind(serverFields, at: 8); try s.bind(seedSourceHash, at: 9); try s.bind(seedHeads, at: 10)
     } else {
-      try s.bind(bytes, at: 1); try s.bind(text, at: 2); try s.bind(generation, at: 3); try s.bind(sentGeneration, at: 4); try s.bind(tombstone ? Int64(1) : 0, at: 5); try s.bind(serverFields, at: 6); try s.bind(scope.key, at: 7); try s.bind(id, at: 8)
+      try s.bind(bytes, at: 1); try s.bind(text, at: 2); try s.bind(generation, at: 3); try s.bind(sentGeneration, at: 4); try s.bind(tombstone ? Int64(1) : 0, at: 5); try s.bind(serverFields, at: 6); try s.bind(seedSourceHash, at: 7); try s.bind(seedHeads, at: 8); try s.bind(scope.key, at: 9); try s.bind(id, at: 10)
     }
     try s.done()
   }
@@ -715,9 +871,9 @@ public final class ShuffleNoteSyncRepository: @unchecked Sendable {
     try s.bind(scope.key, at: 1); try s.bind(id, at: 2); try s.bind(text, at: 3); try s.bind(tombstone ? Int64(1) : 0, at: 4); try s.done()
   }
 
-  private func insertOutbox(scope: ShuffleNoteSyncScope, id: String, generation: Int64, bytes: Data, text: String, tombstone: Bool, fields: Data?) throws {
-    let s = try statement("INSERT OR REPLACE INTO sn_sync_outbox(scope_key,document_id,generation,automerge,projection,tombstone,server_fields,acked) VALUES(?,?,?,?,?,?,?,0)")
-    try s.bind(scope.key, at: 1); try s.bind(id, at: 2); try s.bind(generation, at: 3); try s.bind(bytes, at: 4); try s.bind(text, at: 5); try s.bind(tombstone ? Int64(1) : 0, at: 6); try s.bind(fields, at: 7); try s.done()
+  private func insertOutbox(scope: ShuffleNoteSyncScope, id: String, generation: Int64, bytes: Data, text: String, tombstone: Bool, fields: Data?, seedSourceHash: String?, seedHeads: Data?) throws {
+    let s = try statement("INSERT OR REPLACE INTO sn_sync_outbox(scope_key,document_id,generation,automerge,projection,tombstone,server_fields,acked,seed_source_hash,seed_heads) VALUES(?,?,?,?,?,?,?,0,?,?)")
+    try s.bind(scope.key, at: 1); try s.bind(id, at: 2); try s.bind(generation, at: 3); try s.bind(bytes, at: 4); try s.bind(text, at: 5); try s.bind(tombstone ? Int64(1) : 0, at: 6); try s.bind(fields, at: 7); try s.bind(seedSourceHash, at: 8); try s.bind(seedHeads, at: 9); try s.done()
   }
 
   private func insertRecovery(scope: ShuffleNoteSyncScope, id: String, generation: Int64, reason: String, bytes: Data, text: String) throws {
@@ -725,9 +881,48 @@ public final class ShuffleNoteSyncRepository: @unchecked Sendable {
     try s.bind(scope.key, at: 1); try s.bind(id, at: 2); try s.bind(generation, at: 3); try s.bind(reason, at: 4); try s.bind(bytes, at: 5); try s.bind(text, at: 6); try s.bind(Date().timeIntervalSince1970, at: 7); try s.done()
   }
 
-  private func recordSeedAdmission(scope: ShuffleNoteSyncScope, id: String, sourcePayloadHash: String) throws {
-    let s = try statement("INSERT OR IGNORE INTO sn_sync_seed_admissions(scope_key,document_id,source_payload_hash,admitted_at) VALUES(?,?,?,?)")
-    try s.bind(scope.key, at: 1); try s.bind(id, at: 2); try s.bind(sourcePayloadHash, at: 3); try s.bind(Date().timeIntervalSince1970, at: 4); try s.done()
+  private func recordSeedAdmission(scope: ShuffleNoteSyncScope, id: String, sourcePayloadHash: String, seedHeads: Data) throws {
+    let s = try statement("INSERT OR IGNORE INTO sn_sync_seed_admissions(scope_key,document_id,source_payload_hash,seed_heads,admitted_at) VALUES(?,?,?,?,?)")
+    try s.bind(scope.key, at: 1); try s.bind(id, at: 2); try s.bind(sourcePayloadHash, at: 3); try s.bind(seedHeads, at: 4); try s.bind(Date().timeIntervalSince1970, at: 5); try s.done()
+  }
+
+  private func recordSeedPending(scope: ShuffleNoteSyncScope, id: String, sourcePayloadHash: String, seedHeads: Data, bytes: Data, text: String, tombstone: Bool, state: ShuffleNoteSyncSeedPendingState) throws {
+    let now = Date().timeIntervalSince1970
+    let s = try statement("""
+      INSERT INTO sn_sync_seed_pending(scope_key,document_id,source_payload_hash,seed_heads,automerge,projection,tombstone,state,created_at,updated_at)
+      VALUES(?,?,?,?,?,?,?,?,?,?)
+      ON CONFLICT(scope_key,document_id,source_payload_hash) DO UPDATE SET
+        seed_heads=excluded.seed_heads,automerge=excluded.automerge,projection=excluded.projection,
+        tombstone=excluded.tombstone,
+        state=CASE
+          WHEN excluded.state='pending' AND sn_sync_seed_pending.state IN ('admitted','conflict','tombstone') THEN sn_sync_seed_pending.state
+          ELSE excluded.state
+        END,
+        updated_at=excluded.updated_at
+      """)
+    try s.bind(scope.key, at: 1); try s.bind(id, at: 2); try s.bind(sourcePayloadHash, at: 3); try s.bind(seedHeads, at: 4)
+    try s.bind(bytes, at: 5); try s.bind(text, at: 6); try s.bind(tombstone ? Int64(1) : 0, at: 7); try s.bind(state.rawValue, at: 8)
+    try s.bind(now, at: 9); try s.bind(now, at: 10); try s.done()
+  }
+
+  private func insertEditJournal(scope: ShuffleNoteSyncScope, id: String, generation: Int64, operation: ShuffleNoteSyncEditJournalOperation, bytes: Data, text: String, tombstone: Bool, seedSourceHash: String?, seedHeads: Data?) throws {
+    let s = try statement("""
+      INSERT OR IGNORE INTO sn_sync_edit_journal(scope_key,document_id,generation,operation,automerge,projection,tombstone,seed_source_hash,seed_heads,created_at)
+      VALUES(?,?,?,?,?,?,?,?,?,?)
+      """)
+    try s.bind(scope.key, at: 1); try s.bind(id, at: 2); try s.bind(generation, at: 3); try s.bind(operation.rawValue, at: 4)
+    try s.bind(bytes, at: 5); try s.bind(text, at: 6); try s.bind(tombstone ? Int64(1) : 0, at: 7)
+    try s.bind(seedSourceHash, at: 8); try s.bind(seedHeads, at: 9); try s.bind(Date().timeIntervalSince1970, at: 10); try s.done()
+  }
+
+  private func stableSeedHeads(sourcePayloadHash: String, automergeBytes: Data, isTombstone: Bool) throws -> Data {
+    let object: [String: Any] = [
+      "format": "ShuffleNote.SeedHeads.v1",
+      "sourcePayloadHash": sourcePayloadHash,
+      "payloadHash": ShuffleNoteSyncCloudKitContract.sha256(automergeBytes),
+      "tombstone": isTombstone
+    ]
+    return try JSONSerialization.data(withJSONObject: object, options: [.sortedKeys])
   }
 
   private func acknowledgeAll(scope: ShuffleNoteSyncScope, id: String) throws {
@@ -763,6 +958,14 @@ public final class ShuffleNoteSyncRepository: @unchecked Sendable {
       sqlite3_free(message)
       throw ShuffleNoteSyncRepositoryError.sqlite(text)
     }
+  }
+
+  private func addColumnIfMissing(table: String, name: String, definition: String) throws {
+    let query = try statement("PRAGMA table_info(\(table))")
+    while try query.stepRow() {
+      if query.string(at: 1) == name { return }
+    }
+    try execute("ALTER TABLE \(table) ADD COLUMN \(name) \(definition)")
   }
 
   private func statement(_ sql: String) throws -> SQLiteStatement {
