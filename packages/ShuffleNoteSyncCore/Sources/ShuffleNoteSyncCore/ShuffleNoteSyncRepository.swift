@@ -618,16 +618,14 @@ public final class ShuffleNoteSyncRepository: @unchecked Sendable {
   public func beginMigrationLedger(
     scope: ShuffleNoteSyncScope,
     migrationID: String,
-    sourceKind: String,
-    sourceInventoryFingerprint: String,
-    items: [ShuffleNoteSyncMigrationSourceItem]
+    inventory: ShuffleNoteSyncMigrationInventory
   ) throws -> ShuffleNoteSyncMigrationLedger {
-    guard !migrationID.isEmpty, !sourceKind.isEmpty, !sourceInventoryFingerprint.isEmpty else {
-      throw ShuffleNoteSyncRepositoryError.sqlite("migration identity and source fingerprint must not be empty")
+    guard !migrationID.isEmpty else {
+      throw ShuffleNoteSyncRepositoryError.sqlite("migration ID must not be empty")
     }
-    for item in items where item.documentID.isEmpty || item.sourcePayloadHash.isEmpty {
-      throw ShuffleNoteSyncRepositoryError.sqlite("migration item identity must not be empty")
-    }
+    let sourceKind = inventory.sourceKind
+    let sourceInventoryFingerprint = inventory.fingerprint
+    let items = inventory.items
     return try locked {
       try transaction {
         if let existing = try fetchMigrationRun(scope: scope, migrationID: migrationID) {

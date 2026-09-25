@@ -259,27 +259,29 @@ final class ShuffleNoteSyncRepositoryTests: XCTestCase {
   func testMigrationLedgerRecordsInventoryAndResumesWithoutReplayingCompletedItems() throws {
     let fixture = try DatabaseFixture()
     var repository: ShuffleNoteSyncRepository? = try ShuffleNoteSyncRepository(databaseURL: fixture.url)
-    let items = [
-      ShuffleNoteSyncMigrationSourceItem(documentID: "a", sourcePayloadHash: "hash-a", isTombstone: false),
-      ShuffleNoteSyncMigrationSourceItem(documentID: "b", sourcePayloadHash: "hash-b", isTombstone: true)
-    ]
+    let inventory = try ShuffleNoteSyncMigrationInventory(sourceKind: "iCloudDriveMarkdown", items: [
+      ShuffleNoteSyncMigrationSourceItem(documentID: "a", sourcePayloadHash: String(repeating: "a", count: 64), isTombstone: false),
+      ShuffleNoteSyncMigrationSourceItem(documentID: "b", sourcePayloadHash: String(repeating: "b", count: 64), isTombstone: true)
+    ])
     let first = try repository!.beginMigrationLedger(scope: cloud, migrationID: "legacy-drive-20260925",
-                                                     sourceKind: "iCloudDriveMarkdown",
-                                                     sourceInventoryFingerprint: "inventory-sha",
-                                                     items: items)
+                                                     inventory: inventory)
     XCTAssertEqual(first.run.state, .inventoryRecorded)
+    XCTAssertEqual(first.run.sourceKind, inventory.sourceKind)
+    XCTAssertEqual(first.run.sourceInventoryFingerprint, inventory.fingerprint)
     XCTAssertEqual(first.items.map(\.state), [.inventoried, .inventoried])
-    XCTAssertEqual(first.items.map(\.sourcePayloadHash), ["hash-a", "hash-b"])
+    XCTAssertEqual(first.items.map(\.sourcePayloadHash), inventory.items.map(\.sourcePayloadHash))
+    XCTAssertEqual(first.items.map(\.documentID), inventory.items.map(\.documentID))
+    XCTAssertTrue(first.items.allSatisfy { $0.sourceInventoryFingerprint == inventory.fingerprint })
     XCTAssertTrue(try repository!.pendingOutbox(scope: cloud).isEmpty)
 
     _ = try repository!.transitionMigrationItem(scope: cloud, migrationID: "legacy-drive-20260925",
-                                                documentID: "a", sourcePayloadHash: "hash-a", to: .ready)
+                                                documentID: "a", sourcePayloadHash: inventory.items[0].sourcePayloadHash, to: .ready)
     let authorization = try ShuffleNoteSyncMigrationAuthorization(explicitlyApprovedBy: "synthetic-test")
     _ = try repository!.transitionMigrationItem(scope: cloud, migrationID: "legacy-drive-20260925",
-                                                documentID: "a", sourcePayloadHash: "hash-a", to: .importing,
+                                                documentID: "a", sourcePayloadHash: inventory.items[0].sourcePayloadHash, to: .importing,
                                                 authorization: authorization)
     let completed = try repository!.transitionMigrationItem(scope: cloud, migrationID: "legacy-drive-20260925",
-                                                           documentID: "a", sourcePayloadHash: "hash-a", to: .completed,
+                                                           documentID: "a", sourcePayloadHash: inventory.items[0].sourcePayloadHash, to: .completed,
                                                            authorization: authorization)
     XCTAssertEqual(completed.state, .completed)
     XCTAssertEqual(completed.attemptCount, 3)
@@ -287,9 +289,7 @@ final class ShuffleNoteSyncRepositoryTests: XCTestCase {
 
     let reopened = try ShuffleNoteSyncRepository(databaseURL: fixture.url)
     let resumed = try reopened.beginMigrationLedger(scope: cloud, migrationID: "legacy-drive-20260925",
-                                                    sourceKind: "iCloudDriveMarkdown",
-                                                    sourceInventoryFingerprint: "inventory-sha",
-                                                    items: items)
+                                                    inventory: inventory)
     let itemA = try XCTUnwrap(resumed.items.first { $0.documentID == "a" })
     XCTAssertEqual(itemA.state, .completed)
     XCTAssertEqual(itemA.attemptCount, 3)
@@ -301,20 +301,21 @@ final class ShuffleNoteSyncRepositoryTests: XCTestCase {
   func testMigrationLedgerRefusesChangedSourceFingerprintAndMissingApprovalForWritingStates() throws {
     let fixture = try DatabaseFixture()
     let repository = try ShuffleNoteSyncRepository(databaseURL: fixture.url)
-    let items = [ShuffleNoteSyncMigrationSourceItem(documentID: "note", sourcePayloadHash: "hash-one", isTombstone: false)]
+    let inventory = try ShuffleNoteSyncMigrationInventory(sourceKind: "LegacyCloudKitReadOnly", items: [
+      ShuffleNoteSyncMigrationSourceItem(documentID: "note", sourcePayloadHash: String(repeating: "c", count: 64), isTombstone: false)
+    ])
     _ = try repository.beginMigrationLedger(scope: cloud, migrationID: "legacy-cloudkit",
-                                            sourceKind: "LegacyCloudKitReadOnly",
-                                            sourceInventoryFingerprint: "fingerprint-v1",
-                                            items: items)
+                                            inventory: inventory)
 
+    let changedInventory = try ShuffleNoteSyncMigrationInventory(sourceKind: "LegacyCloudKitReadOnly", items: [
+      ShuffleNoteSyncMigrationSourceItem(documentID: "note", sourcePayloadHash: String(repeating: "d", count: 64), isTombstone: false)
+    ])
     XCTAssertThrowsError(try repository.beginMigrationLedger(scope: cloud, migrationID: "legacy-cloudkit",
-                                                             sourceKind: "LegacyCloudKitReadOnly",
-                                                             sourceInventoryFingerprint: "fingerprint-v2",
-                                                             items: items)) { error in
+                                                             inventory: changedInventory)) { error in
       XCTAssertEqual(error as? ShuffleNoteSyncRepositoryError, .migrationFingerprintChanged)
     }
     XCTAssertThrowsError(try repository.transitionMigrationItem(scope: cloud, migrationID: "legacy-cloudkit",
-                                                               documentID: "note", sourcePayloadHash: "hash-one",
+                                                               documentID: "note", sourcePayloadHash: inventory.items[0].sourcePayloadHash,
                                                                to: .importing)) { error in
       XCTAssertEqual(error as? ShuffleNoteSyncRepositoryError, .migrationApprovalRequired)
     }
@@ -323,7 +324,7 @@ final class ShuffleNoteSyncRepositoryTests: XCTestCase {
       XCTAssertEqual(error as? ShuffleNoteSyncRepositoryError, .migrationApprovalRequired)
     }
     XCTAssertThrowsError(try repository.transitionMigrationItem(scope: cloud, migrationID: "legacy-cloudkit",
-                                                               documentID: "note", sourcePayloadHash: "hash-one",
+                                                               documentID: "note", sourcePayloadHash: inventory.items[0].sourcePayloadHash,
                                                                to: .completed,
                                                                authorization: try ShuffleNoteSyncMigrationAuthorization(explicitlyApprovedBy: "synthetic-test"))) { error in
       XCTAssertEqual(error as? ShuffleNoteSyncRepositoryError, .migrationInvalidTransition)
@@ -336,13 +337,14 @@ final class ShuffleNoteSyncRepositoryTests: XCTestCase {
   func testMigrationLedgerPersistsFailureRetryAndRollbackAcrossReopen() throws {
     let fixture = try DatabaseFixture()
     var repository: ShuffleNoteSyncRepository? = try ShuffleNoteSyncRepository(databaseURL: fixture.url)
+    let inventory = try ShuffleNoteSyncMigrationInventory(sourceKind: "Synthetic", items: [
+      .init(documentID: "note", sourcePayloadHash: String(repeating: "e", count: 64), isTombstone: false)
+    ])
     _ = try repository!.beginMigrationLedger(scope: cloud, migrationID: "rollback-ledger",
-                                             sourceKind: "Synthetic",
-                                             sourceInventoryFingerprint: "fingerprint",
-                                             items: [.init(documentID: "note", sourcePayloadHash: "hash", isTombstone: false)])
+                                             inventory: inventory)
     repository!.injectFailureBeforeNextCommit()
     XCTAssertThrowsError(try repository!.transitionMigrationItem(scope: cloud, migrationID: "rollback-ledger",
-                                                                 documentID: "note", sourcePayloadHash: "hash",
+                                                                 documentID: "note", sourcePayloadHash: inventory.items[0].sourcePayloadHash,
                                                                  to: .ready))
     repository = nil
 
@@ -353,7 +355,7 @@ final class ShuffleNoteSyncRepositoryTests: XCTestCase {
 
     let retryAfter = Date(timeIntervalSince1970: 1_800_000_000)
     let failed = try reopened.transitionMigrationItem(scope: cloud, migrationID: "rollback-ledger",
-                                                     documentID: "note", sourcePayloadHash: "hash",
+                                                     documentID: "note", sourcePayloadHash: inventory.items[0].sourcePayloadHash,
                                                      to: .failed, failureMessage: "synthetic failure",
                                                      retryAfter: retryAfter)
     XCTAssertEqual(failed.state, .failed)
