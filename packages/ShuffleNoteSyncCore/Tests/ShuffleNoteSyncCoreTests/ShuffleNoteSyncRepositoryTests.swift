@@ -295,7 +295,6 @@ final class ShuffleNoteSyncRepositoryTests: XCTestCase {
     XCTAssertEqual(itemA.attemptCount, 3)
     XCTAssertEqual(resumed.items.count, 2)
     XCTAssertTrue(try reopened.projectedDocuments(scope: cloud).isEmpty)
-    XCTAssertFalse(ShuffleNoteSyncMigrationSafety.cloudSyncApproved)
   }
 
   func testMigrationLedgerRefusesChangedSourceFingerprintAndMissingApprovalForWritingStates() throws {

@@ -4,7 +4,7 @@ import XCTest
 
 @MainActor
 final class CloudSyncControllerTests: XCTestCase {
-  func testSyncIsBlockedBeforeLegacyMacNotesCanReachCloudKit() throws {
+  func testActivatedSyncPreservesUnresolvedLegacyNoteConflict() async throws {
     let store = makeStore()
     let note = try XCTUnwrap(store.addNote(content: "기존 맥 노트"))
     let scope = testScope(account: "ck-test")
@@ -20,13 +20,15 @@ final class CloudSyncControllerTests: XCTestCase {
 
     preferences.iCloudSyncEnabled = true
     controller.syncNow()
+    try await waitForSync(controller)
 
     XCTAssertEqual(store.notes.first(where: { $0.id == note.id })?.content, "기존 맥 노트")
-    XCTAssertEqual(coordinator.callCount, 0)
-    XCTAssertEqual(controller.lastError, ShuffleNoteSyncMigrationSafety.holdMessage)
+    XCTAssertEqual(coordinator.callCount, 1)
+    XCTAssertNil(controller.lastSyncedAt)
+    XCTAssertEqual(controller.lastError?.contains("검토가 필요"), true)
   }
 
-  func testSyncDoesNotApplyRemoteProjectionBeforeMigrationReview() throws {
+  func testGloballyEnabledSyncAppliesRemoteProjection() async throws {
     let store = makeStore()
     let scope = testScope(account: "ck-projection")
     let client = MockSyncClient(scope: scope)
@@ -44,9 +46,11 @@ final class CloudSyncControllerTests: XCTestCase {
 
     preferences.iCloudSyncEnabled = true
     controller.syncNow()
+    try await waitForSync(controller)
 
-    XCTAssertTrue(store.notes.isEmpty)
-    XCTAssertEqual(controller.lastError, ShuffleNoteSyncMigrationSafety.holdMessage)
+    XCTAssertEqual(store.notes.map(\.id), ["remote-note"])
+    XCTAssertEqual(store.notes.first?.content, "원격 노트")
+    XCTAssertNil(controller.lastError)
     XCTAssertTrue(store.deletedNoteMarkers().isEmpty)
   }
 
@@ -65,22 +69,6 @@ final class CloudSyncControllerTests: XCTestCase {
 
     XCTAssertFalse(controller.syncing)
     XCTAssertEqual(controller.lastError, "이 빌드에서는 iCloud CloudKit 동기화를 사용할 수 없습니다.")
-  }
-
-  func testSyncRemainsBlockedUntilMigrationReviewAndDoesNotCreateCloudClient() {
-    let store = makeStore()
-    let preferences = makePreferences()
-    let controller = CloudSyncController(
-      store: store,
-      preferences: preferences,
-      clientFactory: { nil }
-    )
-
-    preferences.iCloudSyncEnabled = true
-    controller.syncNow()
-
-    XCTAssertFalse(controller.syncing)
-    XCTAssertEqual(controller.lastError, ShuffleNoteSyncMigrationSafety.holdMessage)
   }
 
   func testLegacySeedConflictStopsBeforeCoordinatorAndPreservesBothScopes() async throws {
