@@ -8,6 +8,9 @@ struct SettingsModalView: View {
   @Environment(\.dismiss) private var dismiss
   @State private var inventoryReport: MigrationInventoryScanResult?
   @State private var inventoryStatus: String?
+  @State private var legacyCloudKitEnvironment: LegacyCloudKitMigrationInventorySource.Environment?
+  @State private var legacyCloudKitStatus: String?
+  @State private var isScanningLegacyCloudKit = false
 
   private var inventoryCounts: [(String, Int)] {
     guard let inventoryReport else { return [] }
@@ -22,20 +25,37 @@ struct SettingsModalView: View {
   }
 
   private func scanMigrationInventory() {
-    guard let driveURL = CloudDriveNoteSyncService.migrationNotesURL() else {
+    if let driveURL = CloudDriveNoteSyncService.migrationNotesURL() {
+      let result = MigrationInventoryService().scan(
+        localNotes: store.cloudNoteSnapshots(),
+        deletedNotes: store.deletedNoteMarkers(),
+        driveNotesURL: driveURL
+      )
+      inventoryReport = result
+      inventoryStatus = result.localInventory != nil && result.driveInventory != nil
+        ? "점검 완료: 요약만 표시합니다. 노트 본문은 표시하지 않습니다."
+        : "점검 미완료: 일부 자료를 읽을 수 없거나 확인이 필요합니다."
+    } else {
       inventoryReport = nil
       inventoryStatus = "점검 미완료: iCloud Drive 위치를 사용할 수 없습니다."
+    }
+
+    guard let environment = legacyCloudKitEnvironment else {
+      legacyCloudKitStatus = "CloudKit 환경을 선택한 뒤 다시 점검해 주세요."
       return
     }
-    let result = MigrationInventoryService().scan(
-      localNotes: store.cloudNoteSnapshots(),
-      deletedNotes: store.deletedNoteMarkers(),
-      driveNotesURL: driveURL
-    )
-    inventoryReport = result
-    inventoryStatus = result.localInventory != nil && result.driveInventory != nil
-      ? "점검 완료: 요약만 표시합니다. 노트 본문은 표시하지 않습니다."
-      : "점검 미완료: 일부 자료를 읽을 수 없거나 확인이 필요합니다."
+    isScanningLegacyCloudKit = true
+    legacyCloudKitStatus = "CloudKit 자료를 읽는 중…"
+    Task {
+      let scan = await SettingsLegacyCloudKitInventoryAdapter().scan(selectedEnvironment: environment)
+      switch scan {
+      case .environmentMismatch:
+        legacyCloudKitStatus = SettingsLegacyCloudKitInventoryDisplay.environmentMismatch
+      case .inventory(let result):
+        legacyCloudKitStatus = SettingsLegacyCloudKitInventoryDisplay.summary(result, environment: environment)
+      }
+      isScanningLegacyCloudKit = false
+    }
   }
 
   private func sourceCount(_ inventory: ShuffleNoteSyncMigrationInventory?, tombstones: Bool = false) -> String {
@@ -110,11 +130,28 @@ struct SettingsModalView: View {
           Text("이전 자료 점검")
             .font(.subheadline.weight(.semibold))
 
+          Picker("CloudKit 환경", selection: $legacyCloudKitEnvironment) {
+            Text("선택 필요").tag(nil as LegacyCloudKitMigrationInventorySource.Environment?)
+            Text("Development").tag(LegacyCloudKitMigrationInventorySource.Environment.development as LegacyCloudKitMigrationInventorySource.Environment?)
+            Text("Production").tag(LegacyCloudKitMigrationInventorySource.Environment.production as LegacyCloudKitMigrationInventorySource.Environment?)
+          }
+          .pickerStyle(.segmented)
+          .disabled(isScanningLegacyCloudKit)
+          .accessibilityLabel("이전 CloudKit 자료 환경 선택")
+
           Button(action: scanMigrationInventory) {
             Label("이전 자료 점검", systemImage: "doc.text.magnifyingglass")
           }
           .accessibilityLabel("이전 자료 점검 시작")
-          .accessibilityHint("로컬 노트와 iCloud Drive 자료를 읽고 요약만 표시합니다.")
+          .accessibilityHint("로컬 노트, iCloud Drive 자료와 선택한 CloudKit 환경을 읽고 요약만 표시합니다.")
+          .disabled(isScanningLegacyCloudKit)
+
+          if let legacyCloudKitStatus {
+            Text(legacyCloudKitStatus)
+              .font(.caption)
+              .foregroundStyle(legacyCloudKitStatus.contains("점검 완료") || legacyCloudKitStatus.contains("없습니다") ? Color.secondary : Color.orange)
+              .accessibilityLabel(legacyCloudKitStatus)
+          }
 
           if let inventoryStatus {
             Text(inventoryStatus)
