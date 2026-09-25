@@ -168,6 +168,10 @@ public enum ShuffleNoteSyncRepositoryError: Error, Equatable {
   case invalidOutboxAttempt
   case conflictingInboxPageReplay
   case malformedRemoteDocument(String)
+  case migrationFingerprintChanged
+  case migrationApprovalRequired
+  case migrationInvalidTransition
+  case migrationItemMissing
 }
 
 /// SQLite-backed local-first SyncCore persistence. Existing application tables
@@ -262,6 +266,26 @@ public final class ShuffleNoteSyncRepository: @unchecked Sendable {
         scope_key TEXT NOT NULL, page_id TEXT NOT NULL, document_id TEXT NOT NULL,
         reason TEXT NOT NULL, wire_bytes BLOB NOT NULL,
         PRIMARY KEY(scope_key, page_id, document_id)
+      );
+      CREATE TABLE IF NOT EXISTS sn_sync_migration_runs (
+        scope_key TEXT NOT NULL, migration_id TEXT NOT NULL,
+        source_kind TEXT NOT NULL, source_inventory_fingerprint TEXT NOT NULL,
+        state TEXT NOT NULL, attempt_count INTEGER NOT NULL DEFAULT 0,
+        failure_message TEXT, approval_marker TEXT,
+        created_at REAL NOT NULL, updated_at REAL NOT NULL,
+        last_transition_at REAL NOT NULL, retry_after_at REAL,
+        PRIMARY KEY(scope_key, migration_id)
+      );
+      CREATE TABLE IF NOT EXISTS sn_sync_migration_items (
+        scope_key TEXT NOT NULL, migration_id TEXT NOT NULL,
+        document_id TEXT NOT NULL, source_payload_hash TEXT NOT NULL,
+        source_inventory_fingerprint TEXT NOT NULL,
+        tombstone INTEGER NOT NULL, state TEXT NOT NULL,
+        attempt_count INTEGER NOT NULL DEFAULT 0,
+        failure_message TEXT, created_at REAL NOT NULL,
+        updated_at REAL NOT NULL, last_transition_at REAL NOT NULL,
+        retry_after_at REAL,
+        PRIMARY KEY(scope_key, migration_id, document_id, source_payload_hash)
       );
       """)
     try addColumnIfMissing(table: "sn_sync_documents", name: "seed_source_hash", definition: "TEXT")
@@ -590,6 +614,143 @@ public final class ShuffleNoteSyncRepository: @unchecked Sendable {
     }
   }
 
+  @discardableResult
+  public func beginMigrationLedger(
+    scope: ShuffleNoteSyncScope,
+    migrationID: String,
+    sourceKind: String,
+    sourceInventoryFingerprint: String,
+    items: [ShuffleNoteSyncMigrationSourceItem]
+  ) throws -> ShuffleNoteSyncMigrationLedger {
+    guard !migrationID.isEmpty, !sourceKind.isEmpty, !sourceInventoryFingerprint.isEmpty else {
+      throw ShuffleNoteSyncRepositoryError.sqlite("migration identity and source fingerprint must not be empty")
+    }
+    for item in items where item.documentID.isEmpty || item.sourcePayloadHash.isEmpty {
+      throw ShuffleNoteSyncRepositoryError.sqlite("migration item identity must not be empty")
+    }
+    return try locked {
+      try transaction {
+        if let existing = try fetchMigrationRun(scope: scope, migrationID: migrationID) {
+          guard existing.sourceInventoryFingerprint == sourceInventoryFingerprint else {
+            throw ShuffleNoteSyncRepositoryError.migrationFingerprintChanged
+          }
+          guard existing.sourceKind == sourceKind else {
+            throw ShuffleNoteSyncRepositoryError.migrationInvalidTransition
+          }
+        } else {
+          let now = Date().timeIntervalSince1970
+          let insert = try statement("""
+            INSERT INTO sn_sync_migration_runs(scope_key,migration_id,source_kind,source_inventory_fingerprint,state,created_at,updated_at,last_transition_at)
+            VALUES(?,?,?,?,?,?,?,?)
+            """)
+          try insert.bind(scope.key, at: 1); try insert.bind(migrationID, at: 2)
+          try insert.bind(sourceKind, at: 3); try insert.bind(sourceInventoryFingerprint, at: 4)
+          try insert.bind(ShuffleNoteSyncMigrationRunState.inventoryRecorded.rawValue, at: 5)
+          try insert.bind(now, at: 6); try insert.bind(now, at: 7); try insert.bind(now, at: 8)
+          try insert.done()
+        }
+        for item in items {
+          if let existing = try fetchMigrationItem(scope: scope, migrationID: migrationID, documentID: item.documentID, sourcePayloadHash: item.sourcePayloadHash) {
+            guard existing.sourceInventoryFingerprint == sourceInventoryFingerprint,
+                  existing.isTombstone == item.isTombstone else {
+              throw ShuffleNoteSyncRepositoryError.migrationFingerprintChanged
+            }
+          } else {
+            let now = Date().timeIntervalSince1970
+            let insert = try statement("""
+              INSERT INTO sn_sync_migration_items(scope_key,migration_id,document_id,source_payload_hash,source_inventory_fingerprint,tombstone,state,created_at,updated_at,last_transition_at)
+              VALUES(?,?,?,?,?,?,?,?,?,?)
+              """)
+            try insert.bind(scope.key, at: 1); try insert.bind(migrationID, at: 2)
+            try insert.bind(item.documentID, at: 3); try insert.bind(item.sourcePayloadHash, at: 4)
+            try insert.bind(sourceInventoryFingerprint, at: 5)
+            try insert.bind(item.isTombstone ? Int64(1) : 0, at: 6)
+            try insert.bind(ShuffleNoteSyncMigrationItemState.inventoried.rawValue, at: 7)
+            try insert.bind(now, at: 8); try insert.bind(now, at: 9); try insert.bind(now, at: 10)
+            try insert.done()
+          }
+        }
+        return try migrationLedgerInTransaction(scope: scope, migrationID: migrationID)
+      }
+    }
+  }
+
+  public func migrationLedger(scope: ShuffleNoteSyncScope, migrationID: String) throws -> ShuffleNoteSyncMigrationLedger {
+    try locked { try migrationLedgerInTransaction(scope: scope, migrationID: migrationID) }
+  }
+
+  @discardableResult
+  public func transitionMigrationRun(
+    scope: ShuffleNoteSyncScope,
+    migrationID: String,
+    to state: ShuffleNoteSyncMigrationRunState,
+    failureMessage: String? = nil,
+    retryAfter: Date? = nil,
+    authorization: ShuffleNoteSyncMigrationAuthorization? = nil
+  ) throws -> ShuffleNoteSyncMigrationRun {
+    guard !state.requiresExplicitAuthorization || authorization != nil else {
+      throw ShuffleNoteSyncRepositoryError.migrationApprovalRequired
+    }
+    return try locked {
+      try transaction {
+        let current = try fetchMigrationRun(scope: scope, migrationID: migrationID) ?? { throw ShuffleNoteSyncRepositoryError.missingDocument }()
+        guard migrationRunCanTransition(from: current.state, to: state) else {
+          throw ShuffleNoteSyncRepositoryError.migrationInvalidTransition
+        }
+        let now = Date().timeIntervalSince1970
+        let update = try statement("""
+          UPDATE sn_sync_migration_runs
+          SET state=?, attempt_count=attempt_count+1, failure_message=?, approval_marker=COALESCE(?,approval_marker),
+              updated_at=?, last_transition_at=?, retry_after_at=?
+          WHERE scope_key=? AND migration_id=?
+          """)
+        try update.bind(state.rawValue, at: 1); try update.bind(failureMessage, at: 2)
+        try update.bind(authorization?.approvedBy, at: 3)
+        try update.bind(now, at: 4); try update.bind(now, at: 5); try update.bind(retryAfter?.timeIntervalSince1970, at: 6)
+        try update.bind(scope.key, at: 7); try update.bind(migrationID, at: 8)
+        try update.done()
+        return try fetchMigrationRun(scope: scope, migrationID: migrationID)!
+      }
+    }
+  }
+
+  @discardableResult
+  public func transitionMigrationItem(
+    scope: ShuffleNoteSyncScope,
+    migrationID: String,
+    documentID: String,
+    sourcePayloadHash: String,
+    to state: ShuffleNoteSyncMigrationItemState,
+    failureMessage: String? = nil,
+    retryAfter: Date? = nil,
+    authorization: ShuffleNoteSyncMigrationAuthorization? = nil
+  ) throws -> ShuffleNoteSyncMigrationItem {
+    guard !state.requiresExplicitAuthorization || authorization != nil else {
+      throw ShuffleNoteSyncRepositoryError.migrationApprovalRequired
+    }
+    return try locked {
+      try transaction {
+        let current = try fetchMigrationItem(scope: scope, migrationID: migrationID, documentID: documentID, sourcePayloadHash: sourcePayloadHash) ?? { throw ShuffleNoteSyncRepositoryError.migrationItemMissing }()
+        guard migrationItemCanTransition(from: current.state, to: state) else {
+          throw ShuffleNoteSyncRepositoryError.migrationInvalidTransition
+        }
+        let now = Date().timeIntervalSince1970
+        let update = try statement("""
+          UPDATE sn_sync_migration_items
+          SET state=?, attempt_count=attempt_count+1, failure_message=?,
+              updated_at=?, last_transition_at=?, retry_after_at=?
+          WHERE scope_key=? AND migration_id=? AND document_id=? AND source_payload_hash=?
+          """)
+        try update.bind(state.rawValue, at: 1); try update.bind(failureMessage, at: 2)
+        try update.bind(now, at: 3); try update.bind(now, at: 4); try update.bind(retryAfter?.timeIntervalSince1970, at: 5)
+        try update.bind(scope.key, at: 6); try update.bind(migrationID, at: 7)
+        try update.bind(documentID, at: 8); try update.bind(sourcePayloadHash, at: 9)
+        try update.done()
+        return try fetchMigrationItem(scope: scope, migrationID: migrationID, documentID: documentID, sourcePayloadHash: sourcePayloadHash)!
+      }
+    }
+  }
+
   /// Stores the complete page and advances its opaque token in one transaction.
   /// Payloads are decoded before the transaction, so malformed pages cannot move it.
   public func persistInboxPage(scope: ShuffleNoteSyncScope, pageID: String, accountEpoch: Int64, records: [ShuffleNoteSyncInboxRecord], nextToken: Data?) throws {
@@ -858,6 +1019,132 @@ public final class ShuffleNoteSyncRepository: @unchecked Sendable {
     return .init(scope: scope, id: id, automergeBytes: s.data(at: 0)!, text: s.string(at: 1)!, localGeneration: s.int64(at: 2), sentGeneration: s.int64(at: 3), isTombstone: s.int64(at: 4) != 0, serverSystemFields: s.data(at: 5), seedSourceHash: s.string(at: 6), seedHeads: s.data(at: 7))
   }
 
+  private func migrationLedgerInTransaction(scope: ShuffleNoteSyncScope, migrationID: String) throws -> ShuffleNoteSyncMigrationLedger {
+    guard let run = try fetchMigrationRun(scope: scope, migrationID: migrationID) else {
+      throw ShuffleNoteSyncRepositoryError.missingDocument
+    }
+    let query = try statement("""
+      SELECT document_id,source_payload_hash,source_inventory_fingerprint,tombstone,state,attempt_count,
+             failure_message,created_at,updated_at,last_transition_at,retry_after_at
+      FROM sn_sync_migration_items
+      WHERE scope_key=? AND migration_id=?
+      ORDER BY document_id,source_payload_hash
+      """)
+    try query.bind(scope.key, at: 1); try query.bind(migrationID, at: 2)
+    var items: [ShuffleNoteSyncMigrationItem] = []
+    while try query.stepRow() {
+      guard let state = ShuffleNoteSyncMigrationItemState(rawValue: query.string(at: 4)!) else {
+        throw ShuffleNoteSyncRepositoryError.sqlite("unknown migration item state")
+      }
+      items.append(.init(
+        migrationID: migrationID,
+        documentID: query.string(at: 0)!,
+        sourcePayloadHash: query.string(at: 1)!,
+        sourceInventoryFingerprint: query.string(at: 2)!,
+        isTombstone: query.int64(at: 3) != 0,
+        state: state,
+        attemptCount: query.int64(at: 5),
+        failureMessage: query.string(at: 6),
+        createdAt: Date(timeIntervalSince1970: query.double(at: 7)),
+        updatedAt: Date(timeIntervalSince1970: query.double(at: 8)),
+        lastTransitionAt: Date(timeIntervalSince1970: query.double(at: 9)),
+        retryAfter: query.optionalDouble(at: 10).map { Date(timeIntervalSince1970: $0) }
+      ))
+    }
+    return .init(run: run, items: items)
+  }
+
+  private func fetchMigrationRun(scope: ShuffleNoteSyncScope, migrationID: String) throws -> ShuffleNoteSyncMigrationRun? {
+    let query = try statement("""
+      SELECT source_kind,source_inventory_fingerprint,state,attempt_count,failure_message,
+             approval_marker,created_at,updated_at,last_transition_at,retry_after_at
+      FROM sn_sync_migration_runs
+      WHERE scope_key=? AND migration_id=?
+      """)
+    try query.bind(scope.key, at: 1); try query.bind(migrationID, at: 2)
+    guard try query.stepRow() else { return nil }
+    guard let state = ShuffleNoteSyncMigrationRunState(rawValue: query.string(at: 2)!) else {
+      throw ShuffleNoteSyncRepositoryError.sqlite("unknown migration run state")
+    }
+    return .init(
+      scope: scope,
+      migrationID: migrationID,
+      sourceKind: query.string(at: 0)!,
+      sourceInventoryFingerprint: query.string(at: 1)!,
+      state: state,
+      attemptCount: query.int64(at: 3),
+      failureMessage: query.string(at: 4),
+      createdAt: Date(timeIntervalSince1970: query.double(at: 6)),
+      updatedAt: Date(timeIntervalSince1970: query.double(at: 7)),
+      lastTransitionAt: Date(timeIntervalSince1970: query.double(at: 8)),
+      retryAfter: query.optionalDouble(at: 9).map { Date(timeIntervalSince1970: $0) },
+      approvalMarker: query.string(at: 5)
+    )
+  }
+
+  private func fetchMigrationItem(scope: ShuffleNoteSyncScope, migrationID: String, documentID: String, sourcePayloadHash: String) throws -> ShuffleNoteSyncMigrationItem? {
+    let query = try statement("""
+      SELECT source_inventory_fingerprint,tombstone,state,attempt_count,failure_message,
+             created_at,updated_at,last_transition_at,retry_after_at
+      FROM sn_sync_migration_items
+      WHERE scope_key=? AND migration_id=? AND document_id=? AND source_payload_hash=?
+      """)
+    try query.bind(scope.key, at: 1); try query.bind(migrationID, at: 2)
+    try query.bind(documentID, at: 3); try query.bind(sourcePayloadHash, at: 4)
+    guard try query.stepRow() else { return nil }
+    guard let state = ShuffleNoteSyncMigrationItemState(rawValue: query.string(at: 2)!) else {
+      throw ShuffleNoteSyncRepositoryError.sqlite("unknown migration item state")
+    }
+    return .init(
+      migrationID: migrationID,
+      documentID: documentID,
+      sourcePayloadHash: sourcePayloadHash,
+      sourceInventoryFingerprint: query.string(at: 0)!,
+      isTombstone: query.int64(at: 1) != 0,
+      state: state,
+      attemptCount: query.int64(at: 3),
+      failureMessage: query.string(at: 4),
+      createdAt: Date(timeIntervalSince1970: query.double(at: 5)),
+      updatedAt: Date(timeIntervalSince1970: query.double(at: 6)),
+      lastTransitionAt: Date(timeIntervalSince1970: query.double(at: 7)),
+      retryAfter: query.optionalDouble(at: 8).map { Date(timeIntervalSince1970: $0) }
+    )
+  }
+
+  private func migrationRunCanTransition(from current: ShuffleNoteSyncMigrationRunState, to next: ShuffleNoteSyncMigrationRunState) -> Bool {
+    if current == next { return true }
+    switch (current, next) {
+    case (.inventoryRecorded, .awaitingApproval),
+         (.awaitingApproval, .importing),
+         (.importing, .completed),
+         (.inventoryRecorded, .failed),
+         (.awaitingApproval, .failed),
+         (.importing, .failed),
+         (.failed, .awaitingApproval):
+      return true
+    default:
+      return false
+    }
+  }
+
+  private func migrationItemCanTransition(from current: ShuffleNoteSyncMigrationItemState, to next: ShuffleNoteSyncMigrationItemState) -> Bool {
+    if current == next { return true }
+    switch (current, next) {
+    case (.inventoried, .ready),
+         (.ready, .importing),
+         (.importing, .completed),
+         (.inventoried, .skipped),
+         (.ready, .skipped),
+         (.inventoried, .failed),
+         (.ready, .failed),
+         (.importing, .failed),
+         (.failed, .ready):
+      return true
+    default:
+      return false
+    }
+  }
+
   private func updateDocument(scope: ShuffleNoteSyncScope, id: String, bytes: Data, text: String, generation: Int64, sentGeneration: Int64, tombstone: Bool, serverFields: Data?, seedSourceHash: String?, seedHeads: Data?, insertIfMissing: Bool = false) throws {
     let sql = insertIfMissing
       ? "INSERT INTO sn_sync_documents(scope_key,document_id,automerge,projection,local_generation,sent_generation,tombstone,server_fields,seed_source_hash,seed_heads) VALUES(?,?,?,?,?,?,?,?,?,?) ON CONFLICT(scope_key,document_id) DO UPDATE SET automerge=excluded.automerge,projection=excluded.projection,local_generation=excluded.local_generation,sent_generation=excluded.sent_generation,tombstone=excluded.tombstone,server_fields=excluded.server_fields,seed_source_hash=excluded.seed_source_hash,seed_heads=excluded.seed_heads"
@@ -990,6 +1277,10 @@ private final class SQLiteStatement {
   }
   func bind(_ value: Int64, at index: Int32) throws { try check(sqlite3_bind_int64(handle, index, value)) }
   func bind(_ value: Double, at index: Int32) throws { try check(sqlite3_bind_double(handle, index, value)) }
+  func bind(_ value: Double?, at index: Int32) throws {
+    guard let value else { try check(sqlite3_bind_null(handle, index)); return }
+    try bind(value, at: index)
+  }
   func bind(_ value: Data?, at index: Int32) throws {
     guard let value else { try check(sqlite3_bind_null(handle, index)); return }
     if value.isEmpty { try check(sqlite3_bind_zeroblob(handle, index, 0)); return }
@@ -1006,6 +1297,11 @@ private final class SQLiteStatement {
   func done() throws { guard try !stepRow() else { throw ShuffleNoteSyncRepositoryError.sqlite("unexpected row") } }
   func string(at index: Int32) -> String? { guard let value = sqlite3_column_text(handle,index) else { return nil }; return String(cString:value) }
   func int64(at index: Int32) -> Int64 { sqlite3_column_int64(handle,index) }
+  func double(at index: Int32) -> Double { sqlite3_column_double(handle,index) }
+  func optionalDouble(at index: Int32) -> Double? {
+    guard sqlite3_column_type(handle,index) != SQLITE_NULL else { return nil }
+    return sqlite3_column_double(handle,index)
+  }
   func data(at index: Int32) -> Data? {
     guard sqlite3_column_type(handle,index) != SQLITE_NULL else { return nil }
     let count = Int(sqlite3_column_bytes(handle,index))
