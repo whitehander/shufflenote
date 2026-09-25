@@ -19,6 +19,15 @@ final class CloudDriveNoteSyncService: CloudNoteSyncService, @unchecked Sendable
     )
   }
 
+  static func migrationNotesURL(fileManager: FileManager = .default) -> URL? {
+    guard let rootURL = fileManager.url(forUbiquityContainerIdentifier: nil) else {
+      return nil
+    }
+    return rootURL
+      .appendingPathComponent("Documents", isDirectory: true)
+      .appendingPathComponent("Notes", isDirectory: true)
+  }
+
   func syncNotes(
     localNotes: [CloudNoteSnapshot],
     deletedNotes: [DeletedNoteMarker]

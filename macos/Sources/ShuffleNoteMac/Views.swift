@@ -92,6 +92,7 @@ struct OrganizerView: View {
   var body: some View {
     HStack(spacing: 0) {
       NoteListPane(
+        store: store,
         notes: filteredNotes,
         selectedNoteID: selectedNoteID,
         focusNonce: noteListFocusNonce,
@@ -285,6 +286,7 @@ struct OrganizerView: View {
 }
 
 struct NoteListPane: View {
+  @ObservedObject var store: NoteStore
   let notes: [Note]
   let selectedNoteID: String?
   let focusNonce: Int
@@ -344,6 +346,7 @@ struct NoteListPane: View {
       Divider()
 
       NoteListBottomBar(
+        store: store,
         presentation: presentation,
         settingsVisible: $settingsVisible,
         preferences: preferences,
@@ -386,6 +389,7 @@ struct NoteListToolbar: View {
 }
 
 struct NoteListBottomBar: View {
+  @ObservedObject var store: NoteStore
   let presentation: ScratchBoardPresentation
   @Binding var settingsVisible: Bool
   @ObservedObject var preferences: AppPreferences
@@ -418,7 +422,7 @@ struct NoteListBottomBar: View {
       }
       .buttonStyle(ToolbarIconButtonStyle())
       .sheet(isPresented: $settingsVisible) {
-        SettingsModalView(preferences: preferences, cloudSyncController: cloudSyncController)
+        SettingsModalView(store: store, preferences: preferences, cloudSyncController: cloudSyncController)
           .frame(width: 440)
       }
       .help("설정")

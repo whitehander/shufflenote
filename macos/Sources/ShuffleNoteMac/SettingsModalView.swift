@@ -2,9 +2,49 @@ import SwiftUI
 import ShuffleNoteSyncCore
 
 struct SettingsModalView: View {
+  @ObservedObject var store: NoteStore
   @ObservedObject var preferences: AppPreferences
   @ObservedObject var cloudSyncController: CloudSyncController
   @Environment(\.dismiss) private var dismiss
+  @State private var inventoryReport: MigrationInventoryScanResult?
+  @State private var inventoryStatus: String?
+
+  private var inventoryCounts: [(String, Int)] {
+    guard let inventoryReport else { return [] }
+    let classifications: [(MigrationInventoryClassification, String)] = [
+      (.exactMatch, "일치"), (.missingFromDrive, "Drive에 없음"),
+      (.missingFromLocal, "로컬에 없음"), (.conflict, "내용 충돌"),
+      (.localDeletion, "로컬 삭제 표시"), (.driveDeletion, "Drive 삭제 표시")
+    ]
+    return classifications.map { classification, label in
+      (label, inventoryReport.comparisons.filter { $0.classification == classification }.count)
+    }
+  }
+
+  private func scanMigrationInventory() {
+    guard let driveURL = CloudDriveNoteSyncService.migrationNotesURL() else {
+      inventoryReport = nil
+      inventoryStatus = "점검 미완료: iCloud Drive 위치를 사용할 수 없습니다."
+      return
+    }
+    let result = MigrationInventoryService().scan(
+      localNotes: store.cloudNoteSnapshots(),
+      deletedNotes: store.deletedNoteMarkers(),
+      driveNotesURL: driveURL
+    )
+    inventoryReport = result
+    inventoryStatus = result.localInventory != nil && result.driveInventory != nil
+      ? "점검 완료: 요약만 표시합니다. 노트 본문은 표시하지 않습니다."
+      : "점검 미완료: 일부 자료를 읽을 수 없거나 확인이 필요합니다."
+  }
+
+  private func sourceCount(_ inventory: ShuffleNoteSyncMigrationInventory?, tombstones: Bool = false) -> String {
+    guard let inventory else { return "확인 불가" }
+    let count = tombstones
+      ? inventory.items.filter(\.isTombstone).count
+      : inventory.items.filter { !$0.isTombstone }.count
+    return "\(count)개"
+  }
 
   private var syncStatusText: String {
     if !ShuffleNoteSyncMigrationSafety.cloudSyncApproved {
@@ -29,102 +69,143 @@ struct SettingsModalView: View {
   }
 
   var body: some View {
-    VStack(alignment: .leading, spacing: 20) {
-      HStack {
-        Text("설정")
-          .font(.headline.weight(.bold))
-
-        Spacer()
-
-        Button {
-          dismiss()
-        } label: {
-          Image(systemName: "xmark")
-            .font(.system(size: 12, weight: .bold))
-        }
-        .buttonStyle(ToolbarIconButtonStyle())
-        .help("닫기")
-      }
-
-      AppearanceSettingsSection(preferences: preferences)
-
-      Divider()
-
-      VStack(alignment: .leading, spacing: 10) {
-        Text("전역 단축키")
-          .font(.subheadline.weight(.semibold))
-        HotKeySettingsRow(
-          title: "메인 윈도우 보기/가리기",
-          hotKey: $preferences.showMainWindowHotKey
-        )
-        HotKeySettingsRow(
-          title: "빠른 입력 창 토글 및 포커스",
-          hotKey: $preferences.toggleQuickInputHotKey
-        )
-      }
-
-      Divider()
-
-      VStack(alignment: .leading, spacing: 12) {
-        Text("iCloud 동기화")
-          .font(.subheadline.weight(.semibold))
-
-        Toggle("iCloud 동기화", isOn: $preferences.iCloudSyncEnabled)
-          .toggleStyle(.switch)
-          .disabled(!ShuffleNoteSyncMigrationSafety.cloudSyncApproved)
-
-        HStack(spacing: 10) {
-          Label(syncStatusText, systemImage: preferences.iCloudSyncEnabled ? "icloud.fill" : "icloud.slash")
-            .font(.caption)
-            .foregroundStyle(cloudSyncController.lastError == nil ? Color.secondary : Color.red)
-            .lineLimit(2)
+    ScrollView {
+      VStack(alignment: .leading, spacing: 20) {
+        HStack {
+          Text("설정")
+            .font(.headline.weight(.bold))
 
           Spacer()
 
           Button {
-            cloudSyncController.syncNow()
+            dismiss()
           } label: {
-            Label("지금 동기화", systemImage: "arrow.triangle.2.circlepath")
+            Image(systemName: "xmark")
+              .font(.system(size: 12, weight: .bold))
           }
-          .disabled(!ShuffleNoteSyncMigrationSafety.cloudSyncApproved || !preferences.iCloudSyncEnabled || cloudSyncController.syncing)
+          .buttonStyle(ToolbarIconButtonStyle())
+          .help("닫기")
+        }
+
+        AppearanceSettingsSection(preferences: preferences)
+
+        Divider()
+
+        VStack(alignment: .leading, spacing: 10) {
+          Text("전역 단축키")
+            .font(.subheadline.weight(.semibold))
+          HotKeySettingsRow(
+            title: "메인 윈도우 보기/가리기",
+            hotKey: $preferences.showMainWindowHotKey
+          )
+          HotKeySettingsRow(
+            title: "빠른 입력 창 토글 및 포커스",
+            hotKey: $preferences.toggleQuickInputHotKey
+          )
+        }
+
+        Divider()
+
+        VStack(alignment: .leading, spacing: 10) {
+          Text("이전 자료 점검")
+            .font(.subheadline.weight(.semibold))
+
+          Button(action: scanMigrationInventory) {
+            Label("이전 자료 점검", systemImage: "doc.text.magnifyingglass")
+          }
+          .accessibilityLabel("이전 자료 점검 시작")
+          .accessibilityHint("로컬 노트와 iCloud Drive 자료를 읽고 요약만 표시합니다.")
+
+          if let inventoryStatus {
+            Text(inventoryStatus)
+              .font(.caption)
+              .foregroundStyle(inventoryReport?.localInventory != nil && inventoryReport?.driveInventory != nil ? Color.secondary : Color.orange)
+              .accessibilityLabel(inventoryStatus)
+          }
+
+          if let inventoryReport {
+            Text("로컬 노트 \(sourceCount(inventoryReport.localInventory)) · 로컬 삭제 표시 \(sourceCount(inventoryReport.localInventory, tombstones: true)) · Drive 노트 \(sourceCount(inventoryReport.driveInventory))")
+              .font(.caption)
+              .accessibilityLabel("로컬 노트 \(sourceCount(inventoryReport.localInventory)), 로컬 삭제 표시 \(sourceCount(inventoryReport.localInventory, tombstones: true)), iCloud Drive 노트 \(sourceCount(inventoryReport.driveInventory))")
+            ForEach(Array(inventoryCounts.enumerated()), id: \.offset) { _, entry in
+              Text("\(entry.0): \(entry.1)개")
+                .font(.caption)
+                .accessibilityLabel("\(entry.0) \(entry.1)개")
+            }
+            Text("확인 필요 항목: \(inventoryReport.blockers.count)개")
+              .font(.caption)
+              .accessibilityLabel("확인 필요 항목 \(inventoryReport.blockers.count)개")
+            if !inventoryReport.blockers.isEmpty {
+              Text("일부 항목을 분류할 수 없습니다. 점검 결과가 불완전합니다.")
+                .font(.caption)
+                .foregroundStyle(.orange)
+            }
+          }
+        }
+
+        Divider()
+
+        VStack(alignment: .leading, spacing: 12) {
+          Text("iCloud 동기화")
+            .font(.subheadline.weight(.semibold))
+
+          Toggle("iCloud 동기화", isOn: $preferences.iCloudSyncEnabled)
+            .toggleStyle(.switch)
+            .disabled(!ShuffleNoteSyncMigrationSafety.cloudSyncApproved)
+
+          HStack(spacing: 10) {
+            Label(syncStatusText, systemImage: preferences.iCloudSyncEnabled ? "icloud.fill" : "icloud.slash")
+              .font(.caption)
+              .foregroundStyle(cloudSyncController.lastError == nil ? Color.secondary : Color.red)
+              .lineLimit(2)
+
+            Spacer()
+
+            Button {
+              cloudSyncController.syncNow()
+            } label: {
+              Label("지금 동기화", systemImage: "arrow.triangle.2.circlepath")
+            }
+            .disabled(!ShuffleNoteSyncMigrationSafety.cloudSyncApproved || !preferences.iCloudSyncEnabled || cloudSyncController.syncing)
+          }
+        }
+
+        Divider()
+
+        VStack(alignment: .leading, spacing: 12) {
+          Text("시스템")
+            .font(.subheadline.weight(.semibold))
+
+          Toggle("로그인 시 자동 실행", isOn: $preferences.launchAtLoginEnabled)
+            .toggleStyle(.switch)
+
+          Toggle("자동 실행 때 메인 윈도우 표시", isOn: $preferences.showMainWindowAtLoginLaunch)
+            .toggleStyle(.switch)
+            .disabled(!preferences.launchAtLoginEnabled)
+        }
+
+        Divider()
+
+        VStack(alignment: .leading, spacing: 12) {
+          Text("빠른 입력 닫기 동작")
+            .font(.subheadline.weight(.semibold))
+
+          Picker("다시 눌렀을 때", selection: $preferences.quickCloseMode) {
+            ForEach(QuickCloseMode.allCases) { mode in
+              Text(mode.label).tag(mode)
+            }
+          }
+          .pickerStyle(.radioGroup)
+
+          Text(preferences.quickCloseMode.description)
+            .font(.caption)
+            .foregroundStyle(.secondary)
+
+          DelayInputRow(preferences: preferences)
         }
       }
-
-      Divider()
-
-      VStack(alignment: .leading, spacing: 12) {
-        Text("시스템")
-          .font(.subheadline.weight(.semibold))
-
-        Toggle("로그인 시 자동 실행", isOn: $preferences.launchAtLoginEnabled)
-          .toggleStyle(.switch)
-
-        Toggle("자동 실행 때 메인 윈도우 표시", isOn: $preferences.showMainWindowAtLoginLaunch)
-          .toggleStyle(.switch)
-          .disabled(!preferences.launchAtLoginEnabled)
-      }
-
-      Divider()
-
-      VStack(alignment: .leading, spacing: 12) {
-        Text("빠른 입력 닫기 동작")
-          .font(.subheadline.weight(.semibold))
-
-        Picker("다시 눌렀을 때", selection: $preferences.quickCloseMode) {
-          ForEach(QuickCloseMode.allCases) { mode in
-            Text(mode.label).tag(mode)
-          }
-        }
-        .pickerStyle(.radioGroup)
-
-        Text(preferences.quickCloseMode.description)
-          .font(.caption)
-          .foregroundStyle(.secondary)
-
-        DelayInputRow(preferences: preferences)
-      }
+      .padding(22)
     }
-    .padding(22)
     .preferredColorScheme(preferences.preferredAppearance.colorScheme)
   }
 }

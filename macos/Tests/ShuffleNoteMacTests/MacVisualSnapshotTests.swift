@@ -41,6 +41,7 @@ final class MacVisualSnapshotTests: XCTestCase {
     let image = try render(
       HStack(spacing: 0) {
         NoteListPane(
+          store: store,
           notes: notes,
           selectedNoteID: selectedNote.id,
           focusNonce: 0,
