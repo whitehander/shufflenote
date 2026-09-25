@@ -1,7 +1,7 @@
 # 폰–맥 iCloud 전용 양방향 동기화 계획
 
 - 개정일: 2026-09-25
-- 상태: **구현 진행 중. P0/P1/P1a/P2/P3 및 P4/P5 로컬 연결 검증을 진행했다. P6는 계정/운영 서명 확인이 남았고, P7 seed admission·durable journal·metadata·restartable ledger, 검증된 source inventory 지문, Mac 로컬/Drive read-only inventory scanner를 부분 구현했다. Scanner 실행/ledger 저장/importer/UI는 아직 통합되지 않았으며, 전체 migration protocol 완성과 사용자의 이전 승인 전까지 모든 앱의 CloudKit 동기화는 차단한다.**
+- 상태: **구현 진행 중. P0/P1/P1a/P2/P3 및 P4/P5 로컬 연결 검증을 진행했다. P6는 계정/운영 서명 확인이 남았고, P7 seed admission·durable journal·metadata·restartable ledger, 검증된 source inventory 지문, Mac 로컬/Drive read-only inventory scanner와 수동 body-free UI를 부분 구현했다. Mac UI에서 스캐너를 실행할 수 있지만 실제 사용자 자료 점검, ledger 기록, importer, iOS inventory UI/CloudKit inventory는 미완료다. 전체 migration protocol 완성과 별도 사용자 승인 전까지 모든 앱의 CloudKit 동기화는 차단한다.**
 - 이 개정판은 이전 WebSocket/자체 서버 계획을 대체한다. 후속 구현 담당은 Luna 모델 에이전트다.
 - 사용자 확정 조건: 운영 서버 없이 로컬 저장소와 사용자의 iCloud 계정만 이용한다. 짧은 지연을 허용하며 문자 추가/수정/삭제, 본문 비우기, 문서 생성/삭제가 양방향으로 정확히 수렴해야 한다.
 - 2026-09-25 테스트 환경 결정: 이후 iOS 검증은 iPhone 실기기 대신 iOS Simulator만 사용한다. 시뮬레이터 통과는 실제 iPhone의 키보드·백그라운드 전달 동작까지 입증하지 않는 것으로 기록한다.
@@ -198,7 +198,7 @@ Mac 본창/빠른 입력 → 공통 Swift SyncCore → Mac SQLite
 
 ## 9. Luna 구현 단계와 파일 소유권
 
-각 단계는 구현 → 관련 검증 → 실제 diff 검토 → 집중 커밋 → 인계 기록 순서다. **P0, P1 기술 기반, P1a 편집기 gate, P2 SQLite core, P3 CloudKit transport core는 완료했다. P4/P5 앱 연결과 로컬 검증은 진행했으나 사용자 데이터로 iCloud 수렴은 미검증이다. P6 계정/운영 서명은 진행 중이며, P7 seed admission 보호, durable journal, CloudKit seed metadata transport, restartable local ledger, 검증된 inventory fingerprint, Mac 로컬/Drive read-only inventory scanner와 전역 CloudKit hold gate를 부분 구현했다.** Scanner는 아직 앱에서 호출되지 않고 ledger 저장 및 importer 연결도 없다. P7 migration protocol/import integration, legacy CloudKit source inventory, seed-history admission/recovery proof, P8 실제 iCloud 송수신, P9 기본 경로 전환은 미완료다. 기존 계획의 서버/인증 backend 단계는 폐기됐다.
+각 단계는 구현 → 관련 검증 → 실제 diff 검토 → 집중 커밋 → 인계 기록 순서다. **P0, P1 기술 기반, P1a 편집기 gate, P2 SQLite core, P3 CloudKit transport core는 완료했다. P4/P5 앱 연결과 로컬 검증은 진행했으나 사용자 데이터로 iCloud 수렴은 미검증이다. P6 계정/운영 서명은 진행 중이며, P7 seed admission 보호, durable journal, CloudKit seed metadata transport, restartable local ledger, 검증된 inventory fingerprint, Mac 로컬/Drive read-only inventory scanner와 이를 수동 실행하는 body-free 설정 UI 및 전역 CloudKit hold gate를 부분 구현했다. UI/스캐너는 아직 ledger 저장 및 importer와 연결되지 않았고, 실제 사용자 자료 점검도 하지 않았다. P7 migration protocol/import integration, iOS 로컬 inventory 경로, legacy CloudKit source inventory, seed-history admission/recovery proof, P8 실제 iCloud 송수신, P9 기본 경로 전환은 미완료다. 기존 계획의 서버/인증 backend 단계는 폐기됐다.
 
 | 단계 | 소유 범위 | 완료 기준 |
 |---|---|---|
@@ -280,7 +280,7 @@ P1에서 CRDT 연결/문자 인덱스/IME/최소 OS가 실패하거나 큰 asset
 - 합성 SQLite에서 seed create/retry, 다른 원본 충돌 보존, tombstone 우선, conflict retry idempotency, 더 최신 merge 이후 replay 보호, migration ledger 재개/fingerprint/승인 gate/rollback, canonical inventory order/hash/validation, CloudKit metadata roundtrip/형식을 검증했다. SyncCore 56개 통과, macOS 58개 중 visual snapshot 1개 의도 제외 통과. `npm run typecheck`, `npm run test:icloud-drive`는 이 변경 세트에서 재실행하지 않았다. 최신 변경 포함 iPhone 17 Pro Max Simulator Release build/install/launch를 통과했고, 이후 iOS 테스트는 시뮬레이터만 사용한다.
 - `macos/scripts/build-app.sh`로 iCloud Development entitlement가 포함된 Mac Release 앱을 만들고 `/Applications/ShuffleNote.app` 번들만 교체했다. 서명 검증과 빌드/설치 실행 파일 SHA-256 일치를 확인하고 다시 실행했다. 설치 후 read-only SQLite 확인은 `integrity_check=ok`, notes 39, deleted_notes 0, SyncCore documents 40, unacked outbox 44, recovery 0이었다. Migration ledger에 사용자 자료를 기록하거나 CloudKit을 호출하지 않았다.
 - 로컬 Mac DB online backup을 만들고 integrity check를 통과시켰다. 비교 당시 DB에는 notes 39개, deleted_notes 0개, SyncCore documents 40개, 미승인 outbox 44개, recovery 0개가 있었다. iCloud Drive의 Markdown 39개를 본문 없이 SHA-256 manifest로 비교해 37개 일치와 2개 충돌(로컬 본문이 비어 있고 Drive 본문은 존재)을 확인했다. 시각 갱신 시각만으로 승자를 선택하지 않았고 어떤 데이터도 쓰거나 병합하지 않았다. 개인정보가 있는 backup/manifest는 앱 컨테이너의 `MigrationBackups` 아래에 보관하고 저장소에는 넣지 않았다. iPhone DB 및 기존 CloudKit zone은 이번 read-only inventory에서 다루지 못했다.
-- **P7 미완료:** Mac read-only scanner를 앱의 `NoteStore`/Drive 경로에서 실행할 명시적 inventory 및 body-free report 경로를 만들고, 결과를 durable ledger에 기록한다. iPhone Simulator 로컬 SQLite scanner와 legacy CloudKit zone의 읽기 전용 inventory도 추가한다. 이어 실제 per-item importer를 안전하게 연결하고, 서버 payload와 seed heads의 CRDT history 검증 및 승자 기준 journal 재생, 패자 원본+journal 전체 recovery, 실제 자료 dry-run 승인 UI를 마쳐야 한다. 현재 gate는 열면 안 된다. 실제 사용자 자료 이전은 전체 dry run을 먼저 제시하고 별도 승인을 받은 뒤에만 한다.
+- **P7 미완료:** Mac 설정의 수동 “이전 자료 점검”은 현재 `NoteStore` snapshot과 iCloud Drive Notes 경로를 읽어 body-free 요약을 표시하지만, 실제 사용자 자료를 아직 스캔하지 않았고 결과를 durable ledger에 기록하지 않는다. 이어 iOS Simulator용 로컬 SQLite scanner와 legacy CloudKit zone의 읽기 전용 inventory를 추가하고, 앱 DB 경로와 restartable ledger를 연결한다. 그 다음 per-item importer, 서버 payload와 seed heads의 CRDT history 검증, 승자 기준 journal 재생, 패자 원본+journal 전체 recovery, dry-run 승인 UI를 완성해야 한다. 현재 gate는 열면 안 된다. 실제 사용자 자료 이전은 전체 dry run을 먼저 제시하고 별도 승인을 받은 뒤에만 한다.
 
 ### 단계별 인계 문구
 
