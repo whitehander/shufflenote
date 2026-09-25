@@ -149,6 +149,23 @@ final class ShuffleNoteSyncRepositoryTests: XCTestCase {
     XCTAssertEqual(pendingSeeds.first(where: { $0.sourcePayloadHash == "hash-two" })?.state, .conflict)
   }
 
+  func testRepeatedSeedConflictDoesNotDuplicateRecoveryCopy() throws {
+    let fixture = try DatabaseFixture()
+    let repository = try ShuffleNoteSyncRepository(databaseURL: fixture.url)
+    let existing = try ShuffleNoteSyncDocument(actor: ShuffleNoteSyncActor("existing"), text: "kept")
+    let rejected = try ShuffleNoteSyncDocument(actor: ShuffleNoteSyncActor("rejected"), text: "recovery")
+    _ = try repository.admitSeed(scope: cloud, id: "repeat-conflict", automergeBytes: existing.save(), isTombstone: false, sourcePayloadHash: "existing-hash", context: "mac")
+
+    for _ in 0..<3 {
+      let result = try repository.admitSeed(scope: cloud, id: "repeat-conflict", automergeBytes: rejected.save(), isTombstone: false, sourcePayloadHash: "rejected-hash", context: "phone")
+      XCTAssertEqual(result.outcome, .conflict)
+    }
+
+    let recovery = try repository.recoveryItems(scope: cloud, documentID: "repeat-conflict")
+    XCTAssertEqual(recovery.filter { $0.reason == "seed-conflict-rejected-hash" }.count, 1)
+    XCTAssertEqual(try repository.storedDocument(scope: cloud, id: "repeat-conflict").text, "kept")
+  }
+
   func testDivergentDriveSeedPreservesLosingOriginalAsRecoveryWithoutMerging() throws {
     let fixture = try DatabaseFixture()
     let repository = try ShuffleNoteSyncRepository(databaseURL: fixture.url)
@@ -203,12 +220,29 @@ final class ShuffleNoteSyncRepositoryTests: XCTestCase {
     XCTAssertEqual(try reopened.pendingOutbox(scope: cloud).map(\.generation), [2])
   }
 
+  func testJournalReplayNeverOverwritesNewerMergedDocument() throws {
+    let fixture = try DatabaseFixture()
+    let repository = try ShuffleNoteSyncRepository(databaseURL: fixture.url)
+    _ = try repository.createDocument(scope: cloud, id: "journal-newer", text: "local base", context: "phone")
+    _ = try repository.editDocument(scope: cloud, id: "journal-newer", text: "local edit", context: "phone")
+    let remote = try ShuffleNoteSyncDocument(actor: ShuffleNoteSyncActor("remote-history"), text: "remote branch")
+    let merged = try repository.mergeDocument(scope: cloud, id: "journal-newer", automergeBytes: remote.save(), isTombstone: false, context: "mac")
+
+    let replayed = try repository.replayLocalEditJournal(scope: cloud, documentID: "journal-newer")
+
+    XCTAssertEqual(replayed.localGeneration, merged.localGeneration)
+    XCTAssertEqual(replayed.automergeBytes, merged.automergeBytes)
+    XCTAssertEqual(replayed.text, merged.text)
+  }
+
   func testSeedHeadMetadataSurvivesLocalReplayAndACK() throws {
     let fixture = try DatabaseFixture()
     let repository = try ShuffleNoteSyncRepository(databaseURL: fixture.url)
     let seed = try ShuffleNoteSyncDocument(actor: ShuffleNoteSyncActor("legacy-seed"), text: "metadata")
     _ = try repository.admitSeed(scope: cloud, id: "seed-metadata", automergeBytes: seed.save(), isTombstone: false, sourcePayloadHash: "hash-metadata", context: "phone")
     let originalHeads = try XCTUnwrap(try repository.storedDocument(scope: cloud, id: "seed-metadata").seedHeads)
+    XCTAssertEqual(originalHeads, seed.headData)
+    XCTAssertEqual(originalHeads.count, 32)
 
     _ = try repository.editDocument(scope: cloud, id: "seed-metadata", text: "metadata edited", context: "phone")
     let replayed = try repository.replayLocalEditJournal(scope: cloud, documentID: "seed-metadata")

@@ -362,7 +362,7 @@ public final class ShuffleNoteSyncRepository: @unchecked Sendable {
     } else {
       seedText = try decodedDocument(actor: actor, bytes: automergeBytes, id: id).text
     }
-    let seedHeads = try stableSeedHeads(sourcePayloadHash: sourcePayloadHash, automergeBytes: automergeBytes, isTombstone: isTombstone)
+    let seedHeads = try decodedDocument(actor: actor, bytes: automergeBytes, id: id).headData
 
     return try locked {
       try transaction {
@@ -398,7 +398,7 @@ public final class ShuffleNoteSyncRepository: @unchecked Sendable {
             return .init(outcome: .alreadyAdmitted, document: current)
           }
 
-          try insertRecovery(scope: scope, id: id, generation: 0, reason: "seed-conflict-\(sourcePayloadHash)", bytes: automergeBytes, text: seedText)
+          try insertRecoveryOnce(scope: scope, id: id, generation: 0, reason: "seed-conflict-\(sourcePayloadHash)", bytes: automergeBytes, text: seedText)
           try recordSeedPending(scope: scope, id: id, sourcePayloadHash: sourcePayloadHash, seedHeads: seedHeads,
                                 bytes: automergeBytes, text: seedText, tombstone: false, state: .conflict)
           return .init(outcome: .conflict, document: current)
@@ -804,6 +804,11 @@ public final class ShuffleNoteSyncRepository: @unchecked Sendable {
           throw ShuffleNoteSyncRepositoryError.missingDocument
         }
         let current = try fetchDocument(scope: scope, id: documentID)
+        // The journal is a recovery source for missing/older durable snapshots.
+        // Never roll back a document that has since advanced through remote apply.
+        if let current, current.localGeneration >= latest.generation {
+          return current
+        }
         try updateDocument(scope: scope, id: documentID, bytes: latest.automergeBytes, text: latest.text,
                            generation: latest.generation, sentGeneration: current?.sentGeneration ?? 0,
                            tombstone: latest.isTombstone, serverFields: current?.serverSystemFields,
@@ -881,6 +886,13 @@ public final class ShuffleNoteSyncRepository: @unchecked Sendable {
     try s.bind(scope.key, at: 1); try s.bind(id, at: 2); try s.bind(generation, at: 3); try s.bind(reason, at: 4); try s.bind(bytes, at: 5); try s.bind(text, at: 6); try s.bind(Date().timeIntervalSince1970, at: 7); try s.done()
   }
 
+  private func insertRecoveryOnce(scope: ShuffleNoteSyncScope, id: String, generation: Int64, reason: String, bytes: Data, text: String) throws {
+    let existing = try statement("SELECT 1 FROM sn_sync_recovery WHERE scope_key=? AND document_id=? AND reason=? AND automerge=? LIMIT 1")
+    try existing.bind(scope.key, at: 1); try existing.bind(id, at: 2); try existing.bind(reason, at: 3); try existing.bind(bytes, at: 4)
+    guard try !existing.stepRow() else { return }
+    try insertRecovery(scope: scope, id: id, generation: generation, reason: reason, bytes: bytes, text: text)
+  }
+
   private func recordSeedAdmission(scope: ShuffleNoteSyncScope, id: String, sourcePayloadHash: String, seedHeads: Data) throws {
     let s = try statement("INSERT OR IGNORE INTO sn_sync_seed_admissions(scope_key,document_id,source_payload_hash,seed_heads,admitted_at) VALUES(?,?,?,?,?)")
     try s.bind(scope.key, at: 1); try s.bind(id, at: 2); try s.bind(sourcePayloadHash, at: 3); try s.bind(seedHeads, at: 4); try s.bind(Date().timeIntervalSince1970, at: 5); try s.done()
@@ -913,16 +925,6 @@ public final class ShuffleNoteSyncRepository: @unchecked Sendable {
     try s.bind(scope.key, at: 1); try s.bind(id, at: 2); try s.bind(generation, at: 3); try s.bind(operation.rawValue, at: 4)
     try s.bind(bytes, at: 5); try s.bind(text, at: 6); try s.bind(tombstone ? Int64(1) : 0, at: 7)
     try s.bind(seedSourceHash, at: 8); try s.bind(seedHeads, at: 9); try s.bind(Date().timeIntervalSince1970, at: 10); try s.done()
-  }
-
-  private func stableSeedHeads(sourcePayloadHash: String, automergeBytes: Data, isTombstone: Bool) throws -> Data {
-    let object: [String: Any] = [
-      "format": "ShuffleNote.SeedHeads.v1",
-      "sourcePayloadHash": sourcePayloadHash,
-      "payloadHash": ShuffleNoteSyncCloudKitContract.sha256(automergeBytes),
-      "tombstone": isTombstone
-    ]
-    return try JSONSerialization.data(withJSONObject: object, options: [.sortedKeys])
   }
 
   private func acknowledgeAll(scope: ShuffleNoteSyncScope, id: String) throws {

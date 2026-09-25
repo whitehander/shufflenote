@@ -86,6 +86,12 @@ public struct ShuffleNoteSyncCloudRecord: Sendable, Equatable {
         throw ShuffleNoteSyncTransportError.invalidRecord("missing payload or hash mismatch")
       }
     }
+    if seedSourceHash != nil || seedHeads != nil {
+      guard let seedSourceHash, !seedSourceHash.isEmpty,
+            let seedHeads, !seedHeads.isEmpty, seedHeads.count.isMultiple(of: 32) else {
+        throw ShuffleNoteSyncTransportError.invalidRecord("incomplete or malformed seed metadata")
+      }
+    }
     return self
   }
 

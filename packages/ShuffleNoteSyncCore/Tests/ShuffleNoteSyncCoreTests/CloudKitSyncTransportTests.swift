@@ -229,7 +229,7 @@ final class CloudKitSyncTransportTests: XCTestCase {
 
   func testPortableCloudRecordSerializesSeedMetadata() throws {
     let payload = Data("seed payload".utf8)
-    let seedHeads = Data(#"{"format":"ShuffleNote.SeedHeads.v1"}"#.utf8)
+    let seedHeads = Data(repeating: 0xA1, count: 32)
     let record = ShuffleNoteSyncCloudRecord(documentID: "seed-cloud", isTombstone: false, payload: payload,
                                             payloadHash: ShuffleNoteSyncCloudKitContract.sha256(payload),
                                             systemFields: Data([0x01]), seedSourceHash: "source-hash",
@@ -237,6 +237,14 @@ final class CloudKitSyncTransportTests: XCTestCase {
     let valid = try record.validated()
     XCTAssertEqual(valid.seedSourceHash, "source-hash")
     XCTAssertEqual(valid.seedHeads, seedHeads)
+  }
+
+  func testPortableCloudRecordRejectsMalformedSeedHeadData() throws {
+    let payload = Data("seed payload".utf8)
+    let malformed = ShuffleNoteSyncCloudRecord(documentID: "bad-seed-cloud", isTombstone: false, payload: payload,
+                                               payloadHash: ShuffleNoteSyncCloudKitContract.sha256(payload),
+                                               systemFields: nil, seedSourceHash: "source-hash", seedHeads: Data([0x01]))
+    XCTAssertThrowsError(try malformed.validated())
   }
 
   #if canImport(CloudKit)
@@ -255,13 +263,14 @@ final class CloudKitSyncTransportTests: XCTestCase {
     record["payloadHash"] = ShuffleNoteSyncCloudKitContract.sha256(payload) as CKRecordValue
     record["payloadAsset"] = CKAsset(fileURL: assetURL)
     record["seedSourceHash"] = "source-hash" as CKRecordValue
-    record["seedHeads"] = Data([0x10, 0x20]) as CKRecordValue
+    let seedHeads = Data(repeating: 0x10, count: 32)
+    record["seedHeads"] = seedHeads as CKRecordValue
 
     let wire = try ShuffleNoteCloudKitRecordEnvelope.encode(record: record, systemFields: Data([0x01]), assetBytes: payload)
     let object = try XCTUnwrap(JSONSerialization.jsonObject(with: wire) as? [String: Any])
     let fields = try XCTUnwrap(object["fields"] as? [String: Any])
     XCTAssertEqual((fields["seedSourceHash"] as? [String: Any])?["value"] as? String, "source-hash")
-    XCTAssertEqual((fields["seedHeads"] as? [String: Any])?["value"] as? String, Data([0x10, 0x20]).base64EncodedString())
+    XCTAssertEqual((fields["seedHeads"] as? [String: Any])?["value"] as? String, seedHeads.base64EncodedString())
   }
 
   func testCloudKitQuarantineEnvelopeUsesTypedDeterministicValuesAndExactAssetBytes() throws {

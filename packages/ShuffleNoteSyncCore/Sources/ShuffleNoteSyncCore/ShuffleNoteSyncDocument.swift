@@ -132,6 +132,11 @@ public struct ShuffleNoteSyncDocument: Sendable {
     document.save()
   }
 
+  /// Returns Automerge's actual current change heads in its stable binary form.
+  public var headData: Data {
+    document.heads().raw()
+  }
+
   private func textObjectId() throws -> ObjId? {
     guard let value = try document.get(obj: ObjId.ROOT, key: "text") else {
       return nil

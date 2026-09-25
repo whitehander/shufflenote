@@ -68,6 +68,9 @@ public class ShuffleNoteCloudKitModule: Module {
     }
 
     AsyncFunction("registerForRemoteNotifications") { () -> [String: Any] in
+      guard ShuffleNoteSyncMigrationSafety.cloudSyncApproved else {
+        return ["requested": false]
+      }
       await MainActor.run {
         UIApplication.shared.registerForRemoteNotifications()
       }
@@ -83,15 +86,18 @@ public class ShuffleNoteCloudKitModule: Module {
     }
 
     AsyncFunction("saveNotes") { [store] (notes: [ShuffleNoteCloudNote]) -> [String: Any] in
-      ["success": true, "savedCount": try store.saveNotes(notes)]
+      try ensureCloudSyncMigrationApproved()
+      return ["success": true, "savedCount": try store.saveNotes(notes)]
     }
 
     AsyncFunction("fetchNotes") { [store] () -> [String: Any] in
-      ["notes": try store.fetchNotes()]
+      try ensureCloudSyncMigrationApproved()
+      return ["notes": try store.fetchNotes()]
     }
 
     AsyncFunction("deleteAllNotes") { [store] () -> [String: Any] in
-      ["success": true, "deletedCount": try store.deleteAllNotes()]
+      try ensureCloudSyncMigrationApproved()
+      return ["success": true, "deletedCount": try store.deleteAllNotes()]
     }
 
     AsyncFunction("runSyncCoreSmokeTest") { () -> [String: Any] in
@@ -115,6 +121,16 @@ public class ShuffleNoteCloudKitModule: Module {
     Function("deleteLocalDocument") { (databaseName: String, id: String) -> [String: Any] in
       try ShuffleNoteSyncCoreBridge.deleteLocalDocument(databaseName: databaseName, id: id)
     }
+  }
+}
+
+private func ensureCloudSyncMigrationApproved() throws {
+  guard ShuffleNoteSyncMigrationSafety.cloudSyncApproved else {
+    throw NSError(
+      domain: "ShuffleNoteCloudKit",
+      code: 7,
+      userInfo: [NSLocalizedDescriptionKey: ShuffleNoteSyncMigrationSafety.holdMessage]
+    )
   }
 }
 
