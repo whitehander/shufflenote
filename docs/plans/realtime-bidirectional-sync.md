@@ -198,7 +198,7 @@ Mac 본창/빠른 입력 → 공통 Swift SyncCore → Mac SQLite
 
 ## 9. Luna 구현 단계와 파일 소유권
 
-각 단계는 구현 → 관련 검증 → 실제 diff 검토 → 집중 커밋 → 인계 기록 순서다. **P0, P1 기술 기반, P1a 편집기 gate, P2 SQLite core, P3 CloudKit transport core는 완료했다. P4 iOS 및 P5 macOS 앱 연결 구현과 로컬 검증도 진행했으며, 다음은 P6 계정/서명 확인이다.** P8의 실제 iCloud 송수신·기기 간 수렴과 P9 기본 경로 전환은 아직 완료로 보지 않는다. 기존 계획의 서버/인증 backend 단계는 폐기됐다.
+각 단계는 구현 → 관련 검증 → 실제 diff 검토 → 집중 커밋 → 인계 기록 순서다. **P0, P1 기술 기반, P1a 편집기 gate, P2 SQLite core, P3 CloudKit transport core는 완료했다. P4 iOS 및 P5 macOS 앱 연결 구현과 로컬 검증도 진행했다. P6 계정/서명 확인은 시작했지만 아직 진행 중이다.** P8의 실제 iCloud 송수신·기기 간 수렴과 P9 기본 경로 전환은 아직 완료로 보지 않는다. 기존 계획의 서버/인증 backend 단계는 폐기됐다.
 
 | 단계 | 소유 범위 | 완료 기준 |
 |---|---|---|
@@ -256,6 +256,13 @@ P1~P8은 기능 플래그/합성 데이터/개발용 계정으로 먼저 검증�
 - `DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer bash macos/scripts/build-app.sh`로 새 Mac 앱을 빌드하고 기존 `/Applications/ShuffleNote.app`을 종료한 뒤 번들만 교체했다. 코드 서명 검증 및 빌드/설치 실행 파일 SHA-256 일치 확인 후 앱을 재실행했다. 사용자 DB의 현재 inventory는 39개 notes, 40개 SyncCore documents, 44개 미승인 outbox 항목이다. 이 inventory는 보존 확인용 개수이며 본문을 읽거나 바꾸지 않았다.
 - 재검증: SyncCore Swift 테스트 35개 통과, macOS XCTest 50개 통과(1 snapshot 의도적 제외), `npm run typecheck`, `npm run test:writing`, `npm run test:icloud-drive` 통과, iOS Debug/Release 시뮬레이터 빌드 통과.
 - 미완료: 실제 CloudKit private DB 업로드/변경 알림/상대 앱 반영, iCloud 계정 전환 격리, signed entitlement 및 Production schema 검증, Drive/기존 CloudKit 데이터 이전, P8 양방향 수렴 증거, P9 기본 경로 전환.
+
+#### P6 계정·서명 점검 중 (2026-09-25)
+
+- iOS 앱 설정과 빌드된 Simulator `Info.plist`에 `UIBackgroundModes`의 `fetch` 및 `remote-notification`을 확인했다. 앱은 CloudKit 변경 알림을 JS remote-change 이벤트로 넘기고, 앱 foreground 경로와 활성 상태 보완 조회가 다시 조정한다. 원격 알림 delegate의 완료 결과를 `.noData`로 처리하므로 백그라운드에서 전체 CloudKit reconcile이 완료됐다고 주장하지 않는다.
+- iOS 등록 API는 상수 성공 반환 대신 `UIApplication.shared.registerForRemoteNotifications()`를 main actor에서 요청한다. Simulator에서 API 연결/앱 기동까지만 확인했으며 APNs 실제 등록·전달은 증거가 아니다.
+- 로컬 설치용 Mac 앱 서명에서 team/container/CloudKit Development entitlement와 `CloudDocuments`를 확인했다. Mac 앱 재빌드 후 `/Applications/ShuffleNote.app` 번들만 교체하고 코드 서명·실행 파일 해시 일치·재실행을 확인했다.
+- 남은 P6: iOS 실기기 테스트는 진행하지 않는다. Apple 계정 로그인/전환, 실제 APNs와 private DB 권한, iOS 배포 서명, Production environment/schema, 양쪽 UI의 구체적인 계정/오프라인/업로드 대기 상태를 확인해야 한다. 이 항목은 P8 실 CloudKit 교환 전제라 아직 열려 있다.
 
 P1의 개발용 CloudKit capability/profile/동일 container 연결과 Development private DB 양방향 CRDT POC는 완료했다. P6에서는 Production 환경 검증, 계정 전환, 상태 UI를 마무리한다. 현재 CKAsset 지연 표본은 단일 Mac Wi‑Fi 조건에서 얻었고 지속 편집 부하·배터리·다른 네트워크 상태는 측정하지 않았다.
 

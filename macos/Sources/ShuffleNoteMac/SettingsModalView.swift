@@ -19,7 +19,7 @@ struct SettingsModalView: View {
     }
 
     return preferences.iCloudSyncEnabled
-      ? "켜짐 - 10초마다 자동 동기화"
+      ? "켜짐 - 변경 후 잠시 뒤 동기화, 활성 상태에서는 15초마다 확인"
       : "꺼짐 - 눌러서 자동 동기화 켜기"
   }
 

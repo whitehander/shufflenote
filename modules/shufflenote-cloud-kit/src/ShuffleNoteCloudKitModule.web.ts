@@ -11,7 +11,7 @@ class ShuffleNoteCloudKitModule extends NativeModule {
   }
 
   async registerForRemoteNotifications() {
-    return { success: false };
+    return { requested: false };
   }
 
   async syncNotes(notes: CloudKitNoteRecord[], deletedNotes: CloudKitDeletedNoteRecord[]) {

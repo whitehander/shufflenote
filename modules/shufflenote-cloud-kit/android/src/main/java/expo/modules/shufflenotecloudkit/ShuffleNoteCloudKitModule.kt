@@ -17,7 +17,7 @@ class ShuffleNoteCloudKitModule : Module() {
     }
 
     AsyncFunction("registerForRemoteNotifications") {
-      mapOf("success" to false)
+      mapOf("requested" to false)
     }
 
     AsyncFunction("syncNotes") { notes: List<Map<String, Any?>>, deletedNotes: List<Map<String, Any?>> ->

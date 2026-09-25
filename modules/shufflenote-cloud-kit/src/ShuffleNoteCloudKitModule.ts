@@ -14,7 +14,7 @@ declare class ShuffleNoteCloudKitModule extends NativeModule<{
 }> {
   checkAccountStatus(): Promise<CloudKitAccountStatus>;
   ensureSubscription(): Promise<{ success: boolean }>;
-  registerForRemoteNotifications(): Promise<{ success: boolean }>;
+  registerForRemoteNotifications(): Promise<{ requested: boolean }>;
   syncNotes(notes: CloudKitNoteRecord[], deletedNotes: CloudKitDeletedNoteRecord[]): Promise<CloudKitSyncResult>;
   saveNotes(notes: CloudKitNoteRecord[]): Promise<{ success: boolean; savedCount: number }>;
   fetchNotes(): Promise<{ notes: CloudKitNoteRecord[] }>;

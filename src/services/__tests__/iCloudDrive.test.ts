@@ -92,7 +92,7 @@ const tests: readonly TestCase[] = [
       const calls: Array<{ readonly notes: readonly Note[]; readonly deletedNotes: readonly DeletedNote[] }> = [];
       const client: NativeICloudDriveClient = {
         checkAccountStatus: async () => 'available',
-        registerForRemoteNotifications: async () => ({ success: true }),
+        registerForRemoteNotifications: async () => ({ requested: true }),
         ensureSubscription: async () => ({ success: true }),
         syncNotes: async (notes, deletedNotes) => {
           calls.push({ notes, deletedNotes });
@@ -128,7 +128,7 @@ const tests: readonly TestCase[] = [
       const uploadedIDs: string[] = [];
       const client: NativeICloudDriveClient = {
         checkAccountStatus: async () => 'available',
-        registerForRemoteNotifications: async () => ({ success: true }),
+        registerForRemoteNotifications: async () => ({ requested: true }),
         ensureSubscription: async () => ({ success: true }),
         syncNotes: async (notes) => {
           uploadedIDs.push(...notes.map((note) => note.id));
@@ -179,6 +179,15 @@ const tests: readonly TestCase[] = [
       assert(
         Object.prototype.hasOwnProperty.call(containers, 'iCloud.com.whitehander.shufflenote'),
         'iOS Info.plist should declare the public iCloud Drive container',
+      );
+    },
+  },
+  {
+    name: 'iOS declares the background mode used for CloudKit change hints',
+    run: () => {
+      assert(
+        appConfig.expo.ios.infoPlist.UIBackgroundModes.includes('remote-notification'),
+        'iOS background modes should include remote-notification',
       );
     },
   },

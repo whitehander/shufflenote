@@ -13,7 +13,7 @@ export type ICloudDriveNoteSyncResult = Omit<ICloudDriveSyncResult, 'notes'> & {
 export interface NativeICloudDriveClient {
   readonly checkAccountStatus: () => Promise<ICloudDriveAccountStatus>;
   readonly ensureSubscription: () => Promise<{ readonly success: boolean }>;
-  readonly registerForRemoteNotifications: () => Promise<{ readonly success: boolean }>;
+  readonly registerForRemoteNotifications: () => Promise<{ readonly requested: boolean }>;
   readonly syncNotes: (
     notes: ICloudDriveNoteRecord[],
     deletedNotes: ICloudDriveDeletedNoteRecord[],

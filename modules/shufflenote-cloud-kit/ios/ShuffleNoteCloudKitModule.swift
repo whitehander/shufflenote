@@ -62,7 +62,10 @@ public class ShuffleNoteCloudKitModule: Module {
     }
 
     AsyncFunction("registerForRemoteNotifications") { () -> [String: Any] in
-      ["success": true]
+      await MainActor.run {
+        UIApplication.shared.registerForRemoteNotifications()
+      }
+      return ["requested": true]
     }
 
     AsyncFunction("syncNotes") { (notes: [ShuffleNoteCloudNote], deletedNotes: [ShuffleNoteCloudDeletedNote]) -> [String: Any] in
@@ -116,6 +119,19 @@ public class ShuffleNoteCloudKitAppDelegateSubscriber: ExpoAppDelegateSubscriber
       object: nil,
       userInfo: ["reason": "foreground"]
     )
+  }
+
+  public func application(
+    _ application: UIApplication,
+    didReceiveRemoteNotification userInfo: [AnyHashable: Any],
+    fetchCompletionHandler completionHandler: @escaping (UIBackgroundFetchResult) -> Void
+  ) {
+    NotificationCenter.default.post(
+      name: .shuffleNoteCloudKitRemoteChange,
+      object: nil,
+      userInfo: ["reason": "remoteNotification"]
+    )
+    completionHandler(.noData)
   }
 }
 
