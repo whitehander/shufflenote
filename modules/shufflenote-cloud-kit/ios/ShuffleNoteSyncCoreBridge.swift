@@ -23,6 +23,31 @@ enum ShuffleNoteSyncCoreBridge {
     return directory.appendingPathComponent(databaseName, isDirectory: false)
   }
 
+  private static func existingDatabaseURL(databaseName: String) throws -> URL {
+    guard isAllowedDatabaseName(databaseName) else {
+      throw NSError(domain: "ShuffleNoteSyncCoreBridge", code: 9, userInfo: [NSLocalizedDescriptionKey: "Invalid database name"])
+    }
+    let documents = try FileManager.default.url(
+      for: .documentDirectory,
+      in: .userDomainMask,
+      appropriateFor: nil,
+      create: false
+    )
+    return documents
+      .appendingPathComponent("SQLite", isDirectory: true)
+      .appendingPathComponent(databaseName, isDirectory: false)
+  }
+
+  private static func isAllowedDatabaseName(_ databaseName: String) -> Bool {
+    guard !databaseName.isEmpty, databaseName != ".", databaseName != ".." else {
+      return false
+    }
+    guard databaseName == URL(fileURLWithPath: databaseName).lastPathComponent else {
+      return false
+    }
+    return databaseName.rangeOfCharacter(from: CharacterSet(charactersIn: "/\\:")) == nil
+  }
+
   static func repository(databaseName: String) throws -> ShuffleNoteSyncRepository {
     let url = try databaseURL(databaseName: databaseName)
     repositoryLock.lock()
@@ -114,6 +139,48 @@ enum ShuffleNoteSyncCoreBridge {
       "recoveredCount": recoveredCount,
       "tombstonedCount": tombstonedCount,
       "seededLegacyCount": seededLegacyCount,
+    ]
+  }
+
+  static func localSQLiteInventory(databaseName: String) -> [String: Any] {
+    do {
+      let url = try existingDatabaseURL(databaseName: databaseName)
+      var db: OpaquePointer?
+      guard sqlite3_open_v2(url.path, &db, SQLITE_OPEN_READONLY | SQLITE_OPEN_FULLMUTEX, nil) == SQLITE_OK, let db else {
+        if let db {
+          sqlite3_close(db)
+        }
+        return localSQLiteInventoryFailure(completeness: "error")
+      }
+      defer { sqlite3_close(db) }
+
+      let summary = try ShuffleNoteIOSSQLiteMigrationInventoryBuilder.build(
+        liveRows: inventoryLiveNoteRows(db),
+        tombstoneRows: inventoryTombstoneRows(db)
+      )
+      return [
+        "success": true,
+        "completeness": "complete",
+        "fingerprint": summary.fingerprint,
+        "liveCount": summary.liveCount,
+        "tombstoneCount": summary.tombstoneCount,
+      ]
+    } catch is ShuffleNoteIOSSQLiteMigrationInventoryError {
+      return localSQLiteInventoryFailure(completeness: "incomplete")
+    } catch is ShuffleNoteSyncMigrationInventoryError {
+      return localSQLiteInventoryFailure(completeness: "incomplete")
+    } catch {
+      return localSQLiteInventoryFailure(completeness: "error")
+    }
+  }
+
+  private static func localSQLiteInventoryFailure(completeness: String) -> [String: Any] {
+    [
+      "success": false,
+      "completeness": completeness,
+      "fingerprint": NSNull(),
+      "liveCount": NSNull(),
+      "tombstoneCount": NSNull(),
     ]
   }
 
@@ -349,6 +416,38 @@ enum ShuffleNoteSyncCoreBridge {
     return rows
   }
 
+  private static func inventoryLiveNoteRows(_ db: OpaquePointer) throws -> [ShuffleNoteIOSSQLiteLiveNoteRow] {
+    let sql = "SELECT id,content,createdAt,updatedAt,likeScore,latitude,longitude,characterCount,wordCount FROM notes"
+    var statement: OpaquePointer?
+    guard sqlite3_prepare_v2(db, sql, -1, &statement, nil) == SQLITE_OK, let statement else {
+      throw sqliteError(db, "Could not prepare legacy notes inventory query")
+    }
+    defer { sqlite3_finalize(statement) }
+
+    var rows: [ShuffleNoteIOSSQLiteLiveNoteRow] = []
+    while true {
+      let result = sqlite3_step(statement)
+      if result == SQLITE_DONE {
+        break
+      }
+      guard result == SQLITE_ROW else {
+        throw sqliteError(db, "Could not read legacy notes inventory")
+      }
+      rows.append(.init(
+        id: try nonNullText(statement, 0),
+        content: try nonNullText(statement, 1),
+        createdAt: sqlite3_column_int64(statement, 2),
+        updatedAt: sqlite3_column_int64(statement, 3),
+        likeScore: sqlite3_column_int64(statement, 4),
+        latitude: sqlite3_column_type(statement, 5) == SQLITE_NULL ? nil : sqlite3_column_double(statement, 5),
+        longitude: sqlite3_column_type(statement, 6) == SQLITE_NULL ? nil : sqlite3_column_double(statement, 6),
+        characterCount: sqlite3_column_int64(statement, 7),
+        wordCount: sqlite3_column_int64(statement, 8)
+      ))
+    }
+    return rows
+  }
+
   private static func legacyDeletedNoteRows(_ db: OpaquePointer) throws -> [String: Int64] {
     let sql = "SELECT id,deletedAt FROM deleted_notes"
     var statement: OpaquePointer?
@@ -360,6 +459,31 @@ enum ShuffleNoteSyncCoreBridge {
     var rows: [String: Int64] = [:]
     while sqlite3_step(statement) == SQLITE_ROW {
       rows[String(cString: sqlite3_column_text(statement, 0))] = sqlite3_column_int64(statement, 1)
+    }
+    return rows
+  }
+
+  private static func inventoryTombstoneRows(_ db: OpaquePointer) throws -> [ShuffleNoteIOSSQLiteTombstoneRow] {
+    let sql = "SELECT id,deletedAt FROM deleted_notes"
+    var statement: OpaquePointer?
+    guard sqlite3_prepare_v2(db, sql, -1, &statement, nil) == SQLITE_OK, let statement else {
+      throw sqliteError(db, "Could not prepare legacy deleted-notes inventory query")
+    }
+    defer { sqlite3_finalize(statement) }
+
+    var rows: [ShuffleNoteIOSSQLiteTombstoneRow] = []
+    while true {
+      let result = sqlite3_step(statement)
+      if result == SQLITE_DONE {
+        break
+      }
+      guard result == SQLITE_ROW else {
+        throw sqliteError(db, "Could not read legacy deleted-notes inventory")
+      }
+      rows.append(.init(
+        id: try nonNullText(statement, 0),
+        deletedAt: sqlite3_column_int64(statement, 1)
+      ))
     }
     return rows
   }
@@ -453,6 +577,13 @@ enum ShuffleNoteSyncCoreBridge {
     } else {
       sqlite3_bind_null(statement, index)
     }
+  }
+
+  private static func nonNullText(_ statement: OpaquePointer, _ index: Int32) throws -> String {
+    guard sqlite3_column_type(statement, index) != SQLITE_NULL, let text = sqlite3_column_text(statement, index) else {
+      throw NSError(domain: "ShuffleNoteSyncCoreBridge", code: 8, userInfo: [NSLocalizedDescriptionKey: "Unexpected null text in legacy SQLite inventory"])
+    }
+    return String(cString: text)
   }
 
   private static func sqliteError(_ db: OpaquePointer, _ fallback: String) -> NSError {

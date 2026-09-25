@@ -55,3 +55,11 @@ export interface SyncCoreRecoveryResult {
   readonly tombstonedCount: number;
   readonly seededLegacyCount: number;
 }
+
+export interface LocalSQLiteInventoryResult {
+  readonly success: boolean;
+  readonly completeness: 'complete' | 'incomplete' | 'error';
+  readonly fingerprint: string | null;
+  readonly liveCount: number | null;
+  readonly tombstoneCount: number | null;
+}

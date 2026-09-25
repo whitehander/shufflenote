@@ -46,6 +46,10 @@ class ShuffleNoteCloudKitModule extends NativeModule {
     return { success: false, recoveredCount: 0, tombstonedCount: 0, seededLegacyCount: 0 };
   }
 
+  localSQLiteInventory() {
+    return { success: false, completeness: 'error', fingerprint: null, liveCount: null, tombstoneCount: null };
+  }
+
   commitLocalDocument() {
     return { success: false, scope: 'local' };
   }

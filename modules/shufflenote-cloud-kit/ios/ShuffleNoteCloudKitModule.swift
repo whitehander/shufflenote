@@ -114,6 +114,10 @@ public class ShuffleNoteCloudKitModule: Module {
       try ShuffleNoteSyncCoreBridge.recoverLocalProjection(databaseName: databaseName)
     }
 
+    Function("localSQLiteInventory") { (databaseName: String) -> [String: Any] in
+      ShuffleNoteSyncCoreBridge.localSQLiteInventory(databaseName: databaseName)
+    }
+
     Function("commitLocalDocument") { (databaseName: String, note: ShuffleNoteCloudNote) -> [String: Any] in
       try ShuffleNoteSyncCoreBridge.commitLocalDocument(databaseName: databaseName, note: note)
     }
