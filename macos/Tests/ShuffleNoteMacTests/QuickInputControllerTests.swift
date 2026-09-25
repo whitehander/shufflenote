@@ -17,7 +17,7 @@ final class QuickInputControllerTests: XCTestCase {
     let cloudSyncController = CloudSyncController(
       store: store,
       preferences: preferences,
-      serviceFactory: { nil }
+      clientFactory: { nil }
     )
     let controller = QuickInputController(
       store: store,
@@ -47,7 +47,7 @@ final class QuickInputControllerTests: XCTestCase {
     let cloudSyncController = CloudSyncController(
       store: store,
       preferences: preferences,
-      serviceFactory: { nil }
+      clientFactory: { nil }
     )
     let controller = QuickInputController(
       store: store,
@@ -77,7 +77,7 @@ final class QuickInputControllerTests: XCTestCase {
     let cloudSyncController = CloudSyncController(
       store: store,
       preferences: preferences,
-      serviceFactory: { nil }
+      clientFactory: { nil }
     )
     let controller = QuickInputController(
       store: store,
@@ -116,7 +116,7 @@ final class QuickInputControllerTests: XCTestCase {
     XCTAssertEqual(quickInputDraft(from: controller).content, "")
   }
 
-  func testOpeningQuickInputAndBeginningCloudSyncDoesNotCreateBlankNote() {
+  func testOpeningQuickInputAndRequestingCloudSyncDoesNotCreateBlankNote() {
     let store = makeStore()
     let defaultsName = "QuickInputControllerTests-\(UUID().uuidString)"
     let defaults = UserDefaults(suiteName: defaultsName)!
@@ -128,7 +128,7 @@ final class QuickInputControllerTests: XCTestCase {
     let cloudSyncController = CloudSyncController(
       store: store,
       preferences: preferences,
-      serviceFactory: { nil }
+      clientFactory: { nil }
     )
     let controller = QuickInputController(
       store: store,
@@ -137,7 +137,7 @@ final class QuickInputControllerTests: XCTestCase {
     )
     controller.showAndFocus()
 
-    NotificationCenter.default.post(name: .cloudSyncWillBegin, object: cloudSyncController)
+    cloudSyncController.syncNow()
 
     XCTAssertTrue(store.notes.isEmpty)
   }
@@ -156,7 +156,7 @@ final class QuickInputControllerTests: XCTestCase {
     let cloudSyncController = CloudSyncController(
       store: store,
       preferences: preferences,
-      serviceFactory: { nil }
+      clientFactory: { nil }
     )
     let controller = QuickInputController(
       store: store,
@@ -198,7 +198,7 @@ final class QuickInputControllerTests: XCTestCase {
     let cloudSyncController = CloudSyncController(
       store: store,
       preferences: preferences,
-      serviceFactory: { nil }
+      clientFactory: { nil }
     )
     let controller = QuickInputController(
       store: store,

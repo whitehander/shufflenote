@@ -29,7 +29,7 @@ final class MacVisualSnapshotTests: XCTestCase {
     let store = NoteStore(databaseURL: FileManager.default.temporaryDirectory
       .appendingPathComponent("MacVisualSnapshotTests-\(UUID().uuidString)")
       .appendingPathComponent("shufflenote.db"))
-    let cloudSyncController = CloudSyncController(store: store, preferences: preferences, serviceFactory: { nil })
+    let cloudSyncController = CloudSyncController(store: store, preferences: preferences, clientFactory: { nil })
     let presentation = ScratchBoardPresentation.make(
       visibleNotes: notes,
       totalNotes: notes.count,

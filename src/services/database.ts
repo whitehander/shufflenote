@@ -1,5 +1,6 @@
 import * as SQLite from 'expo-sqlite';
 import { useEffect } from 'react';
+import ShuffleNoteCloudKitModule from '../../modules/shufflenote-cloud-kit/src/ShuffleNoteCloudKitModule';
 import {
   DATABASE_NAME,
   DEFAULT_AUTO_NEW_NOTE_DELAY_SECONDS,
@@ -24,6 +25,8 @@ type StoredPreferencesRow = Omit<UserPreferences, 'isLocationEnabled' | 'autoNew
 };
 
 let db: SQLite.SQLiteDatabase | null = null;
+let syncCoreConfigured = false;
+const SYNC_PENDING_NOTES_TABLE = 'sync_pending_notes';
 
 export const getDatabase = () => {
   if (!db) {
@@ -65,6 +68,10 @@ export const bootstrapDatabase = () => {
     CREATE TABLE IF NOT EXISTS ${TABLES.deletedNotes} (
       id TEXT PRIMARY KEY NOT NULL,
       deletedAt INTEGER NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS ${SYNC_PENDING_NOTES_TABLE} (
+      id TEXT PRIMARY KEY NOT NULL,
+      isDeleted INTEGER NOT NULL DEFAULT 0
     );
     INSERT INTO ${TABLES.preferences} (id)
     SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM ${TABLES.preferences} WHERE id = 1);
@@ -119,6 +126,8 @@ export const bootstrapDatabase = () => {
     DEFAULT_APP_STORE_SCREENSHOT_ROUTE,
     DEFAULT_ICLOUD_SYNC_ENABLED ? 1 : 0,
   );
+
+  configureSyncCoreDatabase();
 };
 
 export const useDatabaseBootstrap = () => {
@@ -130,20 +139,24 @@ export const useDatabaseBootstrap = () => {
 export const insertNote = (note: Note) => {
   bootstrapDatabase();
   const database = getDatabase();
-  database.runSync(
-    `INSERT OR REPLACE INTO ${TABLES.notes}
-     (id, content, createdAt, updatedAt, likeScore, latitude, longitude, characterCount, wordCount)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?);`,
-    note.id,
-    note.content,
-    note.createdAt,
-    note.updatedAt,
-    note.likeScore,
-    note.latitude ?? null,
-    note.longitude ?? null,
-    note.characterCount,
-    note.wordCount,
-  );
+  database.withTransactionSync(() => {
+    database.runSync(
+      `INSERT OR REPLACE INTO ${TABLES.notes}
+       (id, content, createdAt, updatedAt, likeScore, latitude, longitude, characterCount, wordCount)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?);`,
+      note.id,
+      note.content,
+      note.createdAt,
+      note.updatedAt,
+      note.likeScore,
+      note.latitude ?? null,
+      note.longitude ?? null,
+      note.characterCount,
+      note.wordCount,
+    );
+    recordPendingSyncCoreChange(note.id, false);
+  });
+  commitSyncCoreLocalNote(note);
 };
 
 export const fetchNotes = (): Note[] => {
@@ -176,23 +189,30 @@ export const updateNoteContent = (
 ) => {
   bootstrapDatabase();
   const database = getDatabase();
-  database.runSync(
-    `UPDATE ${TABLES.notes}
-     SET content = ?,
-         characterCount = ?,
-         wordCount = ?,
-         latitude = COALESCE(?, latitude),
-         longitude = COALESCE(?, longitude),
-         updatedAt = ?
-     WHERE id = ?`,
-    content,
-    counts.characters,
-    counts.words,
-    coords?.latitude ?? null,
-    coords?.longitude ?? null,
-    updatedAt,
-    id,
-  );
+  database.withTransactionSync(() => {
+    database.runSync(
+      `UPDATE ${TABLES.notes}
+       SET content = ?,
+           characterCount = ?,
+           wordCount = ?,
+           latitude = COALESCE(?, latitude),
+           longitude = COALESCE(?, longitude),
+           updatedAt = ?
+       WHERE id = ?`,
+      content,
+      counts.characters,
+      counts.words,
+      coords?.latitude ?? null,
+      coords?.longitude ?? null,
+      updatedAt,
+      id,
+    );
+    recordPendingSyncCoreChange(id, false);
+  });
+  const note = database.getFirstSync<Note>(`SELECT * FROM ${TABLES.notes} WHERE id = ?`, id);
+  if (note) {
+    commitSyncCoreLocalNote(note);
+  }
 };
 
 export const deleteNote = (id: string, deletedAt = Date.now()) => {
@@ -207,7 +227,9 @@ export const deleteNote = (id: string, deletedAt = Date.now()) => {
       id,
       deletedAt,
     );
+    recordPendingSyncCoreChange(id, true);
   });
+  deleteSyncCoreLocalNote(id);
 };
 
 export const fetchDeletedNotes = (): DeletedNote[] => {
@@ -351,3 +373,71 @@ export const updatePreferences = (preferences: Partial<UserPreferences>) => {
     next.iCloudSyncEnabled ? 1 : 0,
   );
 };
+
+const configureSyncCoreDatabase = () => {
+  if (syncCoreConfigured) {
+    return;
+  }
+
+  try {
+    const configured = ShuffleNoteCloudKitModule.configureSyncCore(DATABASE_NAME);
+    if (!configured.success) {
+      return;
+    }
+    const recovered = ShuffleNoteCloudKitModule.recoverLocalProjection(DATABASE_NAME);
+    if (!recovered.success) {
+      console.warn('ShuffleNote SyncCore local projection recovery did not complete.');
+      return;
+    }
+    syncCoreConfigured = true;
+  } catch (error) {
+    console.warn('ShuffleNote SyncCore database configuration failed:', syncCoreErrorMessage(error));
+  }
+};
+
+const commitSyncCoreLocalNote = (note: Note) => {
+  try {
+    const result = ShuffleNoteCloudKitModule.commitLocalDocument(DATABASE_NAME, {
+      id: note.id,
+      content: note.content,
+      createdAt: note.createdAt,
+      updatedAt: note.updatedAt,
+      likeScore: note.likeScore,
+      latitude: note.latitude ?? null,
+      longitude: note.longitude ?? null,
+      characterCount: note.characterCount,
+      wordCount: note.wordCount,
+    });
+    if (result.success) {
+      clearPendingSyncCoreChange(note.id);
+    }
+  } catch (error) {
+    console.warn('ShuffleNote SyncCore local note commit failed:', syncCoreErrorMessage(error));
+  }
+};
+
+const deleteSyncCoreLocalNote = (id: string) => {
+  try {
+    const result = ShuffleNoteCloudKitModule.deleteLocalDocument(DATABASE_NAME, id);
+    if (result.success) {
+      clearPendingSyncCoreChange(id);
+    }
+  } catch (error) {
+    console.warn('ShuffleNote SyncCore local note delete failed:', syncCoreErrorMessage(error));
+  }
+};
+
+const recordPendingSyncCoreChange = (id: string, isDeleted: boolean) => {
+  getDatabase().runSync(
+    `INSERT INTO ${SYNC_PENDING_NOTES_TABLE} (id, isDeleted) VALUES (?, ?)
+     ON CONFLICT(id) DO UPDATE SET isDeleted = excluded.isDeleted`,
+    id,
+    isDeleted ? 1 : 0,
+  );
+};
+
+const clearPendingSyncCoreChange = (id: string) => {
+  getDatabase().runSync(`DELETE FROM ${SYNC_PENDING_NOTES_TABLE} WHERE id = ?`, id);
+};
+
+const syncCoreErrorMessage = (error: unknown) => error instanceof Error ? error.message : String(error);

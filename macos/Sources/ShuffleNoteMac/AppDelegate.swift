@@ -38,6 +38,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     observeGlobalHotKeyChanges()
     observeLoginItemChanges()
     observeAppearanceChanges()
+    observeApplicationActivation()
     applyLoginItemPreference()
 
     if shouldShowMainWindowAtLaunch {
@@ -54,6 +55,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
       showMainWindow()
     }
     return true
+  }
+
+  func application(_ application: NSApplication, didReceiveRemoteNotification userInfo: [String: Any]) {
+    cloudSyncController.receivedPushHint()
   }
 
   private func createMainWindow(quickInputController: QuickInputController) {
@@ -138,6 +143,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
       .sink { [weak self] preferredAppearance in
         NSApp.appearance = preferredAppearance.nsAppearance
         self?.mainWindowController?.applyPreferredAppearance(preferredAppearance)
+      }
+      .store(in: &cancellables)
+  }
+
+  private func observeApplicationActivation() {
+    NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)
+      .sink { [weak self] _ in
+        self?.cloudSyncController.applicationDidBecomeActive()
       }
       .store(in: &cancellables)
   }

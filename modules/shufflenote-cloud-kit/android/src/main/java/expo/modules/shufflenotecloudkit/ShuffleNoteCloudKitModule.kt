@@ -43,5 +43,21 @@ class ShuffleNoteCloudKitModule : Module() {
     AsyncFunction("deleteAllNotes") {
       mapOf("success" to false, "deletedCount" to 0)
     }
+
+    Function("configureSyncCore") { databaseName: String ->
+      mapOf("success" to false, "databasePath" to databaseName)
+    }
+
+    Function("recoverLocalProjection") {
+      mapOf("success" to false, "recoveredCount" to 0, "tombstonedCount" to 0, "seededLegacyCount" to 0)
+    }
+
+    Function("commitLocalDocument") { _: String, _: Map<String, Any?> ->
+      mapOf("success" to false, "scope" to "local")
+    }
+
+    Function("deleteLocalDocument") { _: String, _: String ->
+      mapOf("success" to false, "scope" to "local")
+    }
   }
 }

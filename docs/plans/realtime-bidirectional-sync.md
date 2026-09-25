@@ -198,7 +198,7 @@ Mac 본창/빠른 입력 → 공통 Swift SyncCore → Mac SQLite
 
 ## 9. Luna 구현 단계와 파일 소유권
 
-각 단계는 구현 → 관련 검증 → 실제 diff 검토 → 집중 커밋 → 인계 기록 순서다. **P0, P1 기술 기반, P1a 편집기 gate, P2 SQLite core, P3 CloudKit transport core는 완료했고 다음은 P4다.** 기존 계획의 서버/인증 backend 단계는 폐기됐다.
+각 단계는 구현 → 관련 검증 → 실제 diff 검토 → 집중 커밋 → 인계 기록 순서다. **P0, P1 기술 기반, P1a 편집기 gate, P2 SQLite core, P3 CloudKit transport core는 완료했다. P4 iOS 및 P5 macOS 앱 연결 구현과 로컬 검증도 진행했으며, 다음은 P6 계정/서명 확인이다.** P8의 실제 iCloud 송수신·기기 간 수렴과 P9 기본 경로 전환은 아직 완료로 보지 않는다. 기존 계획의 서버/인증 backend 단계는 폐기됐다.
 
 | 단계 | 소유 범위 | 완료 기준 |
 |---|---|---|
@@ -246,6 +246,16 @@ P1~P8은 기능 플래그/합성 데이터/개발용 계정으로 먼저 검증�
 - 수신 page에서는 유효 레코드와 malformed/unknown 레코드의 격리 자료 및 다음 토큰을 SQLite transaction 하나로 커밋한다. 격리 문서는 merge와 outbox에서 제외하며 독립 레코드는 계속 처리한다. change-token 만료는 해당 scope token만 지우고 full scan을 시작한다.
 - 검증: `DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer swift test --package-path packages/ShuffleNoteSyncCore` 30/30 통과; iOS 15 Simulator package target build 통과; macOS 13 package target build 통과; `git diff --check` 통과. Mac Release 앱 bundle build 및 iCloud Development entitlement 검사 통과. `/Applications/ShuffleNote.app` bundle을 새 로컬 빌드로 교체하고 코드 서명, bundle ID, 실행 프로세스를 확인했다.
 - 실제 CloudKit 계정·private zone 송수신, push 전달, 두 앱 사이 수렴은 아직 검증하지 않았다. P4/P5가 실제 SQLite 경로와 editor/store를 연결하고 P6 signing/capability를 통합한 뒤 개발용 private zone smoke를 수행한다. 이후 iOS 검증은 사용자 요청대로 Simulator 전용이며 실기기 동작을 주장하지 않는다.
+
+#### P4/P5 앱 연결 및 복구 확인 (2026-09-25)
+
+- P4 iOS는 앱의 `Documents/SQLite/shufflenote.db` 안에 SyncCore 테이블을 만들고 로컬 변경을 CloudKit 계정 scope에 공급하도록 연결했다. iOS는 사용자 요청대로 iPhone 실기기 연결을 해제하고 이후 검증을 시뮬레이터 전용으로 제한한다.
+- P4 후속 점검에서 구 SQLite `notes`/`deleted_notes` 변경과 SyncCore 커밋 사이의 종료 구간을 발견해 `sync_pending_notes` write-ahead journal을 추가했다. 앱 시작과 CloudKit reconcile 시작 시 저널을 로컬 SyncCore projection에 복구하고, 복구가 끝난 뒤 UI projection과 저널을 정리한다. 실제 schema 이름 `deleted_notes`와 다른 이름을 참조하던 복구 SQL도 바로잡았다.
+- iPhone 17 Pro Max 시뮬레이터 Release 앱 재기동 스모크에서 편집 복구 후 `sync_pending_notes=0`, SyncCore live projection의 본문 일치를 확인했다. 합성 삭제 복구에서는 `notes` row가 제거되고 `deleted_notes` 및 SyncCore tombstone이 남으며 대기 저널은 지워지는 것을 확인했다. 이 테스트 문서는 시뮬레이터에만 만들었고 Mac/iPhone 사용자 자료는 사용하지 않았다.
+- P5 macOS는 로컬 SyncCore scope를 오프라인/계정 확인 전의 본문 기준으로 사용하고 기존 `notes` projection 복구와 원격 tombstone 반영을 테스트한다. 전체 Mac XCTest 50개 통과, 시각 snapshot 1개는 환경 변수 미설정으로 의도적으로 제외했다.
+- `DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer bash macos/scripts/build-app.sh`로 새 Mac 앱을 빌드하고 기존 `/Applications/ShuffleNote.app`을 종료한 뒤 번들만 교체했다. 코드 서명 검증 및 빌드/설치 실행 파일 SHA-256 일치 확인 후 앱을 재실행했다. 사용자 DB의 현재 inventory는 39개 notes, 40개 SyncCore documents, 44개 미승인 outbox 항목이다. 이 inventory는 보존 확인용 개수이며 본문을 읽거나 바꾸지 않았다.
+- 재검증: SyncCore Swift 테스트 35개 통과, macOS XCTest 50개 통과(1 snapshot 의도적 제외), `npm run typecheck`, `npm run test:writing`, `npm run test:icloud-drive` 통과, iOS Debug/Release 시뮬레이터 빌드 통과.
+- 미완료: 실제 CloudKit private DB 업로드/변경 알림/상대 앱 반영, iCloud 계정 전환 격리, signed entitlement 및 Production schema 검증, Drive/기존 CloudKit 데이터 이전, P8 양방향 수렴 증거, P9 기본 경로 전환.
 
 P1의 개발용 CloudKit capability/profile/동일 container 연결과 Development private DB 양방향 CRDT POC는 완료했다. P6에서는 Production 환경 검증, 계정 전환, 상태 UI를 마무리한다. 현재 CKAsset 지연 표본은 단일 Mac Wi‑Fi 조건에서 얻었고 지속 편집 부하·배터리·다른 네트워크 상태는 측정하지 않았다.
 

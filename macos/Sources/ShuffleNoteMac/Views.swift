@@ -69,8 +69,8 @@ struct OrganizerView: View {
   }
 
   private var selectedNote: Note? {
-    if let selectedNoteID, let note = store.notes.first(where: { $0.id == selectedNoteID }) {
-      return note
+    if let selectedNoteID {
+      return store.notes.first(where: { $0.id == selectedNoteID })
     }
     return filteredNotes.first
   }
@@ -130,14 +130,14 @@ struct OrganizerView: View {
     .onChange(of: draftContent) { _ in
       scheduleAutosave()
     }
-    .onReceive(NotificationCenter.default.publisher(for: .cloudSyncWillBegin)) { _ in
-      saveDraftNow()
-    }
     .onReceive(store.$notes) { _ in
-      refreshDraftFromStoreIfSafe()
+      refreshSelectionAndDraftFromStoreIfSafe()
     }
     .onDisappear {
       saveDraftNow()
+      if preferences.iCloudSyncEnabled {
+        cloudSyncController.syncNow()
+      }
       autosaveTask?.cancel()
     }
     .onReceive(NotificationCenter.default.publisher(for: .openSettings)) { _ in
@@ -252,7 +252,7 @@ struct OrganizerView: View {
       autosaveTask = nil
     }
     autosaveTask = task
-    DispatchQueue.main.asyncAfter(deadline: .now() + 1, execute: task)
+    DispatchQueue.main.async(execute: task)
   }
 
   private func saveDraftNow() {
@@ -264,7 +264,19 @@ struct OrganizerView: View {
     store.updateNote(id: note.id, content: draftContent)
   }
 
-  private func refreshDraftFromStoreIfSafe() {
+  private func refreshSelectionAndDraftFromStoreIfSafe() {
+    if let selectedNoteID, !store.notes.contains(where: { $0.id == selectedNoteID }) {
+      autosaveTask?.cancel()
+      autosaveTask = nil
+      if let first = filteredNotes.first {
+        selectNote(first, savingCurrentDraft: false)
+      } else {
+        self.selectedNoteID = nil
+        draftContent = ""
+      }
+      return
+    }
+
     guard autosaveTask == nil, let note = selectedNote, note.content != draftContent else {
       return
     }

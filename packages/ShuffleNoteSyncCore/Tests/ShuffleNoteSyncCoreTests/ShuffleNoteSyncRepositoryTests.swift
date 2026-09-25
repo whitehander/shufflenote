@@ -83,6 +83,101 @@ final class ShuffleNoteSyncRepositoryTests: XCTestCase {
     XCTAssertEqual(try repository.storedDocument(scope: local, id: "same-id").text, "private local")
   }
 
+  func testMergeDocumentSeedsCloudScopeFromLocalBytesAndCreatesCloudOutbox() throws {
+    let fixture = try DatabaseFixture()
+    let repository = try ShuffleNoteSyncRepository(databaseURL: fixture.url)
+    let local = ShuffleNoteSyncScope.local()
+    let localDocument = try repository.createDocument(scope: local, id: "seed", text: "local canonical", context: "mac")
+
+    let cloudDocument = try repository.mergeDocument(
+      scope: cloud,
+      id: localDocument.id,
+      automergeBytes: localDocument.automergeBytes,
+      isTombstone: false,
+      context: "mac"
+    )
+
+    XCTAssertEqual(cloudDocument.text, "local canonical")
+    XCTAssertEqual(try repository.pendingOutbox(scope: cloud).map(\.text), ["local canonical"])
+    XCTAssertTrue(try repository.pendingOutbox(scope: local).isEmpty)
+  }
+
+  func testMergeDocumentPropagatesLocalTombstoneToCloudScope() throws {
+    let fixture = try DatabaseFixture()
+    let repository = try ShuffleNoteSyncRepository(databaseURL: fixture.url)
+    let local = ShuffleNoteSyncScope.local()
+    let localDocument = try repository.createDocument(scope: local, id: "delete-me", text: "delete this", context: "mac")
+    _ = try repository.mergeDocument(scope: cloud, id: localDocument.id, automergeBytes: localDocument.automergeBytes, isTombstone: false, context: "mac")
+    _ = try repository.deleteDocument(scope: local, id: localDocument.id)
+    let localTombstone = try repository.storedDocument(scope: local, id: localDocument.id)
+
+    let cloudTombstone = try repository.mergeDocument(
+      scope: cloud,
+      id: localTombstone.id,
+      automergeBytes: localTombstone.automergeBytes,
+      isTombstone: true,
+      context: "mac"
+    )
+
+    XCTAssertTrue(cloudTombstone.isTombstone)
+    let pending = try repository.pendingOutbox(scope: cloud)
+    XCTAssertEqual(pending.map(\.isTombstone), [true])
+  }
+
+
+  func testMergeDocumentMergesConcurrentLocalAndCloudEditsAcrossScopes() throws {
+    let fixture = try DatabaseFixture()
+    let repository = try ShuffleNoteSyncRepository(databaseURL: fixture.url)
+    let local = ShuffleNoteSyncScope.local()
+    let localSeed = try repository.createDocument(scope: local, id: "concurrent", text: "base", context: "local")
+    _ = try repository.mergeDocument(scope: cloud, id: localSeed.id, automergeBytes: localSeed.automergeBytes, isTombstone: false, context: "cloud")
+
+    let cloudAttempt = try XCTUnwrap(repository.pendingOutbox(scope: cloud).first)
+    try repository.acknowledge(cloudAttempt, serverSystemFields: Data([0xCA]))
+
+    let localEdited = try repository.editDocument(scope: local, id: localSeed.id, text: "base local", context: "local")
+    _ = try repository.editDocument(scope: cloud, id: localSeed.id, text: "base cloud", context: "cloud")
+
+    let merged = try repository.mergeDocument(
+      scope: cloud,
+      id: localEdited.id,
+      automergeBytes: localEdited.automergeBytes,
+      isTombstone: false,
+      context: "scope-merge"
+    )
+
+    XCTAssertTrue(merged.text.contains("local"), "merged cloud projection should retain the local offline edit")
+    XCTAssertTrue(merged.text.contains("cloud"), "merged cloud projection should retain the existing cloud edit")
+    XCTAssertEqual(try repository.pendingOutbox(scope: cloud).last?.text, merged.text)
+  }
+
+  func testMergeDocumentLocalTombstoneWinsOverUnsentCloudEditAndKeepsRecovery() throws {
+    let fixture = try DatabaseFixture()
+    let repository = try ShuffleNoteSyncRepository(databaseURL: fixture.url)
+    let local = ShuffleNoteSyncScope.local()
+    let localSeed = try repository.createDocument(scope: local, id: "delete-concurrent", text: "base", context: "local")
+    _ = try repository.mergeDocument(scope: cloud, id: localSeed.id, automergeBytes: localSeed.automergeBytes, isTombstone: false, context: "cloud")
+
+    let cloudAttempt = try XCTUnwrap(repository.pendingOutbox(scope: cloud).first)
+    try repository.acknowledge(cloudAttempt, serverSystemFields: Data([0xCB]))
+
+    _ = try repository.editDocument(scope: cloud, id: localSeed.id, text: "cloud unsent edit", context: "cloud")
+    _ = try repository.deleteDocument(scope: local, id: localSeed.id)
+    let localTombstone = try repository.storedDocument(scope: local, id: localSeed.id)
+
+    let cloudTombstone = try repository.mergeDocument(
+      scope: cloud,
+      id: localTombstone.id,
+      automergeBytes: localTombstone.automergeBytes,
+      isTombstone: true,
+      context: "scope-merge"
+    )
+
+    XCTAssertTrue(cloudTombstone.isTombstone)
+    XCTAssertEqual(try repository.recoveryItems(scope: cloud, documentID: localSeed.id).last?.text, "cloud unsent edit")
+    XCTAssertEqual(try repository.pendingOutbox(scope: cloud).last?.isTombstone, true)
+  }
+
   func testDeletePreservesUnsentEditInRecoveryAndPreventsRecreation() throws {
     let fixture = try DatabaseFixture()
     let repository = try ShuffleNoteSyncRepository(databaseURL: fixture.url)

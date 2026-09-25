@@ -136,6 +136,101 @@ const tests: readonly TestCase[] = [
       equal(updatedNotes[0]?.coords?.longitude, selectedCoords.longitude, 'updated note should receive selected longitude');
     },
   },
+
+  {
+    name: 'skips stale clean draft when remote sync already advanced the note',
+    run: () => {
+      const updatedNotes: SavedNote[] = [];
+      const baseNote = {
+        id: 'note-remote',
+        content: 'old remote base',
+        createdAt: 1,
+        updatedAt: 10,
+        likeScore: 0,
+        latitude: null,
+        longitude: null,
+        characterCount: 15,
+        wordCount: 3,
+      };
+      const remoteNote = {
+        ...baseNote,
+        content: 'new remote body',
+        updatedAt: 20,
+        characterCount: 15,
+        wordCount: 3,
+      };
+
+      const result = persistWritingDraft(
+        createDraft({
+          content: baseNote.content,
+          counts: { characters: baseNote.characterCount, words: baseNote.wordCount },
+          coords: undefined,
+          persistedNoteId: baseNote.id,
+          baseNote,
+          notes: [remoteNote],
+        }),
+        {
+          addNote: () => {
+            throw new Error('stale clean draft should not add a note');
+          },
+          updateNote: (id, content, counts, coords) => {
+            updatedNotes.push({ id, content, characterCount: counts.characters, wordCount: counts.words, coords });
+          },
+        },
+      );
+
+      equal(result.persistedNoteId, baseNote.id, 'stale clean draft should keep its note id');
+      equal(result.didPersist, false, 'stale clean draft should not resave over remote content');
+      equal(updatedNotes.length, 0, 'remote content should not be overwritten by a clean stale draft');
+    },
+  },
+  {
+    name: 'persists dirty draft after remote sync when user edited locally',
+    run: () => {
+      const updatedNotes: SavedNote[] = [];
+      const baseNote = {
+        id: 'note-dirty',
+        content: 'old base',
+        createdAt: 1,
+        updatedAt: 10,
+        likeScore: 0,
+        latitude: null,
+        longitude: null,
+        characterCount: 8,
+        wordCount: 2,
+      };
+      const remoteNote = {
+        ...baseNote,
+        content: 'remote advanced',
+        updatedAt: 20,
+        characterCount: 15,
+        wordCount: 2,
+      };
+
+      const result = persistWritingDraft(
+        createDraft({
+          content: 'local dirty edit',
+          counts: { characters: 16, words: 3 },
+          coords: undefined,
+          persistedNoteId: baseNote.id,
+          baseNote,
+          notes: [remoteNote],
+        }),
+        {
+          addNote: () => {
+            throw new Error('dirty existing draft should not add a note');
+          },
+          updateNote: (id, content, counts, coords) => {
+            updatedNotes.push({ id, content, characterCount: counts.characters, wordCount: counts.words, coords });
+          },
+        },
+      );
+
+      equal(result.didPersist, true, 'dirty draft should still save as a local edit');
+      equal(updatedNotes.length, 1, 'dirty local edit should update once');
+      equal(updatedNotes[0]?.content, 'local dirty edit', 'dirty local content should be persisted');
+    },
+  },
   {
     name: 'skips blank fresh draft so empty screen transition does not create a note',
     run: () => {

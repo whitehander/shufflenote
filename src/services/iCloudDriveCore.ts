@@ -56,8 +56,7 @@ const normalizeDeletedNote = (note: DeletedNote): ICloudDriveDeletedNoteRecord =
   deletedAt: note.deletedAt,
 });
 
-const syncableNotes = (notes: readonly Note[]): readonly Note[] =>
-  notes.filter((note) => note.content.trim().length > 0);
+const syncableNotes = (notes: readonly Note[]): readonly Note[] => notes;
 
 export const retainedDeletedNoteIDsForSync = (
   deletedNotes: readonly DeletedNote[],

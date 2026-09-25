@@ -84,12 +84,6 @@ final class QuickInputController {
     self.preferences = preferences
     self.cloudSyncController = cloudSyncController
 
-    NotificationCenter.default.publisher(for: .cloudSyncWillBegin)
-      .sink { [weak self] _ in
-        _ = self?.saveExistingDraftForCloudSync()
-      }
-      .store(in: &cancellables)
-
     draft.$content
       .sink { [weak self] content in
         _ = self?.saveDraft(content: content)
@@ -265,13 +259,6 @@ final class QuickInputController {
     editingOriginalContent = positionedNote.content
     createdQuickInputNoteID = positionedNote.id
     return QuickInputSaveResult(didChange: true, note: positionedNote)
-  }
-
-  private func saveExistingDraftForCloudSync() -> Bool {
-    guard editingNoteID != nil else {
-      return false
-    }
-    return saveCurrentDraft().didChange
   }
 
   private func prepareToEdit(_ note: Note) {

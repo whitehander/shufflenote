@@ -1,99 +1,72 @@
+import ShuffleNoteSyncCore
 import XCTest
 @testable import ShuffleNoteMac
 
 @MainActor
 final class CloudSyncControllerTests: XCTestCase {
-  func testSyncKeepsRecentDeletionMarkerAndRejectsStaleRemoteNote() async throws {
+  func testSyncSeedsExistingMacNotesIntoSyncCoreAndRunsCoordinator() async throws {
     let store = makeStore()
-    let deletedNote = try XCTUnwrap(store.addNote(content: "삭제할 노트"))
-
-    let staleRemoteNote = CloudNoteSnapshot(
-      id: deletedNote.id,
-      content: deletedNote.content,
-      createdAt: deletedNote.createdAt,
-      updatedAt: deletedNote.updatedAt,
-      likeScore: deletedNote.likeScore,
-      characterCount: deletedNote.characterCount,
-      wordCount: deletedNote.wordCount
-    )
-    let service = StaleNoteSyncService(
-      report: CloudSyncReport(
-        notes: [staleRemoteNote],
-        uploadedCount: 0,
-        downloadedCount: 1,
-        deletedNoteIDs: [],
-        deletedCount: 1,
-        clearedDeletedNoteIDs: [deletedNote.id],
-        changed: true
-      )
-    )
+    let note = try XCTUnwrap(store.addNote(content: "기존 맥 노트"))
+    let scope = testScope(account: "ck-test")
+    let client = MockSyncClient(scope: scope)
+    let coordinator = RecordingCoordinator()
     let preferences = makePreferences()
     let controller = CloudSyncController(
       store: store,
       preferences: preferences,
-      serviceFactory: { service }
+      clientFactory: { client },
+      coordinatorFactory: { _, _ in coordinator }
     )
 
     preferences.iCloudSyncEnabled = true
     controller.syncNow()
-    try await waitForFirstSyncToSuspend(service)
-    store.deleteNote(id: deletedNote.id)
-    service.resumeFirstSync()
     try await waitForSync(controller)
 
-    XCTAssertTrue(store.notes.isEmpty)
-    XCTAssertEqual(store.deletedNoteMarkers().map(\.id), [deletedNote.id])
-
-    controller.syncNow()
-    try await waitForSecondSyncRequest(service)
-    XCTAssertEqual(service.deletedNoteIDs(at: 1), [deletedNote.id])
+    let stored = try XCTUnwrap(try store.syncRepositoryForCoordinator?.storedDocument(scope: scope, id: note.id))
+    XCTAssertEqual(stored.text, "기존 맥 노트")
+    XCTAssertEqual(coordinator.callCount, 1)
+    XCTAssertNil(controller.lastError)
   }
 
-  func testSyncableSnapshotsExcludeBlankNotes() {
-    let snapshots = [
-      CloudNoteSnapshot(
-        id: "blank",
-        content: " \n\t ",
-        createdAt: 1,
-        updatedAt: 1,
-        likeScore: 0,
-        characterCount: 0,
-        wordCount: 0
-      ),
-      CloudNoteSnapshot(
-        id: "filled",
-        content: "Hello",
-        createdAt: 2,
-        updatedAt: 2,
-        likeScore: 0,
-        characterCount: 0,
-        wordCount: 0
-      ),
-    ]
-
-    XCTAssertEqual(CloudSyncController.syncableSnapshots(from: snapshots).map(\.id), ["filled"])
-  }
-
-  func testEnabledSyncWithoutCloudEntitlementDoesNotCreateService() {
+  func testSyncAppliesRemoteProjectionWithoutDeletedMarker() async throws {
     let store = makeStore()
-    let defaultsName = "CloudSyncControllerTests-\(UUID().uuidString)"
-    let defaults = UserDefaults(suiteName: defaultsName)!
-    defer {
-      defaults.removePersistentDomain(forName: defaultsName)
-    }
-
-    let preferences = AppPreferences(defaults: defaults)
+    let scope = testScope(account: "ck-projection")
+    let client = MockSyncClient(scope: scope)
+    let coordinator = ProjectionCoordinator(scope: scope, documentID: "remote-note", text: "원격 노트")
+    let preferences = makePreferences()
     let controller = CloudSyncController(
       store: store,
       preferences: preferences,
-      serviceFactory: { nil }
+      clientFactory: { client },
+      coordinatorFactory: { repository, _ in
+        coordinator.repository = repository
+        return coordinator
+      }
+    )
+
+    preferences.iCloudSyncEnabled = true
+    controller.syncNow()
+    try await waitForSync(controller)
+
+    XCTAssertEqual(store.notes.map(\.id), ["remote-note"])
+    XCTAssertEqual(store.notes.map(\.content), ["원격 노트"])
+    XCTAssertTrue(store.deletedNoteMarkers().isEmpty)
+  }
+
+  func testEnabledSyncWithoutCloudClientReportsCloudKitUnavailable() {
+    let store = makeStore()
+    let preferences = makePreferences()
+    let controller = CloudSyncController(
+      store: store,
+      preferences: preferences,
+      clientFactory: { nil }
     )
 
     preferences.iCloudSyncEnabled = true
     controller.syncNow()
 
     XCTAssertFalse(controller.syncing)
-    XCTAssertEqual(controller.lastError, "iCloud Drive is not available in this build.")
+    XCTAssertEqual(controller.lastError, "이 빌드에서는 iCloud CloudKit 동기화를 사용할 수 없습니다.")
   }
 
   private func makeStore() -> NoteStore {
@@ -114,7 +87,7 @@ final class CloudSyncControllerTests: XCTestCase {
 
   private func waitForSync(_ controller: CloudSyncController) async throws {
     for _ in 0..<100 {
-      if controller.lastSyncedAt != nil {
+      if controller.lastSyncedAt != nil || controller.lastError != nil {
         return
       }
       try await Task.sleep(for: .milliseconds(10))
@@ -122,76 +95,78 @@ final class CloudSyncControllerTests: XCTestCase {
     XCTFail("cloud sync did not finish")
   }
 
-  private func waitForFirstSyncToSuspend(_ service: StaleNoteSyncService) async throws {
-    for _ in 0..<100 {
-      if service.isFirstSyncSuspended {
-        return
-      }
-      try await Task.sleep(for: .milliseconds(10))
-    }
-    XCTFail("first cloud sync did not suspend")
-  }
-
-  private func waitForSecondSyncRequest(_ service: StaleNoteSyncService) async throws {
-    for _ in 0..<100 {
-      if service.requestCount >= 2 {
-        return
-      }
-      try await Task.sleep(for: .milliseconds(10))
-    }
-    XCTFail("second cloud sync did not receive a request")
+  private func testScope(account: String) -> ShuffleNoteSyncScope {
+    ShuffleNoteSyncScope(
+      container: ShuffleNoteSyncCloudKitContract.containerIdentifier,
+      environment: "development",
+      accountScope: account,
+      zone: ShuffleNoteSyncCloudKitContract.zoneName
+    )
   }
 }
 
-private final class StaleNoteSyncService: CloudNoteSyncService, @unchecked Sendable {
-  private let report: CloudSyncReport
+private final class MockSyncClient: ShuffleNoteSyncCloudClient, MacCloudAccountClient, @unchecked Sendable {
+  let scope: ShuffleNoteSyncScope
+
+  init(scope: ShuffleNoteSyncScope) {
+    self.scope = scope
+  }
+
+  func currentAccount() async throws -> ShuffleNoteSyncCloudAccount {
+    ShuffleNoteSyncCloudAccount(scope: scope)
+  }
+
+  func ensureZone(scope: ShuffleNoteSyncScope, allowCreate: Bool) async throws {}
+  func ensureSubscription(scope: ShuffleNoteSyncScope) async throws {}
+  func fetchRecord(scope: ShuffleNoteSyncScope, documentID: String) async throws -> ShuffleNoteSyncCloudRecord? { nil }
+  func fetchChanges(scope: ShuffleNoteSyncScope, after tokenData: Data?) async throws -> ShuffleNoteSyncCloudPage {
+    ShuffleNoteSyncCloudPage(records: [], nextToken: nil, moreComing: false)
+  }
+  func save(_ portable: ShuffleNoteSyncCloudRecord, scope: ShuffleNoteSyncScope, policy: ShuffleNoteSyncSavePolicy) async throws -> ShuffleNoteSyncCloudRecord {
+    portable
+  }
+}
+
+private final class RecordingCoordinator: MacSyncCoordinating, @unchecked Sendable {
   private let lock = NSLock()
-  private var deletedNoteIDRequests: [[String]] = []
-  private var firstSyncContinuation: CheckedContinuation<CloudSyncReport, Never>?
+  private var calls = 0
 
-  init(report: CloudSyncReport) {
-    self.report = report
+  var callCount: Int {
+    lock.withLock { calls }
   }
 
-  func syncNotes(
-    localNotes: [CloudNoteSnapshot],
-    deletedNotes: [DeletedNoteMarker]
-  ) async throws -> CloudSyncReport {
-    let shouldSuspend = lock.withLock {
-      deletedNoteIDRequests.isEmpty
-    }
-    if shouldSuspend {
-      return await withCheckedContinuation { continuation in
-        lock.withLock {
-          deletedNoteIDRequests.append(deletedNotes.map(\.id))
-          firstSyncContinuation = continuation
-        }
-      }
-    }
+  func synchronize(expectedScope: ShuffleNoteSyncScope, accountEpoch: Int64) async throws -> ShuffleNoteSyncRunReport {
+    lock.withLock { calls += 1 }
+    return ShuffleNoteSyncRunReport(
+      acknowledgedGenerations: [:],
+      failedDocumentIDs: [],
+      quarantinedDocumentIDs: [],
+      pagesFetched: 0,
+      subscriptionReady: true
+    )
+  }
+}
 
-    lock.withLock {
-      deletedNoteIDRequests.append(deletedNotes.map(\.id))
-    }
-    return report
+private final class ProjectionCoordinator: MacSyncCoordinating, @unchecked Sendable {
+  var repository: ShuffleNoteSyncRepository?
+  private let scope: ShuffleNoteSyncScope
+  private let documentID: String
+  private let text: String
+
+  init(scope: ShuffleNoteSyncScope, documentID: String, text: String) {
+    self.scope = scope
+    self.documentID = documentID
+    self.text = text
   }
 
-  var isFirstSyncSuspended: Bool {
-    lock.withLock { firstSyncContinuation != nil }
-  }
-
-  var requestCount: Int {
-    lock.withLock { deletedNoteIDRequests.count }
-  }
-
-  func deletedNoteIDs(at index: Int) -> [String] {
-    lock.withLock { deletedNoteIDRequests[index] }
-  }
-
-  func resumeFirstSync() {
-    let continuation = lock.withLock {
-      defer { firstSyncContinuation = nil }
-      return firstSyncContinuation
-    }
-    continuation?.resume(returning: report)
+  func synchronize(expectedScope: ShuffleNoteSyncScope, accountEpoch: Int64) async throws -> ShuffleNoteSyncRunReport {
+    _ = try repository?.createDocument(scope: scope, id: documentID, text: text, context: "test-remote")
+    return ShuffleNoteSyncRunReport(
+      acknowledgedGenerations: [:],
+      failedDocumentIDs: [],
+      quarantinedDocumentIDs: [],
+      pagesFetched: 1,
+      subscriptionReady: true
+    )
   }
 }

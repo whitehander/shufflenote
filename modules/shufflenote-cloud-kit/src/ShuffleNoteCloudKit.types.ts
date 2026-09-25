@@ -37,3 +37,21 @@ export interface CloudKitSyncResult {
 export interface CloudKitRemoteChangeEvent {
   readonly reason: 'remoteNotification' | 'foreground';
 }
+
+export interface SyncCoreProjectionRecord {
+  readonly id: string;
+  readonly content: string;
+  readonly isDeleted: boolean;
+}
+
+export interface SyncCoreCommitResult {
+  readonly success: boolean;
+  readonly scope: 'local' | 'cloud';
+}
+
+export interface SyncCoreRecoveryResult {
+  readonly success: boolean;
+  readonly recoveredCount: number;
+  readonly tombstonedCount: number;
+  readonly seededLegacyCount: number;
+}

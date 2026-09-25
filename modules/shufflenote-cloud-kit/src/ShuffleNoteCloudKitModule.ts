@@ -5,6 +5,8 @@ import type {
   CloudKitNoteRecord,
   CloudKitRemoteChangeEvent,
   CloudKitSyncResult,
+  SyncCoreCommitResult,
+  SyncCoreRecoveryResult,
 } from './ShuffleNoteCloudKit.types';
 
 declare class ShuffleNoteCloudKitModule extends NativeModule<{
@@ -17,6 +19,10 @@ declare class ShuffleNoteCloudKitModule extends NativeModule<{
   saveNotes(notes: CloudKitNoteRecord[]): Promise<{ success: boolean; savedCount: number }>;
   fetchNotes(): Promise<{ notes: CloudKitNoteRecord[] }>;
   deleteAllNotes(): Promise<{ success: boolean; deletedCount: number }>;
+  configureSyncCore(databaseName: string): { success: boolean; databasePath: string };
+  recoverLocalProjection(databaseName: string): SyncCoreRecoveryResult;
+  commitLocalDocument(databaseName: string, note: CloudKitNoteRecord): SyncCoreCommitResult;
+  deleteLocalDocument(databaseName: string, id: string): SyncCoreCommitResult;
 }
 
 export default requireNativeModule<ShuffleNoteCloudKitModule>('ShuffleNoteCloudKit');
@@ -26,4 +32,6 @@ export type {
   CloudKitNoteRecord,
   CloudKitRemoteChangeEvent,
   CloudKitSyncResult,
+  SyncCoreCommitResult,
+  SyncCoreRecoveryResult,
 };

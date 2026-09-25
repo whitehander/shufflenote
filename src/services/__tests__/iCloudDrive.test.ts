@@ -123,7 +123,7 @@ const tests: readonly TestCase[] = [
     },
   },
   {
-    name: 'syncNotes excludes blank notes before native iCloud Drive upload',
+    name: 'syncNotes includes empty-text notes for native sync reconciliation',
     run: async () => {
       const uploadedIDs: string[] = [];
       const client: NativeICloudDriveClient = {
@@ -151,8 +151,9 @@ const tests: readonly TestCase[] = [
       const service = createICloudDriveService({ platformOS: 'ios', nativeClient: client });
       await service.syncNotes([blankNote, sampleNote]);
 
-      equal(uploadedIDs.length, 1, 'only non-blank notes should be uploaded');
-      equal(uploadedIDs[0], sampleNote.id, 'blank note should be excluded from native iCloud Drive sync');
+      equal(uploadedIDs.length, 2, 'empty-text notes should still be sent through native sync');
+      equal(uploadedIDs[0], blankNote.id, 'blank note id should be preserved for native sync reconciliation');
+      equal(uploadedIDs[1], sampleNote.id, 'non-blank note should still be sent through native sync');
     },
   },
   {

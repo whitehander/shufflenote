@@ -37,6 +37,22 @@ class ShuffleNoteCloudKitModule extends NativeModule {
   async deleteAllNotes() {
     return { success: false, deletedCount: 0 };
   }
+
+  configureSyncCore(databaseName: string) {
+    return { success: false, databasePath: databaseName };
+  }
+
+  recoverLocalProjection() {
+    return { success: false, recoveredCount: 0, tombstonedCount: 0, seededLegacyCount: 0 };
+  }
+
+  commitLocalDocument() {
+    return { success: false, scope: 'local' };
+  }
+
+  deleteLocalDocument() {
+    return { success: false, scope: 'local' };
+  }
 }
 
 export default registerWebModule(ShuffleNoteCloudKitModule, 'ShuffleNoteCloudKit');

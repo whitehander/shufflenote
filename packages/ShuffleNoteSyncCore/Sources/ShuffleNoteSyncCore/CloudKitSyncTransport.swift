@@ -174,6 +174,20 @@ public struct ShuffleNoteSyncRunReport: Sendable {
   public let quarantinedDocumentIDs: [String]
   public let pagesFetched: Int
   public let subscriptionReady: Bool
+
+  public init(
+    acknowledgedGenerations: [String: Int64],
+    failedDocumentIDs: [String],
+    quarantinedDocumentIDs: [String],
+    pagesFetched: Int,
+    subscriptionReady: Bool
+  ) {
+    self.acknowledgedGenerations = acknowledgedGenerations
+    self.failedDocumentIDs = failedDocumentIDs
+    self.quarantinedDocumentIDs = quarantinedDocumentIDs
+    self.pagesFetched = pagesFetched
+    self.subscriptionReady = subscriptionReady
+  }
 }
 
 /// Serial coordinator. Every invocation fetches from the durable token, so a

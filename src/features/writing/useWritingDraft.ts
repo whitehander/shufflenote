@@ -7,7 +7,7 @@ import { useNotesStore } from '@/store/useNotesStore';
 import type { Note } from '@/types/note';
 import type { EditorTextChange } from '@/features/writing/editorTextChange';
 import { shouldApplyCurrentLocationLabel } from '@/features/writing/locationPickerState';
-import { persistWritingDraft, type NoteCounts } from '@/features/writing/writingDraftPersistence';
+import { hasDraftChangedFromNote, persistWritingDraft, type NoteCounts } from '@/features/writing/writingDraftPersistence';
 import { createCounts, formatLocationLabel } from '@/features/writing/writingText';
 
 interface UseWritingDraftOptions {
@@ -24,6 +24,7 @@ interface DraftSnapshot {
   readonly coords?: Coordinates;
   readonly persistedNoteId: string | null;
   readonly notes: readonly Note[];
+  readonly baseNote?: Note | null;
 }
 
 const EMPTY_COUNTS: NoteCounts = { characters: 0, words: 0 };
@@ -63,7 +64,10 @@ export const useWritingDraft = ({
     (draft: DraftSnapshot, shouldTrackNewNote = true) => {
       const result = persistWritingDraft(draft, { addNote, updateNote });
       const latestNotes = useNotesStore.getState().notes;
-      latestDraftRef.current = { ...draft, persistedNoteId: result.persistedNoteId, notes: latestNotes };
+      const baseNote = result.persistedNoteId
+        ? latestNotes.find((note) => note.id === result.persistedNoteId) ?? draft.baseNote ?? null
+        : null;
+      latestDraftRef.current = { ...draft, persistedNoteId: result.persistedNoteId, notes: latestNotes, baseNote };
 
       if (shouldTrackNewNote && result.persistedNoteId !== draft.persistedNoteId) {
         setPersistedNoteId(result.persistedNoteId);
@@ -74,7 +78,7 @@ export const useWritingDraft = ({
   );
 
   const handlePersist = useCallback(async () => {
-    return persistDraft({ content, counts, coords, persistedNoteId, notes });
+    return persistDraft({ ...latestDraftRef.current, content, counts, coords, persistedNoteId, notes });
   }, [content, counts, coords, notes, persistedNoteId, persistDraft]);
 
   const { restart } = useAutoSave({
@@ -93,6 +97,7 @@ export const useWritingDraft = ({
       coords: currentCoords,
       persistedNoteId: null,
       notes: useNotesStore.getState().notes,
+      baseNote: null,
     };
     setPersistedNoteId(null);
     setContent('');
@@ -129,7 +134,7 @@ export const useWritingDraft = ({
     if (editingNoteId == null) {
       if (loadedEditingNoteIdRef.current !== null) {
         loadedEditingNoteIdRef.current = null;
-        latestDraftRef.current = { content: '', counts: EMPTY_COUNTS, coords, persistedNoteId: null, notes };
+        latestDraftRef.current = { content: '', counts: EMPTY_COUNTS, coords, persistedNoteId: null, notes, baseNote: null };
         setPersistedNoteId(null);
         setContent('');
       }
@@ -153,6 +158,7 @@ export const useWritingDraft = ({
       coords: noteCoords,
       persistedNoteId: note.id,
       notes,
+      baseNote: note,
     };
     setPersistedNoteId(note.id);
     setContent(note.content);
@@ -161,8 +167,37 @@ export const useWritingDraft = ({
   }, [coords, editingNoteId, notes, persistedNoteId, restart]);
 
   useEffect(() => {
-    latestDraftRef.current = { content, counts, coords, persistedNoteId, notes };
+    latestDraftRef.current = { ...latestDraftRef.current, content, counts, coords, persistedNoteId, notes };
   }, [content, counts, coords, notes, persistedNoteId]);
+
+  useEffect(() => {
+    if (!persistedNoteId || loadedEditingNoteIdRef.current !== persistedNoteId) {
+      return;
+    }
+
+    const remoteNote = notes.find((note) => note.id === persistedNoteId);
+    const baseNote = latestDraftRef.current.baseNote;
+    if (!remoteNote || !baseNote || remoteNote.updatedAt === baseNote.updatedAt) {
+      return;
+    }
+
+    const draft = latestDraftRef.current;
+    if (hasDraftChangedFromNote(draft, baseNote)) {
+      return;
+    }
+
+    const noteCoords = createNoteCoords(remoteNote);
+    latestDraftRef.current = {
+      content: remoteNote.content,
+      counts: { characters: remoteNote.characterCount, words: remoteNote.wordCount },
+      coords: noteCoords,
+      persistedNoteId: remoteNote.id,
+      notes,
+      baseNote: remoteNote,
+    };
+    setContent(remoteNote.content);
+    setCoords(noteCoords);
+  }, [notes, persistedNoteId]);
 
   useEffect(() => {
     onDeleteAvailabilityChange(canDeleteDraft);

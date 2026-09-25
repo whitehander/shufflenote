@@ -1,19 +1,34 @@
 import Combine
 import Foundation
 import SQLite3
+import ShuffleNoteSyncCore
 
 @MainActor
 final class NoteStore: ObservableObject {
   @Published private(set) var notes: [Note] = []
+  @Published private(set) var syncBridgeError: String?
 
   private var db: OpaquePointer?
   private let databaseURL: URL
+  private var syncRepository: ShuffleNoteSyncRepository?
+  private var activeSyncScope: ShuffleNoteSyncScope?
+  private let localSyncScope = ShuffleNoteSyncScope.local(
+    container: ShuffleNoteSyncCloudKitContract.containerIdentifier,
+    zone: ShuffleNoteSyncCloudKitContract.zoneName
+  )
+  private let syncActorContext = "macos-app"
 
   init(databaseURL: URL? = nil) {
     self.databaseURL = databaseURL ?? Self.defaultDatabaseURL()
     openDatabase()
     bootstrapDatabase()
     migrateDatabase()
+    do {
+      syncRepository = try ShuffleNoteSyncRepository(databaseURL: self.databaseURL)
+      try recoverLocalSyncProjection()
+    } catch {
+      syncBridgeError = "SyncCore 로컬 복구 실패: \(error.localizedDescription)"
+    }
     reload()
   }
 
@@ -55,6 +70,10 @@ final class NoteStore: ObservableObject {
       quickInputY: nil
     )
 
+    guard commitSyncDocument(id: note.id, content: note.content, allowCreate: true) else {
+      return nil
+    }
+
     execute(
       """
       INSERT OR REPLACE INTO notes
@@ -77,6 +96,10 @@ final class NoteStore: ObservableObject {
   }
 
   func updateNote(id: String, content: String) {
+    guard commitSyncDocument(id: id, content: content, allowCreate: false) else {
+      return
+    }
+
     let counts = createCounts(for: content)
     execute(
       """
@@ -100,6 +123,10 @@ final class NoteStore: ObservableObject {
   }
 
   func deleteNote(id: String) {
+    guard commitSyncDeletion(id: id) else {
+      return
+    }
+
     let deletedAt = currentTimestamp()
     execute("DELETE FROM notes WHERE id = ?", bindings: [.text(id)])
     execute(
@@ -238,6 +265,239 @@ final class NoteStore: ObservableObject {
     for id in ids {
       execute("DELETE FROM deleted_notes WHERE id = ?", bindings: [.text(id)])
     }
+  }
+
+  func prepareForSync(scope: ShuffleNoteSyncScope) throws {
+    guard let syncRepository else {
+      throw NoteStoreSyncBridgeError.repositoryUnavailable(syncBridgeError ?? "SyncCore repository unavailable")
+    }
+
+    activeSyncScope = scope
+    syncBridgeError = nil
+    try mergeLocalSyncScope(into: scope)
+    for note in notes {
+      do {
+        let stored = try syncRepository.storedDocument(scope: scope, id: note.id)
+        if stored.isTombstone {
+          removeSyncedNotes(ids: [note.id])
+        } else if stored.text != note.content {
+          upsertProjectedNote(id: stored.id, content: stored.text)
+        }
+      } catch ShuffleNoteSyncRepositoryError.missingDocument {
+        let localStored = try commitLocalSyncDocument(id: note.id, content: note.content, allowCreate: false)
+        _ = try syncRepository.mergeDocument(
+          scope: scope,
+          id: localStored.id,
+          automergeBytes: localStored.automergeBytes,
+          isTombstone: localStored.isTombstone,
+          context: syncActorContext
+        )
+      }
+    }
+    reload()
+  }
+
+  func accountEpoch(for scope: ShuffleNoteSyncScope) throws -> Int64 {
+    guard let syncRepository else {
+      throw NoteStoreSyncBridgeError.repositoryUnavailable(syncBridgeError ?? "SyncCore repository unavailable")
+    }
+    return try syncRepository.zoneState(scope: scope).accountEpoch
+  }
+
+  var syncRepositoryForCoordinator: ShuffleNoteSyncRepository? {
+    syncRepository
+  }
+
+  func applySyncProjection(scope: ShuffleNoteSyncScope) throws {
+    guard let syncRepository else {
+      throw NoteStoreSyncBridgeError.repositoryUnavailable(syncBridgeError ?? "SyncCore repository unavailable")
+    }
+
+    let projected = try syncRepository.projectedDocuments(scope: scope)
+    for document in projected {
+      _ = try syncRepository.mergeDocument(
+        scope: localSyncScope,
+        id: document.id,
+        automergeBytes: document.automergeBytes,
+        isTombstone: document.isTombstone,
+        context: syncActorContext
+      )
+    }
+
+    let liveDocuments = projected.filter { !$0.isTombstone }
+    let tombstoneIDs = projected.filter(\.isTombstone).map(\.id)
+    removeSyncedNotes(ids: tombstoneIDs)
+
+    for document in liveDocuments {
+      upsertProjectedNote(id: document.id, content: document.text)
+    }
+    reload()
+  }
+
+  private func commitSyncDocument(id: String, content: String, allowCreate: Bool) -> Bool {
+    guard let syncRepository else {
+      return true
+    }
+
+    do {
+      let localStored = try commitLocalSyncDocument(id: id, content: content, allowCreate: allowCreate)
+      if let activeSyncScope, activeSyncScope != localSyncScope {
+        _ = try syncRepository.mergeDocument(
+          scope: activeSyncScope,
+          id: localStored.id,
+          automergeBytes: localStored.automergeBytes,
+          isTombstone: localStored.isTombstone,
+          context: syncActorContext
+        )
+      }
+      syncBridgeError = nil
+      return true
+    } catch {
+      syncBridgeError = "SyncCore 저장 실패: \(error.localizedDescription)"
+      return false
+    }
+  }
+
+  private func commitSyncDeletion(id: String) -> Bool {
+    guard let syncRepository else {
+      return true
+    }
+
+    do {
+      let localDeleted = try deleteLocalSyncDocument(id: id)
+      if let activeSyncScope, activeSyncScope != localSyncScope {
+        _ = try syncRepository.mergeDocument(
+          scope: activeSyncScope,
+          id: localDeleted.id,
+          automergeBytes: localDeleted.automergeBytes,
+          isTombstone: localDeleted.isTombstone,
+          context: syncActorContext
+        )
+      }
+      syncBridgeError = nil
+      return true
+    } catch {
+      syncBridgeError = "SyncCore 삭제 실패: \(error.localizedDescription)"
+      return false
+    }
+  }
+
+  private func commitLocalSyncDocument(id: String, content: String, allowCreate: Bool) throws -> ShuffleNoteSyncStoredDocument {
+    guard let syncRepository else {
+      throw NoteStoreSyncBridgeError.repositoryUnavailable(syncBridgeError ?? "SyncCore repository unavailable")
+    }
+
+    if allowCreate {
+      do {
+        return try syncRepository.createDocument(scope: localSyncScope, id: id, text: content, context: syncActorContext)
+      } catch ShuffleNoteSyncRepositoryError.documentAlreadyExists {
+        return try syncRepository.editDocument(scope: localSyncScope, id: id, text: content, context: syncActorContext)
+      }
+    }
+
+    do {
+      return try syncRepository.editDocument(scope: localSyncScope, id: id, text: content, context: syncActorContext)
+    } catch ShuffleNoteSyncRepositoryError.missingDocument {
+      return try syncRepository.createDocument(scope: localSyncScope, id: id, text: content, context: syncActorContext)
+    }
+  }
+
+  private func deleteLocalSyncDocument(id: String) throws -> ShuffleNoteSyncStoredDocument {
+    guard let syncRepository else {
+      throw NoteStoreSyncBridgeError.repositoryUnavailable(syncBridgeError ?? "SyncCore repository unavailable")
+    }
+
+    do {
+      return try syncRepository.deleteDocument(scope: localSyncScope, id: id)
+    } catch ShuffleNoteSyncRepositoryError.missingDocument {
+      guard let note = notes.first(where: { $0.id == id }) else {
+        throw ShuffleNoteSyncRepositoryError.missingDocument
+      }
+      _ = try syncRepository.createDocument(scope: localSyncScope, id: note.id, text: note.content, context: syncActorContext)
+      return try syncRepository.deleteDocument(scope: localSyncScope, id: id)
+    }
+  }
+
+  private func mergeLocalSyncScope(into scope: ShuffleNoteSyncScope) throws {
+    guard let syncRepository, scope != localSyncScope else {
+      return
+    }
+
+    for document in try syncRepository.projectedDocuments(scope: localSyncScope) {
+      _ = try syncRepository.mergeDocument(
+        scope: scope,
+        id: document.id,
+        automergeBytes: document.automergeBytes,
+        isTombstone: document.isTombstone,
+        context: syncActorContext
+      )
+    }
+  }
+
+  private func recoverLocalSyncProjection() throws {
+    guard let syncRepository else {
+      throw NoteStoreSyncBridgeError.repositoryUnavailable(syncBridgeError ?? "SyncCore repository unavailable")
+    }
+
+    let initialDocuments = try syncRepository.projectedDocuments(scope: localSyncScope)
+    let initialIDs = Set(initialDocuments.map(\.id))
+    let deletedIDs = Set(deletedNoteMarkers().map(\.id))
+
+    for marker in deletedNoteMarkers() {
+      do {
+        let stored = try syncRepository.storedDocument(scope: localSyncScope, id: marker.id)
+        if !stored.isTombstone {
+          _ = try syncRepository.deleteDocument(scope: localSyncScope, id: marker.id)
+        }
+      } catch ShuffleNoteSyncRepositoryError.missingDocument {
+        let seed = try ShuffleNoteSyncDocument(actor: syncRepository.stableActorID(context: "\(syncActorContext)-delete-seed"), text: "")
+        _ = try syncRepository.mergeDocument(
+          scope: localSyncScope,
+          id: marker.id,
+          automergeBytes: seed.save(),
+          isTombstone: true,
+          context: "\(syncActorContext)-delete-seed"
+        )
+      }
+    }
+
+    for note in notes where !initialIDs.contains(note.id) && !deletedIDs.contains(note.id) {
+      _ = try syncRepository.createDocument(scope: localSyncScope, id: note.id, text: note.content, context: syncActorContext)
+    }
+
+    let documents = try syncRepository.projectedDocuments(scope: localSyncScope)
+    let tombstoneIDs = documents.filter(\.isTombstone).map(\.id)
+    removeSyncedNotes(ids: tombstoneIDs)
+    for document in documents where !document.isTombstone {
+      upsertProjectedNote(id: document.id, content: document.text)
+    }
+    syncBridgeError = nil
+  }
+
+  private func upsertProjectedNote(id: String, content: String) {
+    let now = currentTimestamp()
+    let counts = createCounts(for: content)
+    execute(
+      """
+      INSERT INTO notes
+      (id, content, createdAt, updatedAt, likeScore, characterCount, wordCount)
+      VALUES (?, ?, ?, ?, 0, ?, ?)
+      ON CONFLICT(id) DO UPDATE SET
+        content = excluded.content,
+        updatedAt = excluded.updatedAt,
+        characterCount = excluded.characterCount,
+        wordCount = excluded.wordCount
+      WHERE notes.content != excluded.content
+      """,
+      bindings: [
+        .text(id),
+        .text(content),
+        .int64(now),
+        .int64(now),
+        .int(counts.characters),
+        .int(counts.words)
+      ]
+    )
   }
 
   private func openDatabase() {
@@ -419,6 +679,17 @@ final class NoteStore: ObservableObject {
 
   private func notifyLocalNotesChanged() {
     NotificationCenter.default.post(name: .noteStoreLocalNotesDidChange, object: self)
+  }
+}
+
+enum NoteStoreSyncBridgeError: LocalizedError {
+  case repositoryUnavailable(String)
+
+  var errorDescription: String? {
+    switch self {
+    case .repositoryUnavailable(let message):
+      message
+    }
   }
 }
 

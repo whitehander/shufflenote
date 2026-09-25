@@ -1,5 +1,7 @@
 import ExpoModulesCore
 import Foundation
+@preconcurrency import CloudKit
+import ShuffleNoteSyncCore
 import UIKit
 
 extension Notification.Name {
@@ -40,21 +42,35 @@ public class ShuffleNoteCloudKitModule: Module {
       )
     }
 
-    AsyncFunction("checkAccountStatus") { [store] () -> String in
-      store.accountStatus()
+    AsyncFunction("checkAccountStatus") { () -> String in
+      await cloudKitAccountStatus()
     }
 
-    AsyncFunction("ensureSubscription") { [store] () -> [String: Any] in
-      try store.ensureNotesDirectory()
-      return ["success": true]
+    AsyncFunction("ensureSubscription") { () -> [String: Any] in
+      let repository = try ShuffleNoteSyncCoreBridge.repository(databaseName: "shufflenote.db")
+      let client = ShuffleNoteCloudKitClient(environment: .development)
+      let account = try await client.currentAccount()
+      let epoch = max(try repository.zoneState(scope: account.scope).accountEpoch, 1)
+      let report = try await ShuffleNoteSyncScheduler(
+        coordinator: ShuffleNoteSyncCoordinator(
+          repository: repository,
+          client: client,
+          actorContext: "ios-cloudkit-v2-subscription"
+        )
+      ).subscriptionHint(scope: account.scope, accountEpoch: epoch)
+      return ["success": report.subscriptionReady]
     }
 
     AsyncFunction("registerForRemoteNotifications") { () -> [String: Any] in
       ["success": true]
     }
 
-    AsyncFunction("syncNotes") { [store] (notes: [ShuffleNoteCloudNote], deletedNotes: [ShuffleNoteCloudDeletedNote]) -> [String: Any] in
-      try store.syncNotes(notes: notes, deletedNotes: deletedNotes)
+    AsyncFunction("syncNotes") { (notes: [ShuffleNoteCloudNote], deletedNotes: [ShuffleNoteCloudDeletedNote]) -> [String: Any] in
+      try await ShuffleNoteSyncCoreBridge.syncCloudDocuments(
+        databaseName: "shufflenote.db",
+        notes: notes,
+        deletedNotes: deletedNotes
+      )
     }
 
     AsyncFunction("saveNotes") { [store] (notes: [ShuffleNoteCloudNote]) -> [String: Any] in
@@ -72,6 +88,24 @@ public class ShuffleNoteCloudKitModule: Module {
     AsyncFunction("runSyncCoreSmokeTest") { () -> [String: Any] in
       try ShuffleNoteSyncCoreBridge.runSmokeTest()
     }
+
+    Function("configureSyncCore") { (databaseName: String) -> [String: Any] in
+      let url = try ShuffleNoteSyncCoreBridge.databaseURL(databaseName: databaseName)
+      _ = try ShuffleNoteSyncCoreBridge.repository(databaseName: databaseName)
+      return ["success": true, "databasePath": url.path]
+    }
+
+    Function("recoverLocalProjection") { (databaseName: String) -> [String: Any] in
+      try ShuffleNoteSyncCoreBridge.recoverLocalProjection(databaseName: databaseName)
+    }
+
+    Function("commitLocalDocument") { (databaseName: String, note: ShuffleNoteCloudNote) -> [String: Any] in
+      try ShuffleNoteSyncCoreBridge.commitLocalDocument(databaseName: databaseName, note: note)
+    }
+
+    Function("deleteLocalDocument") { (databaseName: String, id: String) -> [String: Any] in
+      try ShuffleNoteSyncCoreBridge.deleteLocalDocument(databaseName: databaseName, id: id)
+    }
   }
 }
 
@@ -82,5 +116,26 @@ public class ShuffleNoteCloudKitAppDelegateSubscriber: ExpoAppDelegateSubscriber
       object: nil,
       userInfo: ["reason": "foreground"]
     )
+  }
+}
+
+private func cloudKitAccountStatus() async -> String {
+  do {
+    switch try await CKContainer(identifier: ShuffleNoteSyncCloudKitContract.containerIdentifier).accountStatus() {
+    case .available:
+      return "available"
+    case .noAccount:
+      return "noAccount"
+    case .restricted:
+      return "restricted"
+    case .couldNotDetermine:
+      return "couldNotDetermine"
+    case .temporarilyUnavailable:
+      return "temporarilyUnavailable"
+    @unknown default:
+      return "unknown"
+    }
+  } catch {
+    return "unknown"
   }
 }

@@ -240,6 +240,84 @@ public final class ShuffleNoteSyncRepository: @unchecked Sendable {
     try locked { guard let value = try fetchDocument(scope: scope, id: id) else { throw ShuffleNoteSyncRepositoryError.missingDocument }; return value }
   }
 
+  @discardableResult
+  public func mergeDocument(scope: ShuffleNoteSyncScope, id: String, automergeBytes: Data, isTombstone: Bool, context: String) throws -> ShuffleNoteSyncStoredDocument {
+    let actor = try stableActorID(context: context)
+    if !isTombstone {
+      _ = try decodedDocument(actor: actor, bytes: automergeBytes, id: id)
+    }
+
+    return try locked {
+      try transaction {
+        if let current = try fetchDocument(scope: scope, id: id) {
+          if current.isTombstone {
+            return current
+          }
+
+          if isTombstone {
+            if current.localGeneration > current.sentGeneration {
+              try insertRecovery(scope: scope, id: id, generation: current.localGeneration, reason: "scope-merge-tombstone-unsent", bytes: current.automergeBytes, text: current.text)
+            }
+            let next = current.localGeneration + 1
+            try acknowledgeAll(scope: scope, id: id)
+            try updateDocument(scope: scope, id: id, bytes: current.automergeBytes, text: current.text, generation: next, sentGeneration: current.sentGeneration, tombstone: true, serverFields: current.serverSystemFields)
+            try updateProjection(scope: scope, id: id, text: current.text, tombstone: true)
+            try insertOutbox(scope: scope, id: id, generation: next, bytes: current.automergeBytes, text: current.text, tombstone: true, fields: current.serverSystemFields)
+            return try fetchDocument(scope: scope, id: id)!
+          }
+
+          var merged = try decodedDocument(actor: actor, bytes: current.automergeBytes, id: id)
+          let incoming = try decodedDocument(actor: actor, bytes: automergeBytes, id: id)
+          try merged.merge(incoming)
+          let mergedBytes = merged.save()
+          let mergedText = try merged.text
+          if mergedBytes == current.automergeBytes && mergedText == current.text {
+            return current
+          }
+
+          let next = current.localGeneration + 1
+          try updateDocument(scope: scope, id: id, bytes: mergedBytes, text: mergedText, generation: next, sentGeneration: current.sentGeneration, tombstone: false, serverFields: current.serverSystemFields)
+          try updateProjection(scope: scope, id: id, text: mergedText, tombstone: false)
+          try insertOutbox(scope: scope, id: id, generation: next, bytes: mergedBytes, text: mergedText, tombstone: false, fields: current.serverSystemFields)
+          return try fetchDocument(scope: scope, id: id)!
+        }
+
+        let incoming = try decodedDocument(actor: actor, bytes: automergeBytes, id: id)
+        let text = isTombstone ? "" : try incoming.text
+        try updateDocument(scope: scope, id: id, bytes: automergeBytes, text: text, generation: 1, sentGeneration: 0, tombstone: isTombstone, serverFields: nil, insertIfMissing: true)
+        try updateProjection(scope: scope, id: id, text: text, tombstone: isTombstone)
+        try insertOutbox(scope: scope, id: id, generation: 1, bytes: automergeBytes, text: text, tombstone: isTombstone, fields: nil)
+        return try fetchDocument(scope: scope, id: id)!
+      }
+    }
+  }
+
+  public func projectedDocuments(scope: ShuffleNoteSyncScope) throws -> [ShuffleNoteSyncStoredDocument] {
+    try locked {
+      let query = try statement("""
+        SELECT document_id,automerge,projection,local_generation,sent_generation,tombstone,server_fields
+        FROM sn_sync_documents
+        WHERE scope_key=?
+        ORDER BY document_id ASC
+        """)
+      try query.bind(scope.key, at: 1)
+      var documents: [ShuffleNoteSyncStoredDocument] = []
+      while try query.stepRow() {
+        documents.append(.init(
+          scope: scope,
+          id: query.string(at: 0)!,
+          automergeBytes: query.data(at: 1)!,
+          text: query.string(at: 2)!,
+          localGeneration: query.int64(at: 3),
+          sentGeneration: query.int64(at: 4),
+          isTombstone: query.int64(at: 5) != 0,
+          serverSystemFields: query.data(at: 6)
+        ))
+      }
+      return documents
+    }
+  }
+
   public func pendingOutbox(scope: ShuffleNoteSyncScope, limit: Int = 100) throws -> [ShuffleNoteSyncOutboxAttempt] {
     try pendingOutbox(scope: scope, limit: limit, excludingDocumentIDs: [])
   }

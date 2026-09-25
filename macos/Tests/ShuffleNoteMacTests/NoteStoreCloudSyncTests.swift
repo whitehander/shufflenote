@@ -1,4 +1,5 @@
 import XCTest
+import ShuffleNoteSyncCore
 @testable import ShuffleNoteMac
 
 @MainActor
@@ -72,10 +73,114 @@ final class NoteStoreCloudSyncTests: XCTestCase {
     XCTAssertEqual(syncedNote.content, "ollama launch codex")
   }
 
+  func testPrepareForSyncRecoversNotesProjectionFromExistingSyncCoreDocument() throws {
+    let store = makeStore()
+    let scope = testScope(account: "ck-recovery")
+    let note = try XCTUnwrap(store.addNote(content: "stale notes projection"))
+    try store.prepareForSync(scope: scope)
+
+    _ = try store.syncRepositoryForCoordinator?.editDocument(
+      scope: scope,
+      id: note.id,
+      text: "canonical core projection",
+      context: "test-core"
+    )
+
+    try store.prepareForSync(scope: scope)
+
+    XCTAssertEqual(store.notes.first?.id, note.id)
+    XCTAssertEqual(store.notes.first?.content, "canonical core projection")
+  }
+
+  func testPrepareForSyncRemovesNotesProjectionForExistingSyncCoreTombstone() throws {
+    let store = makeStore()
+    let scope = testScope(account: "ck-tombstone")
+    let note = try XCTUnwrap(store.addNote(content: "will be tombstoned"))
+    try store.prepareForSync(scope: scope)
+
+    _ = try store.syncRepositoryForCoordinator?.deleteDocument(scope: scope, id: note.id)
+
+    try store.prepareForSync(scope: scope)
+
+    XCTAssertTrue(store.notes.isEmpty)
+  }
+
+  func testOfflineEditBeforeCloudScopeIsKnownCommitsLocalScopeThenSeedsCloudScope() throws {
+    let store = makeStore()
+    let scope = testScope(account: "ck-offline-seed")
+    let note = try XCTUnwrap(store.addNote(content: "offline before account"))
+    store.updateNote(id: note.id, content: "offline edit before account")
+
+    let localStored = try XCTUnwrap(store.syncRepositoryForCoordinator?.storedDocument(scope: localScope(), id: note.id))
+    XCTAssertEqual(localStored.text, "offline edit before account")
+    XCTAssertTrue(try XCTUnwrap(store.syncRepositoryForCoordinator?.pendingOutbox(scope: localScope()).isEmpty))
+
+    try store.prepareForSync(scope: scope)
+
+    let cloudStored = try XCTUnwrap(store.syncRepositoryForCoordinator?.storedDocument(scope: scope, id: note.id))
+    XCTAssertEqual(cloudStored.text, "offline edit before account")
+    XCTAssertEqual(store.notes.first?.content, "offline edit before account")
+  }
+
+  func testOfflineRestartEditUsesLocalSyncCoreInsteadOfStaleNotesProjection() throws {
+    let directory = FileManager.default.temporaryDirectory
+      .appendingPathComponent(UUID().uuidString, isDirectory: true)
+    let databaseURL = directory.appendingPathComponent("shufflenote-test.db")
+    let scope = testScope(account: "ck-stale-offline")
+
+    var store: NoteStore? = NoteStore(databaseURL: databaseURL)
+    let note = try XCTUnwrap(store?.addNote(content: "notes projection before crash"))
+    try store?.prepareForSync(scope: scope)
+    _ = try store?.syncRepositoryForCoordinator?.editDocument(
+      scope: localScope(),
+      id: note.id,
+      text: "sync core canonical before crash",
+      context: "test-core"
+    )
+    _ = try store?.syncRepositoryForCoordinator?.mergeDocument(
+      scope: scope,
+      id: note.id,
+      automergeBytes: try XCTUnwrap(store?.syncRepositoryForCoordinator?.storedDocument(scope: localScope(), id: note.id).automergeBytes),
+      isTombstone: false,
+      context: "test-core"
+    )
+    XCTAssertEqual(store?.notes.first?.content, "notes projection before crash")
+    store = nil
+
+    let restarted = NoteStore(databaseURL: databaseURL)
+    XCTAssertEqual(restarted.notes.first?.content, "sync core canonical before crash")
+
+    restarted.updateNote(id: note.id, content: "offline edit after restart")
+    let localAfterOfflineEdit = try XCTUnwrap(restarted.syncRepositoryForCoordinator?.storedDocument(scope: localScope(), id: note.id))
+    XCTAssertEqual(localAfterOfflineEdit.text, "offline edit after restart")
+
+    try restarted.prepareForSync(scope: scope)
+
+    let cloudAfterPrepare = try XCTUnwrap(restarted.syncRepositoryForCoordinator?.storedDocument(scope: scope, id: note.id))
+    XCTAssertEqual(cloudAfterPrepare.text, "offline edit after restart")
+    XCTAssertEqual(restarted.notes.first?.content, "offline edit after restart")
+  }
+
   private func makeStore() -> NoteStore {
     let directory = FileManager.default.temporaryDirectory
       .appendingPathComponent(UUID().uuidString, isDirectory: true)
     let databaseURL = directory.appendingPathComponent("shufflenote-test.db")
     return NoteStore(databaseURL: databaseURL)
+  }
+
+  private func localScope() -> ShuffleNoteSyncScope {
+    ShuffleNoteSyncScope.local(
+      container: ShuffleNoteSyncCloudKitContract.containerIdentifier,
+      zone: ShuffleNoteSyncCloudKitContract.zoneName
+    )
+  }
+
+  private func testScope(account: String) -> ShuffleNoteSyncScope {
+    ShuffleNoteSyncScope(
+      container: ShuffleNoteSyncCloudKitContract.containerIdentifier,
+      environment: "development",
+      accountScope: account,
+      zone: ShuffleNoteSyncCloudKitContract.zoneName
+    )
   }
 }

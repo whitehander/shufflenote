@@ -1,20 +1,45 @@
 import Combine
 import Foundation
+import ShuffleNoteSyncCore
+
+protocol MacCloudAccountClient: AnyObject, Sendable {
+  func currentAccount() async throws -> ShuffleNoteSyncCloudAccount
+}
+
+extension ShuffleNoteCloudKitClient: MacCloudAccountClient {}
+
+protocol MacSyncCoordinating: Sendable {
+  func synchronize(expectedScope: ShuffleNoteSyncScope, accountEpoch: Int64) async throws -> ShuffleNoteSyncRunReport
+}
+
+extension ShuffleNoteSyncCoordinator: MacSyncCoordinating {}
+
+struct MacSyncRunSummary: Equatable {
+  let acknowledgedDocumentCount: Int
+  let failedDocumentIDs: [String]
+  let quarantinedDocumentIDs: [String]
+  let pagesFetched: Int
+  let subscriptionReady: Bool
+}
 
 @MainActor
 final class CloudSyncController: ObservableObject {
-  static let syncInterval: TimeInterval = 10
+  static let reconciliationDelay: TimeInterval = 1
+  static let activeReconciliationInterval: TimeInterval = 15
 
   @Published private(set) var syncing = false
   @Published private(set) var lastSyncedAt: Date?
   @Published private(set) var lastError: String?
-  @Published private(set) var lastResult: CloudKitSyncReport?
+  @Published private(set) var lastResult: MacSyncRunSummary?
 
   private let store: NoteStore
   private let preferences: AppPreferences
-  private let serviceFactory: () -> (any CloudNoteSyncService)?
-  private var service: (any CloudNoteSyncService)?
+  private let clientFactory: @Sendable () -> (any ShuffleNoteSyncCloudClient & MacCloudAccountClient)?
+  private let coordinatorFactory: @Sendable (ShuffleNoteSyncRepository, any ShuffleNoteSyncCloudClient) -> any MacSyncCoordinating
+  private var client: (any ShuffleNoteSyncCloudClient & MacCloudAccountClient)?
+  private var coordinator: (any MacSyncCoordinating)?
   private var timer: Timer?
+  private var pendingWorkItem: DispatchWorkItem?
   private var activeSyncTask: Task<Void, Never>?
   private var pendingSync = false
   private var cancellables: Set<AnyCancellable> = []
@@ -22,11 +47,17 @@ final class CloudSyncController: ObservableObject {
   init(
     store: NoteStore,
     preferences: AppPreferences,
-    serviceFactory: @escaping () -> (any CloudNoteSyncService)? = { CloudDriveNoteSyncService.makeIfAvailable() }
+    clientFactory: @escaping @Sendable () -> (any ShuffleNoteSyncCloudClient & MacCloudAccountClient)? = {
+      ShuffleNoteCloudKitClient(environment: .development)
+    },
+    coordinatorFactory: @escaping @Sendable (ShuffleNoteSyncRepository, any ShuffleNoteSyncCloudClient) -> any MacSyncCoordinating = { repository, client in
+      ShuffleNoteSyncCoordinator(repository: repository, client: client, actorContext: "macos-app")
+    }
   ) {
     self.store = store
     self.preferences = preferences
-    self.serviceFactory = serviceFactory
+    self.clientFactory = clientFactory
+    self.coordinatorFactory = coordinatorFactory
 
     preferences.$iCloudSyncEnabled
       .removeDuplicates()
@@ -37,10 +68,7 @@ final class CloudSyncController: ObservableObject {
 
     NotificationCenter.default.publisher(for: .noteStoreLocalNotesDidChange)
       .sink { [weak self] _ in
-        guard self?.preferences.iCloudSyncEnabled == true else {
-          return
-        }
-        self?.ensureTimer()
+        self?.scheduleReconciliation()
       }
       .store(in: &cancellables)
 
@@ -50,15 +78,18 @@ final class CloudSyncController: ObservableObject {
   }
 
   func syncNow() {
+    pendingWorkItem?.cancel()
+    pendingWorkItem = nil
+
     guard preferences.iCloudSyncEnabled else {
       pendingSync = false
       return
     }
 
-    guard let service = resolvedService() else {
+    guard resolvedClient() != nil else {
       pendingSync = false
       syncing = false
-      lastError = "iCloud Drive is not available in this build."
+      lastError = "이 빌드에서는 iCloud CloudKit 동기화를 사용할 수 없습니다."
       return
     }
 
@@ -67,19 +98,30 @@ final class CloudSyncController: ObservableObject {
       return
     }
 
-    activeSyncTask = Task { [weak self, service] in
-      await self?.runSyncLoop(service: service)
+    activeSyncTask = Task { [weak self] in
+      await self?.runSyncLoop()
     }
   }
 
+  func applicationDidBecomeActive() {
+    syncNow()
+  }
+
+  func receivedPushHint() {
+    syncNow()
+  }
+
   private func setSyncEnabled(_ enabled: Bool) {
+    pendingWorkItem?.cancel()
+    pendingWorkItem = nil
+
     if enabled {
-      guard resolvedService() != nil else {
+      guard resolvedClient() != nil else {
         timer?.invalidate()
         timer = nil
         pendingSync = false
         syncing = false
-        lastError = "iCloud Drive is not available in this build."
+        lastError = "이 빌드에서는 iCloud CloudKit 동기화를 사용할 수 없습니다."
         return
       }
       ensureTimer()
@@ -92,17 +134,45 @@ final class CloudSyncController: ObservableObject {
     }
   }
 
-  private func resolvedService() -> (any CloudNoteSyncService)? {
-    if let service {
-      return service
+  private func resolvedClient() -> (any ShuffleNoteSyncCloudClient & MacCloudAccountClient)? {
+    if let client {
+      return client
     }
 
-    guard let service = serviceFactory() else {
+    guard let client = clientFactory() else {
       return nil
     }
 
-    self.service = service
-    return service
+    self.client = client
+    return client
+  }
+
+  private func resolvedCoordinator(client: any ShuffleNoteSyncCloudClient) -> (any MacSyncCoordinating)? {
+    if let coordinator {
+      return coordinator
+    }
+
+    guard let repository = store.syncRepositoryForCoordinator else {
+      return nil
+    }
+
+    let coordinator = coordinatorFactory(repository, client)
+    self.coordinator = coordinator
+    return coordinator
+  }
+
+  private func scheduleReconciliation() {
+    guard preferences.iCloudSyncEnabled else {
+      return
+    }
+
+    pendingWorkItem?.cancel()
+    let workItem = DispatchWorkItem { [weak self] in
+      self?.pendingWorkItem = nil
+      self?.syncNow()
+    }
+    pendingWorkItem = workItem
+    DispatchQueue.main.asyncAfter(deadline: .now() + Self.reconciliationDelay, execute: workItem)
   }
 
   private func ensureTimer() {
@@ -110,14 +180,14 @@ final class CloudSyncController: ObservableObject {
       return
     }
 
-    timer = Timer.scheduledTimer(withTimeInterval: Self.syncInterval, repeats: true) { [weak self] _ in
+    timer = Timer.scheduledTimer(withTimeInterval: Self.activeReconciliationInterval, repeats: true) { [weak self] _ in
       Task { @MainActor [weak self] in
         self?.syncNow()
       }
     }
   }
 
-  private func runSyncLoop(service: any CloudNoteSyncService) async {
+  private func runSyncLoop() async {
     defer {
       activeSyncTask = nil
       if !preferences.iCloudSyncEnabled {
@@ -127,36 +197,28 @@ final class CloudSyncController: ObservableObject {
 
     repeat {
       pendingSync = false
-      NotificationCenter.default.post(name: .cloudSyncWillBegin, object: self)
       syncing = true
       lastError = nil
 
       do {
-        let report = try await service.syncNotes(
-          localNotes: Self.syncableSnapshots(from: store.cloudNoteSnapshots()),
-          deletedNotes: store.deletedNoteMarkers()
-        )
-        let latestDeletedNotes = store.deletedNoteMarkers()
-        let retainedDeletedNoteIDSet = Set(
-          CloudNoteDeletionProtection.retainedDeletedNoteIDs(
-            from: latestDeletedNotes,
-            clearedDeletedNoteIDs: report.clearedDeletedNoteIDs
-          )
-        )
-        let clearedDeletedNoteIDs = report.clearedDeletedNoteIDs.filter {
-          !retainedDeletedNoteIDSet.contains($0)
+        guard let client = resolvedClient(),
+              let coordinator = resolvedCoordinator(client: client) else {
+          throw NoteStoreSyncBridgeError.repositoryUnavailable("SyncCore repository unavailable")
         }
-        let latestDeletedNoteIDs = latestDeletedNotes.map(\.id)
 
-        store.removeSyncedNotes(ids: report.deletedNoteIDs + latestDeletedNoteIDs)
-        store.replaceSyncedNotes(
-          CloudNoteDeletionProtection.excludingDeletedNotes(
-            report.notes,
-            deletedNotes: latestDeletedNotes
-          )
+        let account = try await client.currentAccount()
+        try store.prepareForSync(scope: account.scope)
+        let persistedEpoch = try store.accountEpoch(for: account.scope)
+        let epoch = max(1, persistedEpoch)
+        let report = try await coordinator.synchronize(expectedScope: account.scope, accountEpoch: epoch)
+        try store.applySyncProjection(scope: account.scope)
+        lastResult = MacSyncRunSummary(
+          acknowledgedDocumentCount: report.acknowledgedGenerations.count,
+          failedDocumentIDs: report.failedDocumentIDs,
+          quarantinedDocumentIDs: report.quarantinedDocumentIDs,
+          pagesFetched: report.pagesFetched,
+          subscriptionReady: report.subscriptionReady
         )
-        store.clearSyncedDeletedNotes(ids: clearedDeletedNoteIDs)
-        lastResult = report
         lastSyncedAt = Date()
         syncing = false
       } catch {
@@ -166,12 +228,4 @@ final class CloudSyncController: ObservableObject {
       }
     } while pendingSync && preferences.iCloudSyncEnabled
   }
-
-  static func syncableSnapshots(from snapshots: [CloudNoteSnapshot]) -> [CloudNoteSnapshot] {
-    snapshots.filter { !$0.isBlank }
-  }
-}
-
-extension Notification.Name {
-  static let cloudSyncWillBegin = Notification.Name("ShuffleNoteCloudSyncWillBegin")
 }
