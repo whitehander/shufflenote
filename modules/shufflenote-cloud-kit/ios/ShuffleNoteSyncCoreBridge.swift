@@ -154,10 +154,19 @@ enum ShuffleNoteSyncCoreBridge {
       }
       defer { sqlite3_close(db) }
 
-      let summary = try ShuffleNoteIOSSQLiteMigrationInventoryBuilder.build(
-        liveRows: inventoryLiveNoteRows(db),
-        tombstoneRows: inventoryTombstoneRows(db)
-      )
+      try execSQL(db, "BEGIN")
+      let summary: ShuffleNoteIOSSQLiteMigrationInventorySummary
+      do {
+        summary = try ShuffleNoteIOSSQLiteMigrationInventoryBuilder.build(
+          liveRows: inventoryLiveNoteRows(db),
+          tombstoneRows: inventoryTombstoneRows(db)
+        )
+        try execSQL(db, "COMMIT")
+      } catch {
+        try? execSQL(db, "ROLLBACK")
+        throw error
+      }
+
       return [
         "success": true,
         "completeness": "complete",
