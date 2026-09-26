@@ -182,13 +182,41 @@ final class NoteStoreCloudSyncTests: XCTestCase {
 
     XCTAssertEqual(store.notes.first?.content, "later local edit")
     XCTAssertEqual(try repository.storedDocument(scope: scope, id: note.id).text, "existing cloud version")
-    XCTAssertEqual(try repository.seedPendingItems(scope: scope, documentID: note.id).filter { $0.state == .conflict }.count, conflictCount)
+    let conflicts = try repository.seedPendingItems(scope: scope, documentID: note.id).filter { $0.state == .conflict }
+    XCTAssertEqual(conflicts.count, conflictCount + 1)
+    XCTAssertEqual(Set(conflicts.map(\.text)), ["first local edit", "later local edit"])
 
     store.deleteNote(id: note.id)
 
     XCTAssertTrue(store.notes.isEmpty)
     XCTAssertEqual(store.deletedNoteMarkers().map(\.id), [note.id])
     XCTAssertEqual(try repository.storedDocument(scope: scope, id: note.id).text, "existing cloud version")
+  }
+
+  func testPreviouslyConflictingSeedIsAdmittedOnceAccountTextMatchesIt() throws {
+    let store = makeStore()
+    let scope = testScope(account: "ck-resolved-seed-conflict")
+    let note = try XCTUnwrap(store.addNote(content: "phone canonical text"))
+    let repository = try XCTUnwrap(store.syncRepositoryForCoordinator)
+    let local = try repository.storedDocument(scope: localScope(), id: note.id)
+
+    _ = try repository.createDocument(scope: scope, id: note.id, text: "older cloud text", context: "remote-fixture")
+    let rejected = try repository.admitSeed(
+      scope: scope,
+      id: note.id,
+      automergeBytes: local.automergeBytes,
+      isTombstone: false,
+      sourcePayloadHash: ShuffleNoteSyncSeedHash.sha256("live:\(local.text)"),
+      context: "mac"
+    )
+    XCTAssertEqual(rejected.outcome, .conflict)
+
+    _ = try repository.editDocument(scope: scope, id: note.id, text: local.text, context: "phone")
+    try store.prepareForSync(scope: scope)
+
+    XCTAssertNil(store.syncBridgeError)
+    XCTAssertEqual(try repository.storedDocument(scope: scope, id: note.id).text, "phone canonical text")
+    XCTAssertFalse(try repository.seedPendingItems(scope: scope, documentID: note.id).contains { $0.state == .conflict })
   }
 
   private func makeStore() -> NoteStore {

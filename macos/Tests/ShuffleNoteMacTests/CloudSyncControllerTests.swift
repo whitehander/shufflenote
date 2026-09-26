@@ -4,7 +4,7 @@ import XCTest
 
 @MainActor
 final class CloudSyncControllerTests: XCTestCase {
-  func testActivatedSyncPreservesUnresolvedLegacyNoteConflict() async throws {
+  func testActivatedSyncAdmitsExistingLocalNoteWithoutFalseConflict() async throws {
     let store = makeStore()
     let note = try XCTUnwrap(store.addNote(content: "기존 맥 노트"))
     let scope = testScope(account: "ck-test")
@@ -25,7 +25,7 @@ final class CloudSyncControllerTests: XCTestCase {
     XCTAssertEqual(store.notes.first(where: { $0.id == note.id })?.content, "기존 맥 노트")
     XCTAssertEqual(coordinator.callCount, 1)
     XCTAssertNotNil(controller.lastSyncedAt)
-    XCTAssertEqual(controller.lastError?.contains("검토"), true)
+    XCTAssertNil(controller.lastError)
   }
 
   func testGloballyEnabledSyncAppliesRemoteProjection() async throws {

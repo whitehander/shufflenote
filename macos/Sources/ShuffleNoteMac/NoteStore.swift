@@ -456,10 +456,6 @@ final class NoteStore: ObservableObject {
     }
 
     for document in try syncRepository.projectedDocuments(scope: localSyncScope) {
-      guard try !hasSeedConflict(scope: scope, documentID: document.id, repository: syncRepository) else {
-        syncBridgeError = "일부 메모가 기존 iCloud 내용과 충돌해 검토 대기 중입니다. 다른 메모는 계속 동기화됩니다."
-        continue
-      }
       do {
         _ = try admitMigrationSeed(
           scope: scope,

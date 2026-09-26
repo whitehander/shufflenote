@@ -147,6 +147,38 @@ final class ShuffleNoteSyncRepositoryTests: XCTestCase {
     XCTAssertEqual(pendingSeeds.first(where: { $0.sourcePayloadHash == "hash-two" })?.state, .conflict)
   }
 
+  func testSeedAdmissionAcceptsIdenticalTextFromDifferentSourceWithoutCreatingConflict() throws {
+    let fixture = try DatabaseFixture()
+    let repository = try ShuffleNoteSyncRepository(databaseURL: fixture.url)
+    let original = try ShuffleNoteSyncDocument(actor: ShuffleNoteSyncActor("phone-seed"), text: "same canonical content")
+    let mirrored = try ShuffleNoteSyncDocument(actor: ShuffleNoteSyncActor("mac-mirror"), text: "same canonical content")
+    let admitted = try repository.admitSeed(
+      scope: cloud,
+      id: "same-content-seed",
+      automergeBytes: original.save(),
+      isTombstone: false,
+      sourcePayloadHash: "phone-source",
+      context: "phone"
+    )
+    let originalOutbox = try XCTUnwrap(repository.pendingOutbox(scope: cloud).first)
+
+    let sameContent = try repository.admitSeed(
+      scope: cloud,
+      id: "same-content-seed",
+      automergeBytes: mirrored.save(),
+      isTombstone: false,
+      sourcePayloadHash: "mac-source",
+      context: "mac"
+    )
+
+    XCTAssertEqual(admitted.outcome, .created)
+    XCTAssertEqual(sameContent.outcome, .alreadyAdmitted)
+    XCTAssertEqual(sameContent.document.automergeBytes, admitted.document.automergeBytes)
+    XCTAssertEqual(try repository.pendingOutbox(scope: cloud).first?.automergeBytes, originalOutbox.automergeBytes)
+    XCTAssertTrue(try repository.pendingOutbox(scope: cloud).isEmpty == false)
+    XCTAssertEqual(try repository.seedPendingItems(scope: cloud, documentID: "same-content-seed").map(\.state).sorted { $0.rawValue < $1.rawValue }, [.admitted, .admitted])
+  }
+
   func testSeedConflictHoldsOnlyThatDocumentFromOutbox() throws {
     let fixture = try DatabaseFixture()
     let repository = try ShuffleNoteSyncRepository(databaseURL: fixture.url)

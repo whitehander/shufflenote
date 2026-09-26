@@ -417,6 +417,17 @@ public final class ShuffleNoteSyncRepository: @unchecked Sendable {
             return .init(outcome: .tombstoneDominates, document: try fetchDocument(scope: scope, id: id)!)
           }
 
+          // A seed from another device can describe the same canonical text
+          // with different Automerge bytes or source metadata. The existing
+          // document remains authoritative; identical visible content is a
+          // safe baseline, not a competing note that needs review.
+          if current.text == seedText {
+            try recordSeedAdmission(scope: scope, id: id, sourcePayloadHash: sourcePayloadHash, seedHeads: seedHeads)
+            try recordSeedPending(scope: scope, id: id, sourcePayloadHash: sourcePayloadHash, seedHeads: seedHeads,
+                                  bytes: automergeBytes, text: seedText, tombstone: false, state: .admitted)
+            return .init(outcome: .alreadyAdmitted, document: current)
+          }
+
           let admitted = try statement("SELECT 1 FROM sn_sync_seed_admissions WHERE scope_key=? AND document_id=? AND source_payload_hash=?")
           try admitted.bind(scope.key, at: 1); try admitted.bind(id, at: 2); try admitted.bind(sourcePayloadHash, at: 3)
           if try admitted.stepRow() {
