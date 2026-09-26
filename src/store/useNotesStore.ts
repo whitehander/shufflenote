@@ -32,6 +32,7 @@ import {
   DEFAULT_ICLOUD_SYNC_ENABLED,
 } from '@/constants';
 import type { Note, UserPreferences } from '@/types/note';
+import { preservingLocalEditsDuringSync } from './cloudSyncMerge';
 
 interface CloudSyncState {
   syncing: boolean;
@@ -206,8 +207,10 @@ export const useNotesStore = create<NotesState>((set, get) => ({
 
         try {
           const deletedNotes = fetchDeletedNotes();
-          const result = await ICloudDriveService.syncNotes(get().notes, deletedNotes);
+          const notesAtSyncStart = get().notes;
+          const result = await ICloudDriveService.syncNotes(notesAtSyncStart, deletedNotes);
           const latestDeletedNotes = fetchDeletedNotes();
+          const latestLocalNotes = fetchNotes();
           const retainedDeletedNoteIDSet = new Set(
             retainedDeletedNoteIDsForSync(latestDeletedNotes, result.clearedDeletedNoteIDs ?? []),
           );
@@ -216,7 +219,13 @@ export const useNotesStore = create<NotesState>((set, get) => ({
           );
           const latestDeletedNoteIDs = latestDeletedNotes.map((note) => note.id);
           removeSyncedNotes([...(result.deletedNoteIDs ?? []), ...latestDeletedNoteIDs]);
-          replaceSyncedNotes([...syncedNotesExcludingDeletedIDs(result.notes, latestDeletedNotes)]);
+          replaceSyncedNotes([
+            ...preservingLocalEditsDuringSync(
+              syncedNotesExcludingDeletedIDs(result.notes, latestDeletedNotes),
+              notesAtSyncStart,
+              latestLocalNotes,
+            ),
+          ]);
           clearSyncedDeletedNotes(clearedDeletedNoteIDs);
           const notes = fetchNotes();
           set({

@@ -226,6 +226,9 @@ enum ShuffleNoteSyncCoreBridge {
     }
     _ = try recoverLocalProjection(databaseName: databaseName)
     let repository = try repository(databaseName: databaseName)
+    let localDocumentsAtSyncStart = Dictionary(
+      uniqueKeysWithValues: try repository.projectedDocuments(scope: localScope).map { ($0.id, $0) }
+    )
     let client = ShuffleNoteCloudKitClient(environment: .development)
     let account = try await client.currentAccount()
     let scope = account.scope
@@ -241,7 +244,11 @@ enum ShuffleNoteSyncCoreBridge {
     let report = try await ShuffleNoteSyncScheduler(coordinator: coordinator)
       .reconcile(scope: scope, accountEpoch: epoch)
     let projectedDocuments = try repository.projectedDocuments(scope: scope)
-    try mirrorAccountProjectionToLocalScope(repository: repository, accountDocuments: projectedDocuments)
+    try mirrorAccountProjectionToLocalScope(
+      repository: repository,
+      accountDocuments: projectedDocuments,
+      localDocumentsAtSyncStart: localDocumentsAtSyncStart
+    )
     let liveNotes = mergeProjectionDocuments(projectedDocuments, withExisting: notes)
     let deletedIDs = projectedDocuments.filter(\.isTombstone).map(\.id)
 
@@ -270,9 +277,42 @@ enum ShuffleNoteSyncCoreBridge {
     var seededCount = 0
 
     for document in localDocuments {
-      let admission = try admitSeedDocument(document, into: accountScope, repository: repository)
-      if admission.outcome == .created {
-        seededCount += 1
+      guard let accountDocument = try? repository.storedDocument(scope: accountScope, id: document.id) else {
+        let admission = try admitSeedDocument(document, into: accountScope, repository: repository)
+        if admission.outcome == .created {
+          seededCount += 1
+        }
+        continue
+      }
+
+      guard !accountDocument.isTombstone else { continue }
+      if document.isTombstone {
+        _ = try repository.deleteDocument(scope: accountScope, id: document.id)
+        continue
+      }
+
+      let localSourceHash = ShuffleNoteSyncSeedHash.sha256("live:\(document.text)")
+      let hasUnpublishedLocalEdit = document.seedSourceHash == nil || document.seedSourceHash != localSourceHash
+      let hasSeedConflict = try repository.seedPendingItems(scope: accountScope, documentID: document.id)
+        .contains { $0.state == .conflict }
+      if (hasUnpublishedLocalEdit && accountDocument.text != document.text) || hasSeedConflict {
+        if hasSeedConflict {
+          // The phone is the chosen source for its local edit. Clear the old
+          // seed hold before enqueueing the ordinary account-scope edit.
+          try repository.resolveSeedConflicts(
+            scope: accountScope,
+            using: document,
+            context: "ios-account-edit-\(document.id)"
+          )
+        }
+        if accountDocument.text != document.text {
+          _ = try repository.editDocument(
+            scope: accountScope,
+            id: document.id,
+            text: document.text,
+            context: "ios-account-edit-\(document.id)"
+          )
+        }
       }
     }
 
@@ -353,10 +393,60 @@ enum ShuffleNoteSyncCoreBridge {
 
   private static func mirrorAccountProjectionToLocalScope(
     repository: ShuffleNoteSyncRepository,
-    accountDocuments: [ShuffleNoteSyncStoredDocument]
+    accountDocuments: [ShuffleNoteSyncStoredDocument],
+    localDocumentsAtSyncStart: [String: ShuffleNoteSyncStoredDocument]
   ) throws {
     for document in accountDocuments {
-      _ = try admitSeedDocument(document, into: localScope, repository: repository)
+      let current = try? repository.storedDocument(scope: localScope, id: document.id)
+      guard let syncStartDocument = localDocumentsAtSyncStart[document.id] else {
+        // A document downloaded from the account for the first time has no
+        // local edit to protect. A document created locally during this sync
+        // does, so leave an existing row for the pending pass to publish.
+        if current == nil {
+          _ = try admitSeedDocument(document, into: localScope, repository: repository)
+        }
+        continue
+      }
+      guard let current,
+            current.localGeneration == syncStartDocument.localGeneration,
+            current.text == syncStartDocument.text,
+            current.isTombstone == syncStartDocument.isTombstone else {
+        // A local edit arrived while CloudKit was in flight. Leave it visible
+        // and let the pending sync pass publish it on the next reconciliation.
+        continue
+      }
+
+      if document.isTombstone {
+        if !current.isTombstone {
+          _ = try repository.deleteDocument(scope: localScope, id: document.id)
+        }
+        try repository.recordSyncedBaseline(
+          scope: localScope,
+          id: document.id,
+          sourcePayloadHash: ShuffleNoteSyncSeedHash.sha256("deleted:\(document.id)")
+        )
+        continue
+      }
+
+      guard !current.isTombstone else { continue }
+      let currentSourceHash = ShuffleNoteSyncSeedHash.sha256("live:\(current.text)")
+      let hasUnpublishedLocalEdit = current.seedSourceHash == nil || current.seedSourceHash != currentSourceHash
+      if hasUnpublishedLocalEdit && current.text != document.text {
+        continue
+      }
+      if current.text != document.text {
+        _ = try repository.editDocument(
+          scope: localScope,
+          id: document.id,
+          text: document.text,
+          context: "ios-account-mirror-\(document.id)"
+        )
+      }
+      try repository.recordSyncedBaseline(
+        scope: localScope,
+        id: document.id,
+        sourcePayloadHash: ShuffleNoteSyncSeedHash.sha256("live:\(document.text)")
+      )
     }
   }
 

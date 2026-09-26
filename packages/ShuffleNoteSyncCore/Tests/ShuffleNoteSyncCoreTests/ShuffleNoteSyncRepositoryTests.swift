@@ -192,6 +192,36 @@ final class ShuffleNoteSyncRepositoryTests: XCTestCase {
     ).outcome, .alreadyAdmitted)
   }
 
+  func testRecordingSyncedBaselinePreservesLocalEditsAndGeneration() throws {
+    let fixture = try DatabaseFixture()
+    let repository = try ShuffleNoteSyncRepository(databaseURL: fixture.url)
+    _ = try repository.createDocument(scope: cloud, id: "baseline", text: "initial", context: "phone")
+    let edited = try repository.editDocument(scope: cloud, id: "baseline", text: "edited locally", context: "phone")
+    let conflictingSeed = try ShuffleNoteSyncDocument(actor: ShuffleNoteSyncActor("stale-seed"), text: "stale")
+    _ = try repository.admitSeed(
+      scope: cloud,
+      id: "baseline",
+      automergeBytes: conflictingSeed.save(),
+      isTombstone: false,
+      sourcePayloadHash: "stale-seed-hash",
+      context: "stale-seed"
+    )
+
+    try repository.recordSyncedBaseline(
+      scope: cloud,
+      id: "baseline",
+      sourcePayloadHash: ShuffleNoteSyncSeedHash.sha256("live:edited locally")
+    )
+
+    let current = try repository.storedDocument(scope: cloud, id: "baseline")
+    XCTAssertEqual(current.text, "edited locally")
+    XCTAssertEqual(current.localGeneration, edited.localGeneration)
+    XCTAssertEqual(current.sentGeneration, edited.sentGeneration)
+    XCTAssertEqual(current.seedSourceHash, ShuffleNoteSyncSeedHash.sha256("live:edited locally"))
+    XCTAssertEqual(try repository.pendingOutbox(scope: cloud).last?.text, "edited locally")
+    XCTAssertFalse(try repository.seedPendingItems(scope: cloud, documentID: "baseline").contains { $0.state == .conflict })
+  }
+
   func testRepeatedSeedConflictDoesNotDuplicateRecoveryCopy() throws {
     let fixture = try DatabaseFixture()
     let repository = try ShuffleNoteSyncRepository(databaseURL: fixture.url)

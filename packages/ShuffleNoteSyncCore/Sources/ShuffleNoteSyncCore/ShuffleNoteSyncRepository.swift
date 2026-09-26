@@ -477,6 +477,59 @@ public final class ShuffleNoteSyncRepository: @unchecked Sendable {
     }
   }
 
+  /// Records the last snapshot accepted from the account scope without
+  /// changing the local document or its pending local generation. Sync
+  /// adapters use this baseline to distinguish a local edit from a later
+  /// remote update on the next reconciliation.
+  public func recordSyncedBaseline(scope: ShuffleNoteSyncScope, id: String, sourcePayloadHash: String) throws {
+    guard !sourcePayloadHash.isEmpty else {
+      throw ShuffleNoteSyncRepositoryError.sqlite("synced baseline hash must not be empty")
+    }
+    let actor = try stableActorID(context: "synced-baseline-\(id)")
+
+    try locked {
+      try transaction {
+        guard let current = try fetchDocument(scope: scope, id: id) else {
+          throw ShuffleNoteSyncRepositoryError.missingDocument
+        }
+        let seedHeads: Data
+        if let storedSeedHeads = current.seedHeads {
+          seedHeads = storedSeedHeads
+        } else {
+          seedHeads = try decodedDocument(actor: actor, bytes: current.automergeBytes, id: id).headData
+        }
+        try updateDocument(
+          scope: scope,
+          id: id,
+          bytes: current.automergeBytes,
+          text: current.text,
+          generation: current.localGeneration,
+          sentGeneration: current.sentGeneration,
+          tombstone: current.isTombstone,
+          serverFields: current.serverSystemFields,
+          seedSourceHash: sourcePayloadHash,
+          seedHeads: seedHeads
+        )
+        try recordSeedAdmission(scope: scope, id: id, sourcePayloadHash: sourcePayloadHash, seedHeads: seedHeads)
+        let resolve = try statement("UPDATE sn_sync_seed_pending SET state='resolved',updated_at=? WHERE scope_key=? AND document_id=? AND state='conflict'")
+        try resolve.bind(Date().timeIntervalSince1970, at: 1)
+        try resolve.bind(scope.key, at: 2)
+        try resolve.bind(id, at: 3)
+        try resolve.done()
+        try recordSeedPending(
+          scope: scope,
+          id: id,
+          sourcePayloadHash: sourcePayloadHash,
+          seedHeads: seedHeads,
+          bytes: current.automergeBytes,
+          text: current.text,
+          tombstone: current.isTombstone,
+          state: current.isTombstone ? .tombstone : .admitted
+        )
+      }
+    }
+  }
+
   @discardableResult
   public func mergeDocument(scope: ShuffleNoteSyncScope, id: String, automergeBytes: Data, isTombstone: Bool, context: String) throws -> ShuffleNoteSyncStoredDocument {
     let actor = try stableActorID(context: context)
