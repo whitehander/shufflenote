@@ -18,7 +18,7 @@ APP_IDENTIFIER = "com.whitehander.shufflenote"
 APP_LOCALE = ENV.fetch("SN_FASTLANE_LOCALE", "ko")
 APP_PRICE_BASE_TERRITORY = ENV.fetch("SN_PRICE_BASE_TERRITORY", "USA")
 APP_STORE_CONNECT_API_BASE = "https://api.appstoreconnect.apple.com"
-DEFAULT_ASC_KEY_ID = "6QY6Z3HDZM"
+DEFAULT_ASC_KEY_ID = "YS8UM82PP2"
 DEFAULT_ASC_ISSUER_ID = "d79b9707-1f0a-403f-9652-11bb8b3e6a6f"
 DEFAULT_ASC_API_KEY_JSON_PATHS = [
   File.expand_path("~/.appstoreconnect/shufflenote-#{DEFAULT_ASC_KEY_ID}.json"),

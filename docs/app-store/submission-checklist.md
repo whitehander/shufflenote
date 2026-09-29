@@ -20,7 +20,7 @@
 - [x] macOS 번들도 `com.whitehander.shufflenote`와 `iCloud.com.whitehander.shufflenote`를 사용하도록 정리
 - [x] macOS 개발 프로비저닝 프로필 `ShuffleNote Universal macOS Development iCloud` 다운로드
 - [x] macOS App Store 배포 프로비저닝 프로필 `ShuffleNote Universal macOS App Store` 다운로드
-- [x] App Store Connect API 키 로컬 연결: `~/.appstoreconnect/whenwherewhat-6QY6Z3HDZM.json`
+- [x] App Store Connect API 키 로컬 연결: `~/.appstoreconnect/shufflenote-YS8UM82PP2.json`
 - [x] 가격: 무료
 - [x] 한국어/영어 메타데이터 확인
 - [x] 개인정보 처리방침 URL 등록
@@ -41,11 +41,11 @@
 - [x] `npx expo-doctor`
 - [x] `npm run screenshots:app-store`
 - [x] `npm run fastlane:doctor`
-- [x] `SN_APP_STORE_CONNECT_API_KEY_PATH=~/.appstoreconnect/whenwherewhat-6QY6Z3HDZM.json npm run fastlane:universal-record`
+- [x] `SN_APP_STORE_CONNECT_API_KEY_PATH=~/.appstoreconnect/shufflenote-YS8UM82PP2.json npm run fastlane:universal-record`
 - [ ] `npm run macos:bundle`
 - [ ] `npm run macos:bundle:icloud`
 - [x] 로컬 iOS archive/export로 IPA 생성
 - [ ] 동일 번들 ID의 Xcode macOS 타깃으로 App Store 배포용 archive/pkg 생성
 - [ ] TestFlight 설치 후 실제 기기 smoke test
-- [x] `SN_APP_STORE_CONNECT_API_KEY_PATH=~/.appstoreconnect/whenwherewhat-6QY6Z3HDZM.json SN_IPA_PATH=/absolute/path/to/ShuffleNote.ipa npm run fastlane:upload`
+- [x] `SN_APP_STORE_CONNECT_API_KEY_PATH=~/.appstoreconnect/shufflenote-YS8UM82PP2.json SN_IPA_PATH=/absolute/path/to/ShuffleNote.ipa npm run fastlane:upload`
 - [x] App Store Connect에서 빌드 선택 후 심사 제출 버튼 직전 상태 확인

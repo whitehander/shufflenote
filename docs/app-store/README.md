@@ -128,22 +128,22 @@ bundle install --path vendor/bundle
 npm run fastlane:doctor
 
 # 같은 App Store 앱 레코드에 iOS/macOS 플랫폼 버전이 모두 준비됐는지 확인
-SN_APP_STORE_CONNECT_API_KEY_PATH=~/.appstoreconnect/whenwherewhat-6QY6Z3HDZM.json npm run fastlane:universal-record
+SN_APP_STORE_CONNECT_API_KEY_PATH=~/.appstoreconnect/shufflenote-YS8UM82PP2.json npm run fastlane:universal-record
 
 # App Store Connect 인증 후 메타데이터와 스크린샷 업로드
-SN_APP_STORE_CONNECT_API_KEY_PATH=~/.appstoreconnect/whenwherewhat-6QY6Z3HDZM.json npm run fastlane:metadata
+SN_APP_STORE_CONNECT_API_KEY_PATH=~/.appstoreconnect/shufflenote-YS8UM82PP2.json npm run fastlane:metadata
 
 # 로컬 archive/export로 만든 .ipa를 업로드만 할 때
-SN_APP_STORE_CONNECT_API_KEY_PATH=~/.appstoreconnect/whenwherewhat-6QY6Z3HDZM.json \
+SN_APP_STORE_CONNECT_API_KEY_PATH=~/.appstoreconnect/shufflenote-YS8UM82PP2.json \
 SN_IPA_PATH=/absolute/path/to/ShuffleNote.ipa \
 npm run fastlane:upload
 
 # 이미 App Store Connect에 올라간 빌드를 심사 제출할 때
-SN_APP_STORE_CONNECT_API_KEY_PATH=~/.appstoreconnect/whenwherewhat-6QY6Z3HDZM.json \
+SN_APP_STORE_CONNECT_API_KEY_PATH=~/.appstoreconnect/shufflenote-YS8UM82PP2.json \
 npm run fastlane:submit-review -- build_number:<uploaded-build-number>
 ```
 
-`npm run fastlane:metadata`와 이후 업로드/제출 lane은 App Store Connect 앱 레코드와 인증이 있어야 실행된다. 현재 로컬 인증은 `~/.appstoreconnect/whenwherewhat-6QY6Z3HDZM.json` 또는 `~/.appstoreconnect/private_keys/AuthKey_6QY6Z3HDZM.p8`를 사용한다.
+`npm run fastlane:metadata`와 이후 업로드/제출 lane은 App Store Connect 앱 레코드와 인증이 있어야 실행된다. 현재 로컬 인증은 `~/.appstoreconnect/shufflenote-YS8UM82PP2.json`을 사용한다.
 
 주의: iOS `1.0.0`이 `PENDING_DEVELOPER_RELEASE`인 동안 `deliver`는 iOS `1.1.0` App Store version 생성을 실패시킨다. 이 경우 먼저 App Store Connect에서 `1.0.0`을 릴리즈한 뒤 `1.1.0` App Store version을 만들고, `store.config.json`의 릴리즈노트를 업로드한다.
 
