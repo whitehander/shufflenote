@@ -7,7 +7,7 @@ final class EditorActionController: ObservableObject {
   @Published private(set) var canRedo = false
   @Published var canAdjustScore = false
   @Published var isFindPresented = false
-  @Published var findQuery = "" { didSet { updateFindResults() } }
+  @Published var findQuery = "" { didSet { if oldValue != findQuery { updateFindResults() } } }
   @Published private(set) var findIndex = 0
   @Published private(set) var findRanges: [NSRange] = []
 
@@ -19,23 +19,36 @@ final class EditorActionController: ObservableObject {
   var onActionClearCancelled: (() -> Void)?
   private var picker: NSSharingServicePicker?
   private var observers: [NSObjectProtocol] = []
+  private var selectionRestore: (documentKey: String, body: String, range: NSRange)?
 
   func attach(to textView: CurrentLineTextView, documentKey: String) {
-    guard self.textView !== textView || self.documentKey != documentKey else { refreshState(); return }
+    guard self.textView !== textView || self.documentKey != documentKey else { scheduleRefreshState(); return }
     self.textView = textView
+    selectionRestore = nil
     self.documentKey = documentKey
     textView.undoManager?.removeAllActions()
-    findQuery = ""
-    isFindPresented = false
     removeObservers()
     let center = NotificationCenter.default
     observers = [
-      center.addObserver(forName: NSText.didChangeNotification, object: textView, queue: .main) { [weak self] _ in self?.refreshState() },
-      center.addObserver(forName: NSUndoManager.didUndoChangeNotification, object: textView.undoManager, queue: .main) { [weak self] _ in self?.refreshState() },
-      center.addObserver(forName: NSUndoManager.didRedoChangeNotification, object: textView.undoManager, queue: .main) { [weak self] _ in self?.refreshState() }
+      center.addObserver(forName: NSText.didChangeNotification, object: textView, queue: .main) { [weak self] _ in
+        Task { @MainActor [weak self] in self?.refreshState() }
+      },
+      center.addObserver(forName: .NSUndoManagerDidUndoChange, object: textView.undoManager, queue: .main) { [weak self] _ in
+        Task { @MainActor [weak self] in
+          self?.restoreSelectionAfterUndoIfReady()
+          self?.refreshState()
+        }
+      },
+      center.addObserver(forName: .NSUndoManagerDidRedoChange, object: textView.undoManager, queue: .main) { [weak self] _ in
+        Task { @MainActor [weak self] in self?.refreshState() }
+      }
     ]
-    refreshState()
-    updateFindResults()
+    DispatchQueue.main.async { [weak self, weak textView] in
+      guard let self, let textView, self.textView === textView else { return }
+      self.findQuery = ""
+      self.isFindPresented = false
+      self.refreshState()
+    }
   }
 
   func detach(from textView: CurrentLineTextView) {
@@ -72,6 +85,7 @@ final class EditorActionController: ObservableObject {
       isFindPresented = true
     case .undo:
       textView.undoManager?.undo()
+      restoreSelectionAfterUndoIfReady()
       refreshState()
     case .redo:
       textView.undoManager?.redo()
@@ -100,23 +114,17 @@ final class EditorActionController: ObservableObject {
     let oldText = textView.string
     let oldSelection = textView.selectedRange()
     textView.breakUndoCoalescing()
-    let fullRange = NSRange(location: 0, length: (oldText as NSString).length)
+    let fullRange = NSRange(location: 0, length: (textView.string as NSString).length)
     guard textView.shouldChangeText(in: fullRange, replacementString: "") else {
       onActionClearCancelled?()
       return
     }
     let undoManager = textView.undoManager
-    undoManager?.disableUndoRegistration()
     textView.replaceCharacters(in: fullRange, with: "")
-    textView.setSelectedRange(NSRange(location: 0, length: 0))
     textView.didChangeText()
-    undoManager?.enableUndoRegistration()
+    textView.setSelectedRange(NSRange(location: 0, length: 0))
+    selectionRestore = (documentKey, oldText, oldSelection)
     undoManager?.setActionName(name)
-    undoManager?.registerUndo(withTarget: textView) { target in
-      target.replaceCharacters(in: NSRange(location: 0, length: 0), with: oldText)
-      target.setSelectedRange(oldSelection)
-      target.didChangeText()
-    }
     refreshState()
   }
 
@@ -144,6 +152,20 @@ final class EditorActionController: ObservableObject {
     canUndo = textView?.undoManager?.canUndo ?? false
     canRedo = textView?.undoManager?.canRedo ?? false
     updateFindResults()
+  }
+
+  private func scheduleRefreshState() {
+    DispatchQueue.main.async { [weak self] in self?.refreshState() }
+  }
+
+  private func restoreSelectionAfterUndoIfReady() {
+    guard let selectionRestore,
+          selectionRestore.documentKey == documentKey,
+          let textView,
+          textView.string == selectionRestore.body
+    else { return }
+    textView.setSelectedRange(selectionRestore.range)
+    self.selectionRestore = nil
   }
 
   private func removeObservers() {

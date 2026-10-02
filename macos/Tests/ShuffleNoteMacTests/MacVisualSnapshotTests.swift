@@ -65,7 +65,9 @@ final class MacVisualSnapshotTests: XCTestCase {
           counts: createCounts(for: selectedNote.content),
           presentation: presentation,
           focusNonce: 0,
-          deleteAction: {}
+          deleteAction: {},
+          preferences: preferences,
+          onAdjustScore: { _ in }
         )
         .frame(width: 760)
       }

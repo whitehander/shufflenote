@@ -36,6 +36,24 @@ final class NoteStoreTests: XCTestCase {
     XCTAssertEqual(store.notes.count, 1)
   }
 
+  func testAdjustLikeScorePreservesBodyAndPersistsNegativeScore() throws {
+    let databaseURL = FileManager.default.temporaryDirectory
+      .appendingPathComponent(UUID().uuidString, isDirectory: true)
+      .appendingPathComponent("shufflenote-test.db")
+    let store = NoteStore(databaseURL: databaseURL)
+    let note = try XCTUnwrap(store.createBlankNote())
+    store.updateNote(id: note.id, content: "본문 유지")
+
+    store.adjustLikeScore(id: note.id, delta: -1)
+
+    let adjusted = try XCTUnwrap(store.notes.first { $0.id == note.id })
+    XCTAssertEqual(adjusted.likeScore, -1)
+    XCTAssertEqual(adjusted.content, "본문 유지")
+    let reloaded = NoteStore(databaseURL: databaseURL)
+    XCTAssertEqual(reloaded.notes.first { $0.id == note.id }?.likeScore, -1)
+    XCTAssertEqual(reloaded.notes.first { $0.id == note.id }?.content, "본문 유지")
+  }
+
   private func makeStore() -> NoteStore {
     let directory = FileManager.default.temporaryDirectory
       .appendingPathComponent(UUID().uuidString, isDirectory: true)

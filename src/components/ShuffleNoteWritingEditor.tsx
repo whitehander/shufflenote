@@ -1,4 +1,4 @@
-import { forwardRef, useImperativeHandle, useRef } from 'react';
+import { forwardRef, useImperativeHandle, useRef, type ComponentType, type Ref } from 'react';
 import { Platform, View, type ColorValue, type NativeSyntheticEvent, type StyleProp, type ViewStyle } from 'react-native';
 import { requireNativeViewManager } from 'expo-modules-core';
 import type { EditorActionID } from '@/features/writing/editorActions';
@@ -36,6 +36,7 @@ interface NativeEditorRef {
 const NativeEditor = Platform.OS === 'ios'
   ? requireNativeViewManager<NativeProps>('ShuffleNoteWritingEditor')
   : View;
+const NativeEditorWithRef = NativeEditor as ComponentType<NativeProps & { ref?: Ref<any> }>;
 
 export const ShuffleNoteWritingEditor = forwardRef<NativeEditorRef, NativeProps>((props, ref) => {
   const nativeRef = useRef<any>(null);
@@ -44,7 +45,7 @@ export const ShuffleNoteWritingEditor = forwardRef<NativeEditorRef, NativeProps>
     blur: () => nativeRef.current?.blur?.() ?? Promise.resolve(),
     prepareForTransition: () => nativeRef.current?.prepareForTransition?.() ?? Promise.resolve({ text: '', selectionStart: 0, selectionEnd: 0, documentReset: { documentKey: '', resetVersion: 0, sequence: 0 } }),
   }), []);
-  return <NativeEditor ref={nativeRef} {...props} />;
+  return <NativeEditorWithRef ref={nativeRef} {...props} />;
 });
 
 ShuffleNoteWritingEditor.displayName = 'ShuffleNoteWritingEditor';

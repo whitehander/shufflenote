@@ -114,4 +114,29 @@ final class AppPreferencesTests: XCTestCase {
     XCTAssertTrue(preferences.showMainWindowAtLoginLaunch)
   }
 
+  func testEditorActionOrderDefaultsPersistsAndReloads() {
+    let name = "AppPreferencesTests-actions-\(UUID().uuidString)"
+    let defaults = UserDefaults(suiteName: name)!
+    defer { defaults.removePersistentDomain(forName: name) }
+
+    let preferences = AppPreferences(defaults: defaults)
+    XCTAssertEqual(preferences.editorActionOrder, EditorActionID.defaultOrder)
+
+    preferences.editorActionOrder = EditorActionID.reorder(preferences.editorActionOrder, index: 1, offset: -1)
+    XCTAssertEqual(defaults.stringArray(forKey: "editorActionOrder"), ["cut", "copy", "delete", "share", "plusOne", "minusOne", "find", "undo", "redo"])
+    XCTAssertEqual(AppPreferences(defaults: defaults).editorActionOrder, preferences.editorActionOrder)
+  }
+
+  func testEditorActionOrderDropsUnknownAndDuplicateValuesAndHonorsMoveBoundaries() {
+    let name = "AppPreferencesTests-actions-invalid-\(UUID().uuidString)"
+    let defaults = UserDefaults(suiteName: name)!
+    defer { defaults.removePersistentDomain(forName: name) }
+    defaults.set(["find", "copy", "find", "unknown"], forKey: "editorActionOrder")
+
+    let preferences = AppPreferences(defaults: defaults)
+    XCTAssertEqual(preferences.editorActionOrder, [.find, .copy, .cut, .delete, .share, .plusOne, .minusOne, .undo, .redo])
+    XCTAssertEqual(EditorActionID.reorder(preferences.editorActionOrder, index: 0, offset: -1), preferences.editorActionOrder)
+    XCTAssertEqual(EditorActionID.reorder(preferences.editorActionOrder, index: 8, offset: 1), preferences.editorActionOrder)
+  }
+
 }
