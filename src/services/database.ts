@@ -17,11 +17,13 @@ import {
   TABLES,
 } from '@/constants';
 import type { DeletedNote, Note, UserPreferences } from '@/types/note';
+import { DEFAULT_EDITOR_ACTION_ORDER, normalizeEditorActionOrder } from '@/features/writing/editorActions';
 
-type StoredPreferencesRow = Omit<UserPreferences, 'isLocationEnabled' | 'autoNewNoteEnabled' | 'iCloudSyncEnabled'> & {
+type StoredPreferencesRow = Omit<UserPreferences, 'isLocationEnabled' | 'autoNewNoteEnabled' | 'iCloudSyncEnabled' | 'editorActionOrder'> & {
   isLocationEnabled: number;
   autoNewNoteEnabled: number;
   iCloudSyncEnabled: number;
+  editorActionOrder: string | null;
 };
 
 let db: SQLite.SQLiteDatabase | null = null;
@@ -63,7 +65,8 @@ export const bootstrapDatabase = () => {
       dateFormat TEXT DEFAULT '${DEFAULT_DATE_FORMAT}',
       language TEXT DEFAULT '${DEFAULT_LANGUAGE}',
       appStoreScreenshotRoute TEXT DEFAULT NULL,
-      iCloudSyncEnabled INTEGER DEFAULT ${DEFAULT_ICLOUD_SYNC_ENABLED ? 1 : 0}
+      iCloudSyncEnabled INTEGER DEFAULT ${DEFAULT_ICLOUD_SYNC_ENABLED ? 1 : 0},
+      editorActionOrder TEXT DEFAULT NULL
     );
     CREATE TABLE IF NOT EXISTS ${TABLES.deletedNotes} (
       id TEXT PRIMARY KEY NOT NULL,
@@ -87,6 +90,7 @@ export const bootstrapDatabase = () => {
     `ALTER TABLE ${TABLES.preferences} ADD COLUMN language TEXT DEFAULT '${DEFAULT_LANGUAGE}'`,
     `ALTER TABLE ${TABLES.preferences} ADD COLUMN appStoreScreenshotRoute TEXT DEFAULT NULL`,
     `ALTER TABLE ${TABLES.preferences} ADD COLUMN iCloudSyncEnabled INTEGER DEFAULT ${DEFAULT_ICLOUD_SYNC_ENABLED ? 1 : 0}`,
+    `ALTER TABLE ${TABLES.preferences} ADD COLUMN editorActionOrder TEXT DEFAULT NULL`,
     `ALTER TABLE ${TABLES.notes} ADD COLUMN updatedAt INTEGER DEFAULT 0`,
   ];
 
@@ -114,7 +118,8 @@ export const bootstrapDatabase = () => {
          dateFormat = COALESCE(dateFormat, ?),
          language = COALESCE(language, ?),
          appStoreScreenshotRoute = COALESCE(appStoreScreenshotRoute, ?),
-         iCloudSyncEnabled = COALESCE(iCloudSyncEnabled, ?)
+         iCloudSyncEnabled = COALESCE(iCloudSyncEnabled, ?),
+         editorActionOrder = COALESCE(editorActionOrder, ?)
      WHERE id = 1`,
     DEFAULT_AUTO_NEW_NOTE_ENABLED ? 1 : 0,
     DEFAULT_AUTO_NEW_NOTE_DELAY_SECONDS,
@@ -125,6 +130,7 @@ export const bootstrapDatabase = () => {
     DEFAULT_LANGUAGE,
     DEFAULT_APP_STORE_SCREENSHOT_ROUTE,
     DEFAULT_ICLOUD_SYNC_ENABLED ? 1 : 0,
+    JSON.stringify(DEFAULT_EDITOR_ACTION_ORDER),
   );
 
   configureSyncCoreDatabase();
@@ -314,7 +320,8 @@ export const fetchPreferences = (): UserPreferences => {
             dateFormat,
             language,
             appStoreScreenshotRoute,
-            iCloudSyncEnabled
+            iCloudSyncEnabled,
+            editorActionOrder
      FROM ${TABLES.preferences}
      WHERE id = 1`
   );
@@ -332,6 +339,7 @@ export const fetchPreferences = (): UserPreferences => {
     language: (row?.language as typeof DEFAULT_LANGUAGE | undefined) ?? DEFAULT_LANGUAGE,
     appStoreScreenshotRoute: row?.appStoreScreenshotRoute ?? DEFAULT_APP_STORE_SCREENSHOT_ROUTE,
     iCloudSyncEnabled: Boolean(row?.iCloudSyncEnabled ?? (DEFAULT_ICLOUD_SYNC_ENABLED ? 1 : 0)),
+    editorActionOrder: normalizeEditorActionOrder(row?.editorActionOrder),
   };
 };
 
@@ -357,7 +365,8 @@ export const updatePreferences = (preferences: Partial<UserPreferences>) => {
          dateFormat = ?,
          language = ?,
          appStoreScreenshotRoute = ?,
-         iCloudSyncEnabled = ?
+         iCloudSyncEnabled = ?,
+         editorActionOrder = ?
      WHERE id = 1`,
     next.autoSaveInterval,
     next.isLocationEnabled ? 1 : 0,
@@ -371,6 +380,7 @@ export const updatePreferences = (preferences: Partial<UserPreferences>) => {
     next.language,
     next.appStoreScreenshotRoute ?? DEFAULT_APP_STORE_SCREENSHOT_ROUTE,
     next.iCloudSyncEnabled ? 1 : 0,
+    JSON.stringify(normalizeEditorActionOrder(next.editorActionOrder)),
   );
 };
 

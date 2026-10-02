@@ -38,6 +38,9 @@ const translations: Record<LanguageOption, TranslationTree> = {
         choose: '위치 선택',
       },
       counter: '{{characters}}자 · {{words}}단어',
+      editorActions: {
+        copy: '복사', cut: '잘라내기', delete: '삭제', share: '공유', plusOne: '+1', minusOne: '-1', find: '찾기', undo: '실행 취소', redo: '다시 실행',
+      },
     },
     shuffle: {
       actions: {
@@ -99,6 +102,12 @@ const translations: Record<LanguageOption, TranslationTree> = {
       },
     },
     settings: {
+      editorActions: {
+        title: '편집 버튼 순서',
+        description: '위·아래 버튼으로 편집 버튼 순서를 변경합니다.',
+        moveUp: '위로 이동',
+        moveDown: '아래로 이동',
+      },
       autoNewNote: {
         title: '새 노트 자동 전환',
         description: '백그라운드에서 돌아왔을 때 새 노트를 열 타이밍을 고르세요.',
@@ -223,6 +232,9 @@ const translations: Record<LanguageOption, TranslationTree> = {
         choose: 'Choose location',
       },
       counter: '{{characters}} chars · {{words}} words',
+      editorActions: {
+        copy: 'Copy', cut: 'Cut', delete: 'Delete', share: 'Share', plusOne: '+1', minusOne: '-1', find: 'Find', undo: 'Undo', redo: 'Redo',
+      },
     },
     shuffle: {
       actions: {
@@ -284,6 +296,12 @@ const translations: Record<LanguageOption, TranslationTree> = {
       },
     },
     settings: {
+      editorActions: {
+        title: 'Editor Button Order',
+        description: 'Use the up and down buttons to reorder editor buttons.',
+        moveUp: 'Move up',
+        moveDown: 'Move down',
+      },
       autoNewNote: {
         title: 'Auto new note',
         description: 'Choose when to open a fresh note after returning to the app.',

@@ -23,6 +23,7 @@ export interface UserPreferences {
   language: LanguageOption;
   appStoreScreenshotRoute?: AppStoreScreenshotRoute | null;
   iCloudSyncEnabled: boolean;
+  editorActionOrder: import('@/features/writing/editorActions').EditorActionID[];
 }
 
 export interface DeletedNote {

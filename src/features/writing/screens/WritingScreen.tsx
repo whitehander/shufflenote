@@ -1,4 +1,4 @@
-import { useCallback, useMemo } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   InputAccessoryView,
   Keyboard,
@@ -16,6 +16,8 @@ import { WritingEditorSurface } from '@/features/writing/components/WritingEdito
 import { useWritingDraft } from '@/features/writing/useWritingDraft';
 import { useTheme } from '@/theme';
 import { useTranslation } from '@/i18n';
+import { useNotesStore } from '@/store/useNotesStore';
+import type { ShuffleNoteWritingEditorRef } from '@/components/ShuffleNoteWritingEditor';
 
 interface WritingScreenProps {
   readonly registerNewNoteHandler: (handler: (() => void) | null) => void;
@@ -23,6 +25,7 @@ interface WritingScreenProps {
   readonly editingNoteId: string | null;
   readonly onDeleteAvailabilityChange: (canDelete: boolean) => void;
   readonly onEditingNoteCleared: () => void;
+  readonly registerPrepareWritingTransition?: (handler: (() => Promise<void>) | null) => void;
 }
 
 const WRITING_INPUT_ACCESSORY_ID = 'writing-note-input-accessory';
@@ -33,10 +36,16 @@ export const WritingScreen = ({
   editingNoteId,
   onDeleteAvailabilityChange,
   onEditingNoteCleared,
+  registerPrepareWritingTransition,
 }: WritingScreenProps) => {
   const { colors, mode } = useTheme();
   const { height: windowHeight } = useWindowDimensions();
   const { t } = useTranslation();
+  const editorActionOrder = useNotesStore((state) => state.preferences.editorActionOrder);
+  const nativeEditorRef = useRef<ShuffleNoteWritingEditorRef>(null);
+  const [scoreBusy, setScoreBusy] = useState(false);
+  const scoreBusyRef = useRef(false);
+  const [scoreRequestCompletion, setScoreRequestCompletion] = useState<{ requestID: number; documentKey: string; resetVersion: number; success: boolean } | null>(null);
   const draft = useWritingDraft({
     registerNewNoteHandler,
     registerDeleteNoteHandler,
@@ -44,6 +53,34 @@ export const WritingScreen = ({
     onDeleteAvailabilityChange,
     onEditingNoteCleared,
   });
+
+  const transitionStateRef = useRef({
+    content: draft.content,
+    handleChangeText: draft.handleChangeText,
+    documentKey: draft.documentKey,
+    resetVersion: draft.resetVersion,
+  });
+  transitionStateRef.current = {
+    content: draft.content,
+    handleChangeText: draft.handleChangeText,
+    documentKey: draft.documentKey,
+    resetVersion: draft.resetVersion,
+  };
+
+  useEffect(() => {
+    if (!registerPrepareWritingTransition) return;
+    registerPrepareWritingTransition(async () => {
+      const snapshot = await nativeEditorRef.current?.prepareForTransition();
+      if (!snapshot) return;
+      const current = transitionStateRef.current;
+      if (
+        snapshot.documentReset.documentKey !== current.documentKey ||
+        snapshot.documentReset.resetVersion !== current.resetVersion
+      ) return;
+      if (snapshot.text !== current.content) current.handleChangeText(snapshot.text);
+    });
+    return () => registerPrepareWritingTransition(null);
+  }, [registerPrepareWritingTransition]);
 
   const shouldHandleKeyboardDismissSwipe = useCallback(
     (gesture: { readonly dx: number; readonly dy: number; readonly y0: number }) => {
@@ -79,15 +116,32 @@ export const WritingScreen = ({
         colors={colors}
         content={draft.content}
         counterText={t('writing.counter', { characters: draft.counts.characters, words: draft.counts.words })}
+        editorActionOrder={editorActionOrder}
+        editorActionLabels={Object.fromEntries(editorActionOrder.map((id) => [id, t(`writing.editorActions.${id}`)]))}
         inputAccessoryViewID={WRITING_INPUT_ACCESSORY_ID}
         locationAccessibilityLabel={t('writing.location.choose')}
         locationLabel={draft.locationLabel}
         onChangeText={draft.handleChangeText}
+        onEditingState={draft.handleEditingState}
         onOpenLocationPicker={() => draft.setLocationPickerVisible(true)}
         panResponder={panResponder}
         placeholder={t('writing.placeholder')}
+        nativeEditorRef={nativeEditorRef}
+        documentReset={{ documentKey: draft.documentKey, resetVersion: draft.resetVersion, text: draft.content }}
+        scoreBusy={scoreBusy}
+        canAdjustScore={draft.canAdjustScore}
+        scoreRequestCompletion={scoreRequestCompletion}
+        onScore={(event) => {
+          if (scoreBusyRef.current || !draft.canAdjustScore) return;
+          scoreBusyRef.current = true;
+          setScoreBusy(true);
+          const success = draft.handleAdjustLikeScore(event);
+          setScoreRequestCompletion({ requestID: event.requestID, documentKey: event.documentReset.documentKey, resetVersion: event.documentReset.resetVersion, success });
+          scoreBusyRef.current = false;
+          setScoreBusy(false);
+        }}
       />
-      {Platform.OS === 'ios' && <WritingInputAccessory colors={colors} t={t} />}
+      {Platform.OS !== 'ios' && <WritingInputAccessory colors={colors} t={t} />}
       <LocationPickerModal
         committedCoords={draft.coords}
         currentCoords={draft.currentCoords}

@@ -124,7 +124,13 @@ struct OrganizerView: View {
         counts: draftCounts,
         presentation: presentation,
         focusNonce: editorFocusNonce,
-        deleteAction: deleteSelectedNote
+        deleteAction: deleteSelectedNote,
+        preferences: preferences,
+        onAdjustScore: { delta in
+          saveDraftNow()
+          guard let id = selectedNote?.id else { return }
+          store.adjustLikeScore(id: id, delta: delta)
+        }
       )
       .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
@@ -776,6 +782,9 @@ struct EditorPane: View {
   let presentation: ScratchBoardPresentation
   let focusNonce: Int
   let deleteAction: () -> Void
+  @ObservedObject var preferences: AppPreferences
+  let onAdjustScore: (Int) -> Void
+  @StateObject private var actionController = EditorActionController()
 
   var body: some View {
     VStack(spacing: 0) {
@@ -806,7 +815,8 @@ struct EditorPane: View {
       Divider()
 
       if note != nil {
-        ZStack(alignment: .topLeading) {
+        VStack(spacing: 0) {
+          ZStack(alignment: .topLeading) {
           CurrentLineTextEditor(
             text: $draftContent,
             fontSize: 16,
@@ -814,7 +824,9 @@ struct EditorPane: View {
               width: DesktopLayout.editorContentHorizontalInset,
               height: DesktopLayout.editorContentVerticalInset
             ),
-            focusTrigger: focusNonce
+            focusTrigger: focusNonce,
+            documentKey: note?.id ?? "empty",
+            actionController: actionController
           )
             .frame(maxWidth: .infinity, maxHeight: .infinity)
 
@@ -840,8 +852,10 @@ struct EditorPane: View {
                 .padding(18)
             }
           }
+          }
+          .background(Color(nsColor: .textBackgroundColor))
+          EditorActionBar(controller: actionController, preferences: preferences)
         }
-        .background(Color(nsColor: .textBackgroundColor))
       } else {
         VStack(spacing: 12) {
           Image(systemName: "square.and.pencil")
@@ -854,6 +868,14 @@ struct EditorPane: View {
       }
     }
     .background(Color(nsColor: .textBackgroundColor))
+    .onAppear {
+      actionController.onScore = onAdjustScore
+      actionController.canAdjustScore = note != nil
+    }
+    .onChange(of: note?.id) { _ in
+      actionController.onScore = onAdjustScore
+      actionController.canAdjustScore = note != nil
+    }
   }
 }
 
@@ -871,22 +893,30 @@ struct QuickInputView: View {
   @ObservedObject var draft: QuickInputDraft
   @ObservedObject var preferences: AppPreferences
   let onCommandEnter: () -> Void
+  let onScore: (Int) -> Void
+  let onBeforeActionClear: () -> Void
+  let onActionClearCancelled: () -> Void
+  @StateObject private var actionController = EditorActionController()
 
   private var counts: TextCounts {
     createCounts(for: draft.content)
   }
 
   var body: some View {
-    ZStack(alignment: .bottomTrailing) {
+    VStack(spacing: 0) {
       CurrentLineTextEditor(
         text: $draft.content,
         fontSize: 15,
         contentInsets: NSSize(width: 18, height: 14),
         focusTrigger: draft.focusNonce,
         moveCursorToEndOnFocus: true,
-        onCommandEnter: onCommandEnter
+        onCommandEnter: onCommandEnter,
+        documentKey: draft.documentKey,
+        actionController: actionController
       )
       .frame(maxWidth: .infinity, maxHeight: .infinity)
+
+      EditorActionBar(controller: actionController, preferences: preferences)
 
       Text("\(counts.characters)자 \(counts.words)단어")
         .font(.caption2.weight(.semibold))
@@ -897,5 +927,14 @@ struct QuickInputView: View {
         .padding(12)
     }
     .background(Color(nsColor: .textBackgroundColor))
+    .onAppear {
+      actionController.onScore = onScore
+      actionController.onBeforeActionClear = onBeforeActionClear
+      actionController.onActionClearCancelled = onActionClearCancelled
+      actionController.canAdjustScore = draft.canAdjustScore
+    }
+    .onChange(of: draft.canAdjustScore) { value in
+      actionController.canAdjustScore = value
+    }
   }
 }

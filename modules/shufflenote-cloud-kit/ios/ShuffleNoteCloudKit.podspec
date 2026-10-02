@@ -26,5 +26,7 @@ Pod::Spec.new do |s|
     "ShuffleNoteEditorSessionModule.swift",
     "ShuffleNoteICloudDriveStore.swift",
     "ShuffleNoteMarkdownCodec.swift"
+    ,"ShuffleNoteWritingEditorModule.swift"
+    ,"ShuffleNoteWritingEditorView.swift"
   ]
 end

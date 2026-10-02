@@ -1,0 +1,158 @@
+import AppKit
+import Combine
+
+@MainActor
+final class EditorActionController: ObservableObject {
+  @Published private(set) var canUndo = false
+  @Published private(set) var canRedo = false
+  @Published var canAdjustScore = false
+  @Published var isFindPresented = false
+  @Published var findQuery = "" { didSet { updateFindResults() } }
+  @Published private(set) var findIndex = 0
+  @Published private(set) var findRanges: [NSRange] = []
+
+  weak var textView: CurrentLineTextView?
+  weak var shareAnchor: NSView?
+  var documentKey = ""
+  var onScore: ((Int) -> Void)?
+  var onBeforeActionClear: (() -> Void)?
+  var onActionClearCancelled: (() -> Void)?
+  private var picker: NSSharingServicePicker?
+  private var observers: [NSObjectProtocol] = []
+
+  func attach(to textView: CurrentLineTextView, documentKey: String) {
+    guard self.textView !== textView || self.documentKey != documentKey else { refreshState(); return }
+    self.textView = textView
+    self.documentKey = documentKey
+    textView.undoManager?.removeAllActions()
+    findQuery = ""
+    isFindPresented = false
+    removeObservers()
+    let center = NotificationCenter.default
+    observers = [
+      center.addObserver(forName: NSText.didChangeNotification, object: textView, queue: .main) { [weak self] _ in self?.refreshState() },
+      center.addObserver(forName: NSUndoManager.didUndoChangeNotification, object: textView.undoManager, queue: .main) { [weak self] _ in self?.refreshState() },
+      center.addObserver(forName: NSUndoManager.didRedoChangeNotification, object: textView.undoManager, queue: .main) { [weak self] _ in self?.refreshState() }
+    ]
+    refreshState()
+    updateFindResults()
+  }
+
+  func detach(from textView: CurrentLineTextView) {
+    guard self.textView === textView else { return }
+    removeObservers()
+    self.textView = nil
+  }
+
+  func execute(_ action: EditorActionID) {
+    guard let textView else { return }
+    switch action {
+    case .copy:
+      guard !textView.string.isEmpty else { return }
+      NSPasteboard.general.clearContents()
+      NSPasteboard.general.setString(textView.string, forType: .string)
+    case .cut:
+      guard !textView.string.isEmpty else { return }
+      NSPasteboard.general.clearContents()
+      NSPasteboard.general.setString(textView.string, forType: .string)
+      clearBody(named: "Cut")
+    case .delete:
+      guard !textView.string.isEmpty else { return }
+      clearBody(named: "Delete")
+    case .share:
+      guard !textView.string.isEmpty else { return }
+      picker = NSSharingServicePicker(items: [textView.string])
+      let anchor = shareAnchor ?? textView
+      picker?.show(relativeTo: anchor.bounds, of: anchor, preferredEdge: .minY)
+    case .plusOne:
+      onScore?(1)
+    case .minusOne:
+      onScore?(-1)
+    case .find:
+      isFindPresented = true
+    case .undo:
+      textView.undoManager?.undo()
+      refreshState()
+    case .redo:
+      textView.undoManager?.redo()
+      refreshState()
+    }
+  }
+
+  func setShareAnchor(_ view: NSView) { shareAnchor = view }
+
+  func closeFind() {
+    isFindPresented = false
+    findQuery = ""
+    textView?.window?.makeFirstResponder(textView)
+  }
+
+  func moveFind(by offset: Int) {
+    guard !findRanges.isEmpty, let textView else { return }
+    findIndex = (findIndex + offset + findRanges.count) % findRanges.count
+    textView.setSelectedRange(findRanges[findIndex])
+    textView.scrollRangeToVisible(findRanges[findIndex])
+  }
+
+  private func clearBody(named name: String) {
+    guard let textView, !textView.string.isEmpty else { return }
+    onBeforeActionClear?()
+    let oldText = textView.string
+    let oldSelection = textView.selectedRange()
+    textView.breakUndoCoalescing()
+    let fullRange = NSRange(location: 0, length: (oldText as NSString).length)
+    guard textView.shouldChangeText(in: fullRange, replacementString: "") else {
+      onActionClearCancelled?()
+      return
+    }
+    let undoManager = textView.undoManager
+    undoManager?.disableUndoRegistration()
+    textView.replaceCharacters(in: fullRange, with: "")
+    textView.setSelectedRange(NSRange(location: 0, length: 0))
+    textView.didChangeText()
+    undoManager?.enableUndoRegistration()
+    undoManager?.setActionName(name)
+    undoManager?.registerUndo(withTarget: textView) { target in
+      target.replaceCharacters(in: NSRange(location: 0, length: 0), with: oldText)
+      target.setSelectedRange(oldSelection)
+      target.didChangeText()
+    }
+    refreshState()
+  }
+
+  private func updateFindResults() {
+    guard let textView else { return }
+    let text = textView.string as NSString
+    guard !findQuery.isEmpty else { findRanges = []; findIndex = 0; return }
+    var ranges: [NSRange] = []
+    var cursor = 0
+    while cursor < text.length {
+      let range = text.range(of: findQuery, options: [.caseInsensitive], range: NSRange(location: cursor, length: text.length - cursor))
+      guard range.location != NSNotFound else { break }
+      ranges.append(range)
+      cursor = NSMaxRange(range)
+    }
+    findRanges = ranges
+    findIndex = min(findIndex, max(0, ranges.count - 1))
+    if let range = ranges[safe: findIndex] {
+      textView.setSelectedRange(range)
+      textView.scrollRangeToVisible(range)
+    }
+  }
+
+  private func refreshState() {
+    canUndo = textView?.undoManager?.canUndo ?? false
+    canRedo = textView?.undoManager?.canRedo ?? false
+    updateFindResults()
+  }
+
+  private func removeObservers() {
+    let center = NotificationCenter.default
+    observers.forEach(center.removeObserver)
+    observers.removeAll()
+  }
+}
+
+private extension Array {
+  subscript(safe index: Index) -> Element? { indices.contains(index) ? self[index] : nil }
+}

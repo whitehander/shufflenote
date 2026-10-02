@@ -225,6 +225,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     editMenu.addItem(withTitle: "붙여넣기", action: #selector(NSText.paste(_:)), keyEquivalent: "v")
     editMenu.addItem(NSMenuItem.separator())
     editMenu.addItem(withTitle: "전체 선택", action: #selector(NSText.selectAll(_:)), keyEquivalent: "a")
+    editMenu.addItem(withTitle: "본문에서 찾기", action: Selector(("performFind:")), keyEquivalent: "f")
 
     NSApp.mainMenu = menuBar
   }

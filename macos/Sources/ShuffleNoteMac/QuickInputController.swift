@@ -7,6 +7,8 @@ import SwiftUI
 final class QuickInputDraft: ObservableObject {
   @Published var content = ""
   @Published var focusNonce = 0
+  @Published var documentKey = UUID().uuidString
+  @Published var canAdjustScore = false
 
   func focus() {
     focusNonce += 1
@@ -78,6 +80,7 @@ final class QuickInputController {
   private var createdQuickInputNoteID: String?
   private var positionScope: QuickInputPositionScope = .general
   private var preferredPosition: WindowPosition?
+  private var retainEmptyActionNote = false
 
   init(store: NoteStore, preferences: AppPreferences, cloudSyncController: CloudSyncController) {
     self.store = store
@@ -112,13 +115,17 @@ final class QuickInputController {
 
     persistPanelPosition()
     let saveResult = saveCurrentDraft()
+    let removedActionNote = finishEmptyActionNoteIfNeeded()
     editingNoteID = nil
     editingOriginalContent = nil
     createdQuickInputNoteID = nil
+    retainEmptyActionNote = false
+    draft.documentKey = UUID().uuidString
+    draft.canAdjustScore = false
     draft.content = ""
     positionScope = .general
     preferredPosition = preferences.quickInputWindowPosition()
-    requestCloudSyncIfNeeded(saveResult.didChange)
+    requestCloudSyncIfNeeded(saveResult.didChange || removedActionNote)
     presentAndFocus()
   }
 
@@ -126,8 +133,9 @@ final class QuickInputController {
     cancelDelayedSave()
     persistPanelPosition()
     let saveResult = saveCurrentDraft()
+    let removedActionNote = finishEmptyActionNoteIfNeeded()
     prepareToEdit(note)
-    requestCloudSyncIfNeeded(saveResult.didChange)
+    requestCloudSyncIfNeeded(saveResult.didChange || removedActionNote)
     presentAndFocus()
   }
 
@@ -146,11 +154,12 @@ final class QuickInputController {
     cancelDelayedSave()
     persistPanelPosition()
     let saveResult = saveCurrentDraft()
+    let removedActionNote = finishEmptyActionNoteIfNeeded()
     editingNoteID = nil
     editingOriginalContent = nil
     createdQuickInputNoteID = nil
     draft.content = ""
-    requestCloudSyncIfNeeded(saveResult.didChange)
+    requestCloudSyncIfNeeded(saveResult.didChange || removedActionNote)
     panel?.orderOut(nil)
   }
 
@@ -161,11 +170,12 @@ final class QuickInputController {
   private func saveAndClear() -> QuickInputSaveResult {
     persistPanelPosition()
     let saveResult = saveCurrentDraft()
+    let removedActionNote = finishEmptyActionNoteIfNeeded()
     editingNoteID = nil
     editingOriginalContent = nil
     createdQuickInputNoteID = nil
     draft.content = ""
-    requestCloudSyncIfNeeded(saveResult.didChange)
+    requestCloudSyncIfNeeded(saveResult.didChange || removedActionNote)
     return saveResult
   }
 
@@ -206,6 +216,9 @@ final class QuickInputController {
     editingNoteID = nil
     editingOriginalContent = nil
     createdQuickInputNoteID = nil
+    retainEmptyActionNote = false
+    draft.documentKey = UUID().uuidString
+    draft.canAdjustScore = false
     draft.content = ""
     panel?.orderOut(nil)
   }
@@ -229,7 +242,8 @@ final class QuickInputController {
   private func saveDraft(content: String) -> QuickInputSaveResult {
     if let editingNoteID {
       if content.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
-         editingNoteID == createdQuickInputNoteID {
+         editingNoteID == createdQuickInputNoteID,
+         !retainEmptyActionNote {
         store.deleteNote(id: editingNoteID)
         self.editingNoteID = nil
         editingOriginalContent = nil
@@ -258,6 +272,7 @@ final class QuickInputController {
     editingNoteID = positionedNote.id
     editingOriginalContent = positionedNote.content
     createdQuickInputNoteID = positionedNote.id
+    draft.canAdjustScore = true
     return QuickInputSaveResult(didChange: true, note: positionedNote)
   }
 
@@ -265,6 +280,9 @@ final class QuickInputController {
     editingNoteID = note.id
     editingOriginalContent = note.content
     createdQuickInputNoteID = nil
+    retainEmptyActionNote = false
+    draft.documentKey = "note:\(note.id)"
+    draft.canAdjustScore = true
     if draft.content != note.content {
       draft.content = note.content
     }
@@ -299,6 +317,37 @@ final class QuickInputController {
       return
     }
     cloudSyncController.syncNow()
+  }
+
+  private func adjustCurrentDraftLikeScore(delta: Int) {
+    guard delta == 1 || delta == -1 else { return }
+    let saveResult = saveCurrentDraft()
+    guard let id = editingNoteID, saveResult.note != nil else { return }
+    store.adjustLikeScore(id: id, delta: delta)
+    requestCloudSyncIfNeeded(true)
+  }
+
+  private func beginActionClear() {
+    retainEmptyActionNote = true
+  }
+
+  private func cancelActionClear() {
+    retainEmptyActionNote = false
+  }
+
+  @discardableResult
+  private func finishEmptyActionNoteIfNeeded() -> Bool {
+    var removed = false
+    if retainEmptyActionNote,
+       let id = createdQuickInputNoteID,
+       draft.content.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+      store.deleteNote(id: id)
+      removed = true
+    }
+    retainEmptyActionNote = false
+    draft.documentKey = UUID().uuidString
+    draft.canAdjustScore = false
+    return removed
   }
 
   private func ensurePanel() -> QuickInputPanel {
@@ -339,7 +388,10 @@ final class QuickInputController {
         preferences: preferences,
         onCommandEnter: { [weak self] in
           self?.submitFromKeyboard()
-        }
+        },
+        onScore: { [weak self] delta in self?.adjustCurrentDraftLikeScore(delta: delta) },
+        onBeforeActionClear: { [weak self] in self?.beginActionClear() },
+        onActionClearCancelled: { [weak self] in self?.cancelActionClear() }
       )
     )
     self.panel = panel

@@ -81,6 +81,8 @@ struct CurrentLineTextEditor: NSViewRepresentable {
   var focusTrigger: Int?
   var moveCursorToEndOnFocus = false
   var onCommandEnter: (() -> Void)?
+  var documentKey: String = "default"
+  var actionController: EditorActionController?
 
   func makeCoordinator() -> Coordinator {
     Coordinator(self)
@@ -96,6 +98,7 @@ struct CurrentLineTextEditor: NSViewRepresentable {
 
     let textView = CurrentLineTextView()
     textView.onCommandEnter = onCommandEnter
+    textView.onFind = { [weak actionController] in actionController?.execute(.find) }
     textView.delegate = context.coordinator
     textView.layoutManager?.delegate = textView
     textView.string = text
@@ -120,6 +123,10 @@ struct CurrentLineTextEditor: NSViewRepresentable {
 
     scrollView.documentView = textView
     context.coordinator.textView = textView
+    context.coordinator.documentKey = documentKey
+    if let actionController {
+      actionController.attach(to: textView, documentKey: documentKey)
+    }
     return scrollView
   }
 
@@ -130,6 +137,14 @@ struct CurrentLineTextEditor: NSViewRepresentable {
     }
 
     textView.onCommandEnter = onCommandEnter
+    textView.onFind = { [weak actionController] in actionController?.execute(.find) }
+    if context.coordinator.documentKey != documentKey {
+      context.coordinator.documentKey = documentKey
+      textView.undoManager?.removeAllActions()
+      actionController?.attach(to: textView, documentKey: documentKey)
+    } else if let actionController {
+      actionController.attach(to: textView, documentKey: documentKey)
+    }
     var needsDisplay = false
     if textView.string != text {
       let selectedLocation = min(textView.selectedRange().location, (text as NSString).length)
@@ -181,6 +196,7 @@ struct CurrentLineTextEditor: NSViewRepresentable {
     var parent: CurrentLineTextEditor
     weak var textView: CurrentLineTextView?
     var lastFocusTrigger: Int?
+    var documentKey = ""
 
     init(_ parent: CurrentLineTextEditor) {
       self.parent = parent
@@ -191,6 +207,7 @@ struct CurrentLineTextEditor: NSViewRepresentable {
         return
       }
       parent.text = textView.string
+      parent.actionController?.objectWillChange.send()
       textView.needsDisplay = true
     }
 
@@ -201,10 +218,17 @@ struct CurrentLineTextEditor: NSViewRepresentable {
       textView.needsDisplay = true
     }
   }
+
+  static func dismantleNSView(_ nsView: NSScrollView, coordinator: Coordinator) {
+    if let textView = coordinator.textView {
+      coordinator.parent.actionController?.detach(from: textView)
+    }
+  }
 }
 
 final class CurrentLineTextView: NSTextView, @preconcurrency NSLayoutManagerDelegate {
   var onCommandEnter: (() -> Void)?
+  var onFind: (() -> Void)?
   private let currentLineColor = NSColor.controlAccentColor.withAlphaComponent(0.10)
   private var isApplyingFixedLineStyle = false
   private var configuredFontSize: CGFloat?
@@ -222,6 +246,10 @@ final class CurrentLineTextView: NSTextView, @preconcurrency NSLayoutManagerDele
       return true
     }
     return super.performKeyEquivalent(with: event)
+  }
+
+  @objc func performFind(_ sender: Any?) {
+    onFind?()
   }
 
   override func insertNewline(_ sender: Any?) {

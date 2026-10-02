@@ -1,10 +1,14 @@
 import type { PanResponderInstance } from 'react-native';
 import { Platform, Pressable, StyleSheet, Text, View } from 'react-native';
+import { useRef, type Ref } from 'react';
 import { GlassSurface } from '@/components/GlassSurface';
 import { MarkdownWysiwygEditor } from '@/components/MarkdownWysiwygEditor';
 import type { EditorTextChange } from '@/features/writing/editorTextChange';
 import type { ThemeColors, ThemeMode } from '@/theme';
 import { shouldUseLightText } from '@/features/writing/writingText';
+import { ShuffleNoteWritingEditor, type ShuffleNoteWritingEditorRef } from '@/components/ShuffleNoteWritingEditor';
+import type { ShuffleNoteWritingEditorEditingStateEvent } from '@/components/ShuffleNoteWritingEditor';
+import type { EditorActionID } from '@/features/writing/editorActions';
 
 interface WritingEditorSurfaceProps {
   readonly backgroundColor: string;
@@ -19,6 +23,15 @@ interface WritingEditorSurfaceProps {
   readonly panResponder: PanResponderInstance;
   readonly placeholder: string;
   readonly counterText: string;
+  readonly editorActionOrder: EditorActionID[];
+  readonly editorActionLabels: Record<string, string>;
+  readonly scoreBusy?: boolean;
+  readonly canAdjustScore: boolean;
+  readonly scoreRequestCompletion?: { requestID: number; documentKey: string; resetVersion: number; success: boolean } | null;
+  readonly onScore: (event: { delta: 1 | -1; requestID: number; text: string; documentReset: { documentKey: string; resetVersion: number; sequence: number } }) => void;
+  readonly onEditingState: (event: ShuffleNoteWritingEditorEditingStateEvent) => void;
+  readonly nativeEditorRef?: Ref<ShuffleNoteWritingEditorRef>;
+  readonly documentReset: { documentKey: string; resetVersion: number; text: string };
 }
 
 export const WritingEditorSurface = ({
@@ -34,7 +47,27 @@ export const WritingEditorSurface = ({
   panResponder,
   placeholder,
   counterText,
+  editorActionOrder,
+  editorActionLabels,
+  scoreBusy,
+  canAdjustScore,
+  scoreRequestCompletion,
+  onScore,
+  onEditingState,
+  nativeEditorRef,
+  documentReset,
 }: WritingEditorSurfaceProps) => {
+  const lastNativeEvent = useRef({
+    documentKey: documentReset.documentKey,
+    resetVersion: documentReset.resetVersion,
+    sequence: -1,
+  });
+  if (
+    lastNativeEvent.current.documentKey !== documentReset.documentKey ||
+    lastNativeEvent.current.resetVersion !== documentReset.resetVersion
+  ) {
+    lastNativeEvent.current = { documentKey: documentReset.documentKey, resetVersion: documentReset.resetVersion, sequence: -1 };
+  }
   const isBackgroundDark = shouldUseLightText(backgroundColor);
   const editorTextColor = isBackgroundDark ? '#f8fafc' : '#111827';
   const placeholderColor = isBackgroundDark ? 'rgba(241, 245, 249, 0.7)' : 'rgba(15, 23, 42, 0.4)';
@@ -42,20 +75,57 @@ export const WritingEditorSurface = ({
   const badgeFallbackColor = isBackgroundDark ? 'rgba(15, 23, 42, 0.52)' : 'rgba(255, 255, 255, 0.74)';
 
   return (
-    <View style={styles.editorWrapper} {...panResponder.panHandlers}>
-      <MarkdownWysiwygEditor
-        backgroundColor={backgroundColor}
-        colorScheme={colorScheme}
-        inputAccessoryViewID={Platform.OS === 'ios' ? inputAccessoryViewID : undefined}
-        onChangeText={onChangeText}
-        panHandlers={panResponder.panHandlers}
-        placeholder={placeholder}
-        placeholderTextColor={placeholderColor}
-        selectionColor={isBackgroundDark ? '#bfdbfe' : '#2563eb'}
-        style={styles.editor}
-        textColor={editorTextColor}
-        value={content}
-      />
+    <View style={styles.editorWrapper} {...(Platform.OS === 'ios' ? {} : panResponder.panHandlers)}>
+      {Platform.OS === 'ios' ? (
+        <ShuffleNoteWritingEditor
+          actionOrder={editorActionOrder}
+          actionLabels={editorActionLabels}
+          backgroundColor={backgroundColor}
+          onChangeText={(event) => {
+            const { documentReset: eventReset } = event.nativeEvent;
+            if (
+              !eventReset ||
+              eventReset.documentKey !== documentReset.documentKey ||
+              eventReset.resetVersion !== documentReset.resetVersion ||
+              eventReset.sequence <= lastNativeEvent.current.sequence
+            ) {
+              return;
+            }
+            lastNativeEvent.current.sequence = eventReset.sequence;
+            onChangeText(event.nativeEvent.text);
+          }}
+          onScore={(event) => onScore(event.nativeEvent)}
+          onEditingState={(event) => {
+            const identity = event.nativeEvent.documentReset;
+            if (identity.documentKey === documentReset.documentKey && identity.resetVersion === documentReset.resetVersion) {
+              onEditingState(event.nativeEvent);
+            }
+          }}
+          placeholder={placeholder}
+          ref={nativeEditorRef}
+          scoreBusy={scoreBusy}
+          canAdjustScore={canAdjustScore}
+          scoreRequestCompletion={scoreRequestCompletion}
+          selectionColor={isBackgroundDark ? '#bfdbfe' : '#2563eb'}
+          style={styles.editor}
+          documentReset={documentReset}
+          textColor={editorTextColor}
+        />
+      ) : (
+        <MarkdownWysiwygEditor
+          backgroundColor={backgroundColor}
+          colorScheme={colorScheme}
+          inputAccessoryViewID={inputAccessoryViewID}
+          onChangeText={onChangeText}
+          panHandlers={panResponder.panHandlers}
+          placeholder={placeholder}
+          placeholderTextColor={placeholderColor}
+          selectionColor={isBackgroundDark ? '#bfdbfe' : '#2563eb'}
+          style={styles.editor}
+          textColor={editorTextColor}
+          value={content}
+        />
+      )}
       <GlassSurface
         colorScheme={colorScheme}
         fallbackStyle={{ backgroundColor: badgeFallbackColor, borderColor: colors.glassBorder }}

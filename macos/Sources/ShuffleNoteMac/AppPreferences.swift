@@ -58,6 +58,12 @@ final class AppPreferences: ObservableObject {
     }
   }
 
+  @Published var editorActionOrder: [EditorActionID] {
+    didSet {
+      defaults.set(editorActionOrder.map(\.rawValue), forKey: Keys.editorActionOrder)
+    }
+  }
+
   private let defaults: UserDefaults
 
   private enum Keys {
@@ -73,6 +79,7 @@ final class AppPreferences: ObservableObject {
     static let iCloudSyncEnabled = "iCloudSyncEnabled"
     static let launchAtLoginEnabled = "launchAtLoginEnabled"
     static let showMainWindowAtLoginLaunch = "showMainWindowAtLoginLaunch"
+    static let editorActionOrder = "editorActionOrder"
     static let legacyMacBundleDefaultsMigrated = "legacyMacBundleDefaultsMigrated"
 
     static let migratableKeys = [
@@ -87,7 +94,8 @@ final class AppPreferences: ObservableObject {
       toggleQuickInputHotKeyModifiers,
       iCloudSyncEnabled,
       launchAtLoginEnabled,
-      showMainWindowAtLoginLaunch
+      showMainWindowAtLoginLaunch,
+      editorActionOrder
     ]
   }
 
@@ -120,6 +128,7 @@ final class AppPreferences: ObservableObject {
     iCloudSyncEnabled = defaults.bool(forKey: Keys.iCloudSyncEnabled)
     launchAtLoginEnabled = defaults.bool(forKey: Keys.launchAtLoginEnabled)
     showMainWindowAtLoginLaunch = defaults.object(forKey: Keys.showMainWindowAtLoginLaunch) as? Bool ?? true
+    editorActionOrder = EditorActionID.normalize(defaults.stringArray(forKey: Keys.editorActionOrder))
   }
 
   func quickInputWindowPosition() -> WindowPosition? {

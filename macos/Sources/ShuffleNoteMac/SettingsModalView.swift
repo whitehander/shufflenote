@@ -111,6 +111,10 @@ struct SettingsModalView: View {
 
         Divider()
 
+        EditorActionOrderSettingsSection(preferences: preferences)
+
+        Divider()
+
         VStack(alignment: .leading, spacing: 10) {
           Text("전역 단축키")
             .font(.subheadline.weight(.semibold))
@@ -244,6 +248,36 @@ struct SettingsModalView: View {
       .padding(22)
     }
     .preferredColorScheme(preferences.preferredAppearance.colorScheme)
+  }
+}
+
+private struct EditorActionOrderSettingsSection: View {
+  @ObservedObject var preferences: AppPreferences
+
+  var body: some View {
+    VStack(alignment: .leading, spacing: 10) {
+      Text("편집 버튼 순서")
+        .font(.subheadline.weight(.semibold))
+      Text("위·아래 버튼으로 편집 버튼 순서를 변경합니다.")
+        .font(.caption)
+        .foregroundStyle(.secondary)
+      ForEach(Array(preferences.editorActionOrder.enumerated()), id: \.element) { index, action in
+        HStack(spacing: 8) {
+          Text(action.title)
+            .frame(maxWidth: .infinity, alignment: .leading)
+          Button { move(index, by: -1) } label: { Image(systemName: "chevron.up") }
+            .disabled(index == 0)
+            .help("위로 이동")
+          Button { move(index, by: 1) } label: { Image(systemName: "chevron.down") }
+            .disabled(index == preferences.editorActionOrder.count - 1)
+            .help("아래로 이동")
+        }
+      }
+    }
+  }
+
+  private func move(_ index: Int, by offset: Int) {
+    preferences.editorActionOrder = EditorActionID.reorder(preferences.editorActionOrder, index: index, offset: offset)
   }
 }
 

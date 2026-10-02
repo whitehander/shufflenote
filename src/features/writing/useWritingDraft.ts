@@ -27,7 +27,16 @@ interface DraftSnapshot {
   readonly baseNote?: Note | null;
 }
 
+interface ScoreRequest {
+  readonly delta: 1 | -1;
+  readonly text: string;
+  readonly requestID: number;
+  readonly documentReset: { readonly documentKey: string; readonly resetVersion: number; readonly sequence: number };
+}
+
 const EMPTY_COUNTS: NoteCounts = { characters: 0, words: 0 };
+let draftSessionSequence = 0;
+const createDraftSessionKey = () => `draft:${Date.now()}:${++draftSessionSequence}`;
 
 export const useWritingDraft = ({
   registerNewNoteHandler,
@@ -43,6 +52,7 @@ export const useWritingDraft = ({
   const preferences = useNotesStore((state) => state.preferences);
   const { t, language } = useTranslation();
   const loadedEditingNoteIdRef = useRef<string | null | undefined>(undefined);
+  const draftSessionKeyRef = useRef(createDraftSessionKey());
   const latestDraftRef = useRef<DraftSnapshot>({
     content: '',
     counts: EMPTY_COUNTS,
@@ -56,6 +66,8 @@ export const useWritingDraft = ({
   const [currentCoords, setCurrentCoords] = useState<Coordinates | undefined>();
   const [locationLabel, setLocationLabel] = useState(t('writing.location.none'));
   const [isLocationPickerVisible, setLocationPickerVisible] = useState(false);
+  const resetVersionRef = useRef(0);
+  const [hasUncommittedInput, setHasUncommittedInput] = useState(false);
 
   const counts = useMemo(() => createCounts(content), [content]);
   const canDeleteDraft = Boolean(content.trim()) || persistedNoteId != null || editingNoteId != null;
@@ -77,9 +89,11 @@ export const useWritingDraft = ({
     [addNote, updateNote],
   );
 
-  const handlePersist = useCallback(async () => {
-    return persistDraft({ ...latestDraftRef.current, content, counts, coords, persistedNoteId, notes });
-  }, [content, counts, coords, notes, persistedNoteId, persistDraft]);
+  const persistLatestDraft = useCallback(() => {
+    return persistDraft({ ...latestDraftRef.current, notes: useNotesStore.getState().notes });
+  }, [persistDraft]);
+
+  const handlePersist = useCallback(async () => persistLatestDraft(), [persistLatestDraft]);
 
   const { restart } = useAutoSave({
     interval: preferences.autoSaveInterval,
@@ -90,6 +104,8 @@ export const useWritingDraft = ({
   });
 
   const clearDraft = useCallback(() => {
+    resetVersionRef.current += 1;
+    draftSessionKeyRef.current = createDraftSessionKey();
     loadedEditingNoteIdRef.current = null;
     latestDraftRef.current = {
       content: '',
@@ -106,19 +122,20 @@ export const useWritingDraft = ({
   }, [currentCoords, onEditingNoteCleared]);
 
   const handleStartNewNote = useCallback(() => {
-    void handlePersist();
+    persistLatestDraft();
     clearDraft();
     restart();
-  }, [clearDraft, handlePersist, restart]);
+  }, [clearDraft, persistLatestDraft, restart]);
 
   const handleDeleteDraft = useCallback(() => {
-    const noteId = persistedNoteId;
-    if (noteId && notes.some((note) => note.id === noteId)) {
+    const noteId = latestDraftRef.current.persistedNoteId;
+    const latestNotes = useNotesStore.getState().notes;
+    if (noteId && latestNotes.some((note) => note.id === noteId)) {
       deleteNote(noteId);
     }
     clearDraft();
     restart();
-  }, [clearDraft, deleteNote, notes, persistedNoteId, restart]);
+  }, [clearDraft, deleteNote, restart]);
 
   useEffect(() => {
     registerNewNoteHandler(handleStartNewNote);
@@ -177,7 +194,7 @@ export const useWritingDraft = ({
 
     const remoteNote = notes.find((note) => note.id === persistedNoteId);
     const baseNote = latestDraftRef.current.baseNote;
-    if (!remoteNote || !baseNote || remoteNote.updatedAt === baseNote.updatedAt) {
+    if (hasUncommittedInput || !remoteNote || !baseNote || remoteNote.updatedAt === baseNote.updatedAt) {
       return;
     }
 
@@ -197,7 +214,7 @@ export const useWritingDraft = ({
     };
     setContent(remoteNote.content);
     setCoords(noteCoords);
-  }, [notes, persistedNoteId]);
+  }, [hasUncommittedInput, notes, persistedNoteId]);
 
   useEffect(() => {
     onDeleteAvailabilityChange(canDeleteDraft);
@@ -272,6 +289,37 @@ export const useWritingDraft = ({
     [persistDraft, restart],
   );
 
+  const handleEditingState = useCallback((event: { documentReset: { documentKey: string; resetVersion: number }; hasUncommittedInput: boolean }) => {
+    const activeDocumentKey = editingNoteId ? `note:${editingNoteId}` : draftSessionKeyRef.current;
+    if (event.documentReset.documentKey !== activeDocumentKey || event.documentReset.resetVersion !== resetVersionRef.current) return;
+    setHasUncommittedInput(event.hasUncommittedInput);
+  }, [editingNoteId]);
+
+  const documentKey = editingNoteId ? `note:${editingNoteId}` : draftSessionKeyRef.current;
+  const handleAdjustLikeScore = useCallback((request: ScoreRequest) => {
+    const activeDocumentKey = editingNoteId ? `note:${editingNoteId}` : draftSessionKeyRef.current;
+    if (
+      request.documentReset.documentKey !== activeDocumentKey ||
+      request.documentReset.resetVersion !== resetVersionRef.current
+    ) return false;
+    const draft = {
+      ...latestDraftRef.current,
+      content: request.text,
+      counts: createCounts(request.text),
+    };
+    const latestNotes = useNotesStore.getState().notes;
+    const persistedId = persistDraft({ ...draft, notes: latestNotes });
+    if (!persistedId) return false;
+    if (!useNotesStore.getState().notes.some((note) => note.id === persistedId)) return false;
+    useNotesStore.getState().setLikeScore(persistedId, request.delta);
+    latestDraftRef.current = {
+      ...latestDraftRef.current,
+      notes: useNotesStore.getState().notes,
+      baseNote: useNotesStore.getState().notes.find((note) => note.id === persistedId) ?? latestDraftRef.current.baseNote,
+    };
+    return true;
+  }, [editingNoteId, persistDraft]);
+
   return {
     content,
     counts,
@@ -279,6 +327,11 @@ export const useWritingDraft = ({
     currentCoords,
     handleChangeText,
     handleLocationConfirm,
+    handleAdjustLikeScore,
+    handleEditingState,
+    canAdjustScore: Boolean(latestDraftRef.current.persistedNoteId || content.trim()),
+    documentKey,
+    resetVersion: resetVersionRef.current,
     isLocationPickerVisible,
     locationLabel,
     setLocationPickerVisible,

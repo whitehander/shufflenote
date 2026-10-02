@@ -1,7 +1,7 @@
 {
   "platforms": ["apple", "android", "web"],
   "apple": {
-    "modules": ["ShuffleNoteCloudKitModule", "ShuffleNoteEditorSessionModule"],
+    "modules": ["ShuffleNoteCloudKitModule", "ShuffleNoteEditorSessionModule", "ShuffleNoteWritingEditorModule"],
     "appDelegateSubscribers": ["ShuffleNoteCloudKitAppDelegateSubscriber"]
   },
   "android": {

@@ -32,6 +32,7 @@ import {
   DEFAULT_ICLOUD_SYNC_ENABLED,
 } from '@/constants';
 import type { Note, UserPreferences } from '@/types/note';
+import { DEFAULT_EDITOR_ACTION_ORDER, normalizeEditorActionOrder } from '@/features/writing/editorActions';
 import { preservingLocalEditsDuringSync } from './cloudSyncMerge';
 
 interface CloudSyncState {
@@ -92,6 +93,7 @@ export const useNotesStore = create<NotesState>((set, get) => ({
     language: DEFAULT_LANGUAGE,
     appStoreScreenshotRoute: DEFAULT_APP_STORE_SCREENSHOT_ROUTE,
     iCloudSyncEnabled: DEFAULT_ICLOUD_SYNC_ENABLED,
+    editorActionOrder: [...DEFAULT_EDITOR_ACTION_ORDER],
   },
   hydrate: () => {
     set({ loading: true });
@@ -165,7 +167,11 @@ export const useNotesStore = create<NotesState>((set, get) => ({
     }
   },
   updatePreferences: (patch) => {
-    const next = { ...get().preferences, ...patch };
+    const next = {
+      ...get().preferences,
+      ...patch,
+      editorActionOrder: normalizeEditorActionOrder(patch.editorActionOrder ?? get().preferences.editorActionOrder),
+    };
     persistPreferences(next);
     set({ preferences: next });
   },

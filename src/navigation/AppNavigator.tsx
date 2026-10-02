@@ -79,6 +79,8 @@ export const AppNavigator = () => {
   const [canDeleteWritingNote, setCanDeleteWritingNote] = useState(false);
   const newNoteHandler = useRef<NewNoteHandler>(null);
   const deleteNoteHandler = useRef<DeleteNoteHandler>(null);
+  const prepareWritingTransition = useRef<(() => Promise<void>) | null>(null);
+  const transitionPromise = useRef<Promise<void> | null>(null);
   const lastBackgroundTime = useRef<number | null>(null);
 
   const hydrate = useNotesStore((state) => state.hydrate);
@@ -133,16 +135,32 @@ export const AppNavigator = () => {
     deleteNoteHandler.current = handler;
   }, []);
 
+  const registerPrepareWritingTransition = useCallback((handler: (() => Promise<void>) | null) => {
+    prepareWritingTransition.current = handler;
+  }, []);
+
+  const runWritingTransition = useCallback((action: () => void) => {
+    if (transitionPromise.current) return transitionPromise.current;
+    const prepare = prepareWritingTransition.current;
+    const operation = (prepare ? prepare() : Promise.resolve()).then(action);
+    transitionPromise.current = operation.finally(() => {
+      transitionPromise.current = null;
+    });
+    return transitionPromise.current;
+  }, []);
+
   const clearEditingNote = useCallback(() => {
     setEditingNoteId(null);
   }, []);
 
   const handleEditNote = useCallback(
     (noteId: string) => {
-      setEditingNoteId(noteId);
-      setActiveRoute('writing');
+      void runWritingTransition(() => {
+        setEditingNoteId(noteId);
+        setActiveRoute('writing');
+      });
     },
-    [],
+    [runWritingTransition],
   );
 
   const handleRouteChange = useCallback(
@@ -150,28 +168,30 @@ export const AppNavigator = () => {
       if (activeRoute === 'writing' && route !== 'writing') {
         Keyboard.dismiss();
       }
-      setActiveRoute(route);
+      void runWritingTransition(() => setActiveRoute(route));
     },
-    [activeRoute],
+    [activeRoute, runWritingTransition],
   );
 
   const triggerNewNote = useCallback(() => {
-    setEditingNoteId(null);
-    setCanDeleteWritingNote(false);
-    if (activeRoute !== 'writing') {
-      setActiveRoute('writing');
-      requestAnimationFrame(() => newNoteHandler.current?.());
-      return;
-    }
-    newNoteHandler.current?.();
-  }, [activeRoute]);
+    void runWritingTransition(() => {
+      setEditingNoteId(null);
+      setCanDeleteWritingNote(false);
+      if (activeRoute !== 'writing') {
+        setActiveRoute('writing');
+        requestAnimationFrame(() => newNoteHandler.current?.());
+        return;
+      }
+      newNoteHandler.current?.();
+    });
+  }, [activeRoute, runWritingTransition]);
 
   const triggerDeleteNote = useCallback(() => {
     if (activeRoute !== 'writing') {
       return;
     }
-    deleteNoteHandler.current?.();
-  }, [activeRoute]);
+    void runWritingTransition(() => deleteNoteHandler.current?.());
+  }, [activeRoute, runWritingTransition]);
 
   useEffect(() => {
     hydrate();
@@ -214,6 +234,7 @@ export const AppNavigator = () => {
             onEditingNoteCleared={clearEditingNote}
             registerDeleteNoteHandler={registerDeleteNoteHandler}
             registerNewNoteHandler={registerNewNoteHandler}
+            registerPrepareWritingTransition={registerPrepareWritingTransition}
           />
         );
       case 'shuffle':
@@ -235,6 +256,7 @@ export const AppNavigator = () => {
             onEditingNoteCleared={clearEditingNote}
             registerDeleteNoteHandler={registerDeleteNoteHandler}
             registerNewNoteHandler={registerNewNoteHandler}
+            registerPrepareWritingTransition={registerPrepareWritingTransition}
           />
         );
     }
@@ -245,6 +267,7 @@ export const AppNavigator = () => {
     isNativeTabsLayout,
     registerDeleteNoteHandler,
     registerNewNoteHandler,
+    registerPrepareWritingTransition,
     scrollableNativeTabsContentInset,
   ]);
 
