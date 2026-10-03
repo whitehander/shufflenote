@@ -36,6 +36,7 @@ public final class ShuffleNoteWritingEditorView: ExpoView, UITextViewDelegate {
   private var searchRanges: [NSRange] = []
   private var searchIndex = 0
   private var keyboardObserver: NSObjectProtocol?
+  private var didDismissActionsWithKeyboard = false
 
   required init(appContext: AppContext? = nil) {
     super.init(appContext: appContext)
@@ -227,6 +228,11 @@ public final class ShuffleNoteWritingEditorView: ExpoView, UITextViewDelegate {
 
   public func textViewDidChangeSelection(_ textView: UITextView) { emitEditingState(); emitActionState() }
 
+  public func textViewDidBeginEditing(_ textView: UITextView) {
+    didDismissActionsWithKeyboard = false
+    updateFallbackVisibility()
+  }
+
   private func rebuildActions() {
     actionButtons.removeAll()
     let accessory = makeActionStack()
@@ -236,7 +242,6 @@ public final class ShuffleNoteWritingEditorView: ExpoView, UITextViewDelegate {
       actionButtons[id, default: []].append(button)
       accessory.addArrangedSubview(button)
     }
-    accessory.addArrangedSubview(makeButton("Done", action: #selector(doneTapped)))
     let actionAccessory = makeActionAccessory(accessory)
     textView.inputAccessoryView = actionAccessory
     let searchAccessory = makeActionStack()
@@ -245,7 +250,6 @@ public final class ShuffleNoteWritingEditorView: ExpoView, UITextViewDelegate {
       actionButtons[id, default: []].append(button)
       searchAccessory.addArrangedSubview(button)
     }
-    searchAccessory.addArrangedSubview(makeButton("Done", action: #selector(doneTapped)))
     searchField.inputAccessoryView = makeActionAccessory(searchAccessory)
     if searchField.isFirstResponder { searchField.reloadInputViews() }
     else { textView.reloadInputViews() }
@@ -262,6 +266,9 @@ public final class ShuffleNoteWritingEditorView: ExpoView, UITextViewDelegate {
   private func makeActionAccessory(_ stack: UIStackView) -> EditorActionAccessoryView {
     let accessory = EditorActionAccessoryView()
     accessory.setContent(stack)
+    accessory.setDismissButton(label: actionLabels["done"] ?? "Hide keyboard") { [weak self] in
+      self?.dismissKeyboardAndActions()
+    }
     return accessory
   }
 
@@ -317,7 +324,16 @@ public final class ShuffleNoteWritingEditorView: ExpoView, UITextViewDelegate {
     }
   }
 
-  @objc private func doneTapped() { performAfterComposition { self.blurEditor() } }
+  @objc private func doneTapped() { dismissKeyboardAndActions() }
+
+  private func dismissKeyboardAndActions() {
+    performAfterComposition {
+      self.didDismissActionsWithKeyboard = true
+      self.textView.resignFirstResponder()
+      self.searchField.resignFirstResponder()
+      self.fallbackScroll.isHidden = true
+    }
+  }
   @objc private func copyTapped() { performAfterComposition { UIPasteboard.general.string = self.textView.text ?? ""; self.emitActionState() } }
   @objc private func cutTapped() { performAfterComposition { UIPasteboard.general.string = self.textView.text ?? ""; self.clearWholeBody(actionName: "Cut") } }
   @objc private func deleteTapped() { performAfterComposition { self.clearWholeBody(actionName: "Delete") } }
@@ -437,7 +453,7 @@ public final class ShuffleNoteWritingEditorView: ExpoView, UITextViewDelegate {
       return window.bounds.intersection(frameInWindow).height > 0
     } ?? false
     let editorHasFocus = textView.isFirstResponder || searchField.isFirstResponder
-    fallbackScroll.isHidden = keyboardVisible && editorHasFocus
+    fallbackScroll.isHidden = (keyboardVisible && editorHasFocus) || didDismissActionsWithKeyboard
     setNeedsLayout()
   }
 
@@ -464,6 +480,7 @@ public final class ShuffleNoteWritingEditorView: ExpoView, UITextViewDelegate {
 
 private final class EditorActionAccessoryView: UIView {
   private let scrollView = UIScrollView()
+  private let dismissButton = UIButton(type: .system)
   private var stack: UIStackView?
 
   override var intrinsicContentSize: CGSize {
@@ -475,6 +492,12 @@ private final class EditorActionAccessoryView: UIView {
     scrollView.showsHorizontalScrollIndicator = false
     scrollView.alwaysBounceHorizontal = true
     addSubview(scrollView)
+    dismissButton.setImage(UIImage(systemName: "chevron.down"), for: .normal)
+    dismissButton.tintColor = .secondaryLabel
+    dismissButton.contentHorizontalAlignment = .center
+    dismissButton.contentVerticalAlignment = .center
+    dismissButton.accessibilityTraits = .button
+    addSubview(dismissButton)
   }
 
   required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
@@ -486,13 +509,21 @@ private final class EditorActionAccessoryView: UIView {
     setNeedsLayout()
   }
 
+  func setDismissButton(label: String, action: @escaping () -> Void) {
+    dismissButton.accessibilityLabel = label
+    dismissButton.removeTarget(nil, action: nil, for: .touchUpInside)
+    dismissButton.addAction(UIAction { _ in action() }, for: .touchUpInside)
+  }
+
   override func layoutSubviews() {
     super.layoutSubviews()
-    scrollView.frame = bounds
+    let dismissWidth: CGFloat = 48
+    scrollView.frame = CGRect(x: 0, y: 0, width: max(bounds.width - dismissWidth, 0), height: bounds.height)
+    dismissButton.frame = CGRect(x: bounds.width - dismissWidth, y: 0, width: dismissWidth, height: bounds.height)
     guard let stack else { return }
-    let width = max(stack.systemLayoutSizeFitting(UIView.layoutFittingCompressedSize).width, bounds.width)
+    let width = max(stack.systemLayoutSizeFitting(UIView.layoutFittingCompressedSize).width, scrollView.bounds.width)
     stack.frame = CGRect(x: 0, y: 0, width: width, height: bounds.height)
-    scrollView.contentSize = stack.frame.size
+    scrollView.contentSize = CGSize(width: max(width, scrollView.bounds.width), height: bounds.height)
   }
 }
 

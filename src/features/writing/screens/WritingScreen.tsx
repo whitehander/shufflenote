@@ -117,7 +117,10 @@ export const WritingScreen = ({
         content={draft.content}
         counterText={t('writing.counter', { characters: draft.counts.characters, words: draft.counts.words })}
         editorActionOrder={editorActionOrder}
-        editorActionLabels={Object.fromEntries(editorActionOrder.map((id) => [id, t(`writing.editorActions.${id}`)]))}
+        editorActionLabels={{
+          ...Object.fromEntries(editorActionOrder.map((id) => [id, t(`writing.editorActions.${id}`)])),
+          done: t('common.done'),
+        }}
         inputAccessoryViewID={WRITING_INPUT_ACCESSORY_ID}
         locationAccessibilityLabel={t('writing.location.choose')}
         locationLabel={draft.locationLabel}
