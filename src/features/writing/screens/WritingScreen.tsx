@@ -132,7 +132,7 @@ export const WritingScreen = ({
         editorActionLabels={{
           ...Object.fromEntries(editorActionOrder.map((id) => [id, t(`writing.editorActions.${id}`)])),
           ...Object.fromEntries(
-            ['copyFeedback', 'cutFeedback', 'deleteFeedback', 'shareFeedback', 'shareEmptyFeedback', 'plusOneFeedback', 'minusOneFeedback', 'findFeedback', 'undoFeedback', 'redoFeedback', 'dismissFeedback']
+            ['copyFeedback', 'cutFeedback', 'deleteFeedback', 'shareFeedback', 'shareEmptyFeedback', 'plusOneFeedback', 'minusOneFeedback', 'findFeedback', 'undoFeedback', 'redoFeedback']
               .map((id) => [id, t(`writing.editorActions.${id}`)]),
           ),
           done: t('common.done'),

@@ -340,7 +340,12 @@ public final class ShuffleNoteWritingEditorView: ExpoView, UITextViewDelegate {
     }
   }
 
-  @objc private func doneTapped() { showActionFeedback(actionLabels["dismissFeedback"] ?? "Keyboard hidden"); dismissKeyboardAndActions() }
+  @objc private func doneTapped() {
+    NSObject.cancelPreviousPerformRequests(withTarget: self, selector: #selector(hideActionFeedback), object: nil)
+    actionFeedbackLabel.isHidden = true
+    actionFeedbackLabel.alpha = 0
+    dismissKeyboardAndActions()
+  }
 
   private func dismissKeyboardAndActions() {
     performAfterComposition {

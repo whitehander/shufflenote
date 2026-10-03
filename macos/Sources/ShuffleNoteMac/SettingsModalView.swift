@@ -11,6 +11,7 @@ struct SettingsModalView: View {
   @State private var legacyCloudKitEnvironment: LegacyCloudKitMigrationInventorySource.Environment?
   @State private var legacyCloudKitStatus: String?
   @State private var isScanningLegacyCloudKit = false
+  @State private var isEditorActionOrderPresented = false
 
   private var inventoryCounts: [(String, Int)] {
     guard let inventoryReport else { return [] }
@@ -92,8 +93,17 @@ struct SettingsModalView: View {
     ScrollView {
       VStack(alignment: .leading, spacing: 20) {
         HStack {
-          Text("설정")
-            .font(.headline.weight(.bold))
+          if isEditorActionOrderPresented {
+            Button {
+              isEditorActionOrderPresented = false
+            } label: {
+              Label("설정", systemImage: "chevron.left")
+            }
+            .buttonStyle(.plain)
+          } else {
+            Text("설정")
+              .font(.headline.weight(.bold))
+          }
 
           Spacer()
 
@@ -107,13 +117,33 @@ struct SettingsModalView: View {
           .help("닫기")
         }
 
-        AppearanceSettingsSection(preferences: preferences)
+        if isEditorActionOrderPresented {
+          EditorActionOrderSettingsSection(preferences: preferences)
+        } else {
+          AppearanceSettingsSection(preferences: preferences)
 
-        Divider()
+          Divider()
 
-        EditorActionOrderSettingsSection(preferences: preferences)
+          Button {
+            isEditorActionOrderPresented = true
+          } label: {
+            HStack {
+              VStack(alignment: .leading, spacing: 4) {
+                Text("편집 버튼 순서")
+                  .font(.subheadline.weight(.semibold))
+                Text("키보드 위에 표시할 버튼과 순서를 변경합니다.")
+                  .font(.caption)
+                  .foregroundStyle(.secondary)
+              }
+              Spacer()
+              Image(systemName: "chevron.right")
+                .foregroundStyle(.secondary)
+            }
+            .contentShape(Rectangle())
+          }
+          .buttonStyle(.plain)
 
-        Divider()
+          Divider()
 
         VStack(alignment: .leading, spacing: 10) {
           Text("전역 단축키")
@@ -244,6 +274,7 @@ struct SettingsModalView: View {
 
           DelayInputRow(preferences: preferences)
         }
+        }
       }
       .padding(22)
     }
@@ -258,26 +289,38 @@ private struct EditorActionOrderSettingsSection: View {
     VStack(alignment: .leading, spacing: 10) {
       Text("편집 버튼 순서")
         .font(.subheadline.weight(.semibold))
-      Text("위·아래 버튼으로 편집 버튼 순서를 변경합니다.")
+      Text("오른쪽 핸들을 드래그해 버튼 순서를 바꾸세요.")
         .font(.caption)
         .foregroundStyle(.secondary)
       ForEach(Array(preferences.editorActionOrder.enumerated()), id: \.element) { index, action in
         HStack(spacing: 8) {
           Text(action.title)
             .frame(maxWidth: .infinity, alignment: .leading)
-          Button { move(index, by: -1) } label: { Image(systemName: "chevron.up") }
-            .disabled(index == 0)
-            .help("위로 이동")
-          Button { move(index, by: 1) } label: { Image(systemName: "chevron.down") }
-            .disabled(index == preferences.editorActionOrder.count - 1)
-            .help("아래로 이동")
+          Image(systemName: "line.3.horizontal")
+            .foregroundStyle(.secondary)
+            .frame(width: 36, height: 32)
+            .contentShape(Rectangle())
+            .draggable(action.rawValue)
+            .help("드래그하여 순서 변경")
+        }
+        .padding(.vertical, 8)
+        .dropDestination(for: String.self) { values, _ in
+          guard let value = values.first, let source = EditorActionID(rawValue: value) else { return false }
+          move(source, to: index)
+          return true
         }
       }
     }
   }
 
-  private func move(_ index: Int, by offset: Int) {
-    preferences.editorActionOrder = EditorActionID.reorder(preferences.editorActionOrder, index: index, offset: offset)
+  private func move(_ action: EditorActionID, to destination: Int) {
+    var order = preferences.editorActionOrder
+    guard let source = order.firstIndex(of: action), source != destination else { return }
+    order.remove(at: source)
+    order.insert(action, at: min(destination, order.count))
+    withAnimation(.easeInOut(duration: 0.18)) {
+      preferences.editorActionOrder = order
+    }
   }
 }
 

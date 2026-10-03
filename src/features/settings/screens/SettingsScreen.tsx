@@ -1,6 +1,6 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
-import { Alert, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Alert, LayoutAnimation, PanResponder, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import * as FileSystem from 'expo-file-system/legacy';
 import * as Sharing from 'expo-sharing';
@@ -21,7 +21,7 @@ import { useTheme } from '@/theme';
 import { useTranslation } from '@/i18n';
 import { triggerButtonHaptic } from '@/utils/haptics';
 import type { ThemePreference, DateFormatOption, LanguageOption } from '@/types/note';
-import { editorActionLabelKey, reorderEditorAction, type EditorActionID } from '@/features/writing/editorActions';
+import { editorActionLabelKey, type EditorActionID } from '@/features/writing/editorActions';
 import ShuffleNoteCloudKitModule from '../../../../modules/shufflenote-cloud-kit/src/ShuffleNoteCloudKitModule';
 import type { LocalSQLiteInventoryResult } from '../../../../modules/shufflenote-cloud-kit/src/ShuffleNoteCloudKit.types';
 
@@ -121,6 +121,74 @@ const SettingsOptionButton = ({
   );
 };
 
+const EDITOR_ACTION_ROW_HEIGHT = 66;
+
+const EditorActionOrderRow = ({
+  actionID,
+  index,
+  totalCount,
+  label,
+  handleLabel,
+  onDragStateChange,
+  onMoveTo,
+}: {
+  actionID: EditorActionID;
+  index: number;
+  totalCount: number;
+  label: string;
+  handleLabel: string;
+  onDragStateChange: (dragging: boolean) => void;
+  onMoveTo: (destination: number) => void;
+}) => {
+  const { colors } = useTheme();
+  const startIndexRef = useRef(index);
+  const indexRef = useRef(index);
+  const lastTargetRef = useRef(index);
+  const onMoveToRef = useRef(onMoveTo);
+  const onDragStateChangeRef = useRef(onDragStateChange);
+  indexRef.current = index;
+  onMoveToRef.current = onMoveTo;
+  onDragStateChangeRef.current = onDragStateChange;
+  const finishDrag = () => onDragStateChangeRef.current(false);
+  const panResponder = useMemo(() => PanResponder.create({
+    onStartShouldSetPanResponder: () => true,
+    onMoveShouldSetPanResponder: (_, gesture) => Math.abs(gesture.dy) > 3,
+    onMoveShouldSetPanResponderCapture: (_, gesture) => Math.abs(gesture.dy) > 3,
+    onPanResponderGrant: () => {
+      startIndexRef.current = indexRef.current;
+      lastTargetRef.current = indexRef.current;
+      onDragStateChangeRef.current(true);
+      triggerButtonHaptic();
+    },
+    onPanResponderMove: (_, gesture) => {
+      const offset = Math.round(gesture.dy / EDITOR_ACTION_ROW_HEIGHT);
+      const target = Math.max(0, Math.min(totalCount - 1, startIndexRef.current + offset));
+      if (target === lastTargetRef.current) return;
+      lastTargetRef.current = target;
+      LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
+      onMoveToRef.current(target);
+    },
+    onPanResponderRelease: finishDrag,
+    onPanResponderTerminate: finishDrag,
+    onPanResponderTerminationRequest: () => false,
+    onShouldBlockNativeResponder: () => true,
+  }), [actionID, totalCount]);
+
+  return (
+    <View style={styles.editorActionRow}>
+      <Text style={[styles.editorActionLabel, { color: colors.text }]}>{label}</Text>
+      <View
+        accessibilityLabel={handleLabel}
+        accessibilityRole="adjustable"
+        style={styles.editorActionDragHandle}
+        {...panResponder.panHandlers}
+      >
+        <Ionicons name="reorder-three" size={28} color={colors.mutedText} />
+      </View>
+    </View>
+  );
+};
+
 export const SettingsScreen = ({ bottomContentInset = 0 }: SettingsScreenProps) => {
   const preferences = useNotesStore((state) => state.preferences);
   const updatePreferences = useNotesStore((state) => state.updatePreferences);
@@ -138,6 +206,8 @@ export const SettingsScreen = ({ bottomContentInset = 0 }: SettingsScreenProps) 
   const [minutesValue, setMinutesValue] = useState(initialMinutes);
   const [secondsValue, setSecondsValue] = useState(initialSeconds);
   const [localInventory, setLocalInventory] = useState<LocalInventoryState>({ status: 'idle' });
+  const [showEditorActionOrder, setShowEditorActionOrder] = useState(false);
+  const [isDraggingEditorAction, setIsDraggingEditorAction] = useState(false);
 
   useEffect(() => {
     const { option, minutes, seconds } = deriveDelayState(
@@ -216,8 +286,14 @@ export const SettingsScreen = ({ bottomContentInset = 0 }: SettingsScreenProps) 
     updatePreferences({ language: value });
   };
 
-  const handleEditorActionMove = (index: number, direction: -1 | 1) => {
-    updatePreferences({ editorActionOrder: reorderEditorAction(preferences.editorActionOrder, index, direction) });
+  const handleEditorActionMoveTo = (id: EditorActionID, destination: number) => {
+    const current = preferences.editorActionOrder;
+    const source = current.indexOf(id);
+    if (source < 0 || source === destination || destination < 0 || destination >= current.length) return;
+    const next = [...current];
+    next.splice(source, 1);
+    next.splice(destination, 0, id);
+    updatePreferences({ editorActionOrder: next });
   };
 
   const handleExportNotes = async () => {
@@ -371,33 +447,58 @@ Generated by ShuffleNote
       ]}
       showsVerticalScrollIndicator={false}
       showsHorizontalScrollIndicator={false}
+      scrollEnabled={!isDraggingEditorAction}
     >
-      <SettingsCard>
-        <Text style={[styles.cardTitle, { color: colors.text }]}>{t('settings.editorActions.title')}</Text>
-        <Text style={[styles.description, { color: colors.mutedText }]}>{t('settings.editorActions.description')}</Text>
-        {preferences.editorActionOrder.map((id: EditorActionID, index: number) => (
-          <View key={id} style={styles.editorActionRow}>
-            <Text style={[styles.editorActionLabel, { color: colors.text }]}>{t(editorActionLabelKey(id))}</Text>
-            <View style={styles.editorActionControls}>
-              <Pressable
-                accessibilityLabel={t('settings.editorActions.moveUp')}
-                accessibilityRole="button"
-                disabled={index === 0}
-                onPress={() => handleEditorActionMove(index, -1)}
-                style={styles.editorActionButton}
-              ><Text style={{ color: index === 0 ? colors.mutedText : colors.text }}>↑</Text></Pressable>
-              <Pressable
-                accessibilityLabel={t('settings.editorActions.moveDown')}
-                accessibilityRole="button"
-                disabled={index === preferences.editorActionOrder.length - 1}
-                onPress={() => handleEditorActionMove(index, 1)}
-                style={styles.editorActionButton}
-              ><Text style={{ color: index === preferences.editorActionOrder.length - 1 ? colors.mutedText : colors.text }}>↓</Text></Pressable>
+      {showEditorActionOrder ? (
+        <>
+          <Pressable
+            accessibilityRole="button"
+            onPress={() => {
+              triggerButtonHaptic();
+              setIsDraggingEditorAction(false);
+              setShowEditorActionOrder(false);
+            }}
+            style={styles.settingsSubpageHeader}
+          >
+            <Ionicons name="chevron-back" size={22} color={colors.text} />
+            <Text style={[styles.settingsSubpageTitle, { color: colors.text }]}>{t('settings.editorActions.title')}</Text>
+          </Pressable>
+          <SettingsCard>
+            <Text style={[styles.description, { color: colors.mutedText }]}>{t('settings.editorActions.description')}</Text>
+            {preferences.editorActionOrder.map((id: EditorActionID, index: number) => (
+              <EditorActionOrderRow
+                key={id}
+                actionID={id}
+                index={index}
+                totalCount={preferences.editorActionOrder.length}
+                label={t(editorActionLabelKey(id))}
+                handleLabel={t('settings.editorActions.dragHandle', { action: t(editorActionLabelKey(id)) })}
+                onDragStateChange={setIsDraggingEditorAction}
+                onMoveTo={(destination) => handleEditorActionMoveTo(id, destination)}
+              />
+            ))}
+          </SettingsCard>
+        </>
+      ) : (
+        <SettingsCard>
+          <Pressable
+            accessibilityRole="button"
+            onPress={() => {
+              triggerButtonHaptic();
+              setShowEditorActionOrder(true);
+            }}
+            style={styles.settingsNavigationRow}
+          >
+            <View style={styles.settingsNavigationCopy}>
+              <Text style={[styles.cardTitle, { color: colors.text }]}>{t('settings.editorActions.title')}</Text>
+              <Text style={[styles.description, { color: colors.mutedText }]}>{t('settings.editorActions.openDescription')}</Text>
             </View>
-          </View>
-        ))}
-      </SettingsCard>
+            <Ionicons name="chevron-forward" size={20} color={colors.mutedText} />
+          </Pressable>
+        </SettingsCard>
+      )}
 
+      {!showEditorActionOrder && <>
       <SettingsCard>
         <Text style={[styles.cardTitle, { color: colors.text }]}>{t('settings.language.title')}</Text>
         <Text style={[styles.description, { color: colors.mutedText }]}>{t('settings.language.description')}</Text>
@@ -674,6 +775,7 @@ Generated by ShuffleNote
           </Pressable>
         </GlassSurface>
       </SettingsCard>
+      </>}
     </ScrollView>
   );
 };
@@ -704,7 +806,7 @@ const styles = StyleSheet.create({
     gap: 20,
   },
   editorActionRow: {
-    minHeight: 46,
+    minHeight: EDITOR_ACTION_ROW_HEIGHT,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
@@ -714,15 +816,33 @@ const styles = StyleSheet.create({
     fontSize: 15,
     fontWeight: '600',
   },
-  editorActionControls: {
-    flexDirection: 'row',
-    gap: 8,
-  },
-  editorActionButton: {
-    minWidth: 38,
-    minHeight: 38,
+  editorActionDragHandle: {
+    minWidth: 48,
+    minHeight: 48,
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  settingsNavigationRow: {
+    minHeight: 64,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 16,
+  },
+  settingsNavigationCopy: {
+    flex: 1,
+    gap: 4,
+  },
+  settingsSubpageHeader: {
+    minHeight: 44,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    marginBottom: -8,
+  },
+  settingsSubpageTitle: {
+    fontSize: 20,
+    fontWeight: '700',
   },
   card: {
     borderRadius: 20,

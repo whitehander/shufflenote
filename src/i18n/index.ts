@@ -41,7 +41,7 @@ const translations: Record<LanguageOption, TranslationTree> = {
       editorActions: {
         copy: '복사', cut: '잘라내기', delete: '삭제', share: '공유', plusOne: '+1', minusOne: '-1', find: '찾기', undo: '실행 취소', redo: '다시 실행',
         copyFeedback: '복사했어요!', cutFeedback: '잘라냈어요!', deleteFeedback: '삭제했어요!', shareFeedback: '공유 메뉴를 열었어요!', shareEmptyFeedback: '공유할 내용이 없어요',
-        plusOneFeedback: '+1 완료', minusOneFeedback: '-1 완료', findFeedback: '찾기', undoFeedback: '실행 취소했어요!', redoFeedback: '다시 실행했어요!', dismissFeedback: '키보드를 닫았어요',
+        plusOneFeedback: '+1 완료', minusOneFeedback: '-1 완료', findFeedback: '찾기', undoFeedback: '실행 취소했어요!', redoFeedback: '다시 실행했어요!',
       },
     },
     shuffle: {
@@ -106,9 +106,9 @@ const translations: Record<LanguageOption, TranslationTree> = {
     settings: {
       editorActions: {
         title: '편집 버튼 순서',
-        description: '위·아래 버튼으로 편집 버튼 순서를 변경합니다.',
-        moveUp: '위로 이동',
-        moveDown: '아래로 이동',
+        description: '오른쪽 핸들을 잡고 드래그해 표시 순서를 바꾸세요.',
+        openDescription: '키보드 위에 표시할 버튼과 순서를 변경합니다.',
+        dragHandle: '{{action}} 순서 변경 핸들',
       },
       autoNewNote: {
         title: '새 노트 자동 전환',
@@ -237,7 +237,7 @@ const translations: Record<LanguageOption, TranslationTree> = {
       editorActions: {
         copy: 'Copy', cut: 'Cut', delete: 'Delete', share: 'Share', plusOne: '+1', minusOne: '-1', find: 'Find', undo: 'Undo', redo: 'Redo',
         copyFeedback: 'Copied!', cutFeedback: 'Cut!', deleteFeedback: 'Deleted!', shareFeedback: 'Ready to share!', shareEmptyFeedback: 'Nothing to share',
-        plusOneFeedback: '+1 applied', minusOneFeedback: '-1 applied', findFeedback: 'Find', undoFeedback: 'Undone!', redoFeedback: 'Redone!', dismissFeedback: 'Keyboard hidden',
+        plusOneFeedback: '+1 applied', minusOneFeedback: '-1 applied', findFeedback: 'Find', undoFeedback: 'Undone!', redoFeedback: 'Redone!',
       },
     },
     shuffle: {
@@ -302,9 +302,9 @@ const translations: Record<LanguageOption, TranslationTree> = {
     settings: {
       editorActions: {
         title: 'Editor Button Order',
-        description: 'Use the up and down buttons to reorder editor buttons.',
-        moveUp: 'Move up',
-        moveDown: 'Move down',
+        description: 'Drag the handle on the right to change the button order.',
+        openDescription: 'Choose which actions appear above the keyboard and their order.',
+        dragHandle: 'Reorder {{action}}',
       },
       autoNewNote: {
         title: 'Auto new note',
