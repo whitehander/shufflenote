@@ -503,6 +503,7 @@ export const AppNavigator = () => {
               style={[
                 styles.nativeTabScreen,
                 {
+                  paddingHorizontal: route.key === 'writing' ? 0 : 20,
                   backgroundColor: screenBackgroundColor,
                   paddingBottom: getNativeBottomContentInset(route.key),
                   paddingTop: getTopContentInset(route.key),

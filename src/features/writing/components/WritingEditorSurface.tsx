@@ -15,6 +15,7 @@ interface WritingEditorSurfaceProps {
   readonly colorScheme: ThemeMode;
   readonly colors: ThemeColors;
   readonly content: string;
+  readonly isKeyboardVisible: boolean;
   readonly inputAccessoryViewID: string;
   readonly locationLabel: string;
   readonly locationAccessibilityLabel: string;
@@ -39,6 +40,7 @@ export const WritingEditorSurface = ({
   colorScheme,
   colors,
   content,
+  isKeyboardVisible,
   inputAccessoryViewID,
   locationLabel,
   locationAccessibilityLabel,
@@ -126,32 +128,36 @@ export const WritingEditorSurface = ({
           value={content}
         />
       )}
-      <GlassSurface
-        colorScheme={colorScheme}
-        fallbackStyle={{ backgroundColor: badgeFallbackColor, borderColor: colors.glassBorder }}
-        style={[styles.counterBadge, { borderColor: colors.glassBorder }]}
-        tintColor={badgeTintColor}
-      >
-        <Pressable
-          accessibilityLabel={locationAccessibilityLabel}
-          accessibilityRole="button"
-          hitSlop={8}
-          onPress={onOpenLocationPicker}
-          style={styles.locationButton}
+      {!isKeyboardVisible && (
+        <GlassSurface
+          colorScheme={colorScheme}
+          fallbackStyle={{ backgroundColor: badgeFallbackColor, borderColor: colors.glassBorder }}
+          style={[styles.counterBadge, { borderColor: colors.glassBorder }]}
+          tintColor={badgeTintColor}
         >
-          <Text style={[styles.counterText, isBackgroundDark && styles.counterTextDark]}>📍 {locationLabel}</Text>
-        </Pressable>
-      </GlassSurface>
-      <GlassSurface
-        colorScheme={colorScheme}
-        fallbackStyle={{ backgroundColor: badgeFallbackColor, borderColor: colors.glassBorder }}
-        style={[styles.counterTrailing, { borderColor: colors.glassBorder }]}
-        tintColor={badgeTintColor}
-      >
-        <Text style={[styles.counterTrailingText, isBackgroundDark && styles.counterTrailingTextDark]}>
-          {counterText}
-        </Text>
-      </GlassSurface>
+          <Pressable
+            accessibilityLabel={locationAccessibilityLabel}
+            accessibilityRole="button"
+            hitSlop={8}
+            onPress={onOpenLocationPicker}
+            style={styles.locationButton}
+          >
+            <Text style={[styles.counterText, isBackgroundDark && styles.counterTextDark]}>📍 {locationLabel}</Text>
+          </Pressable>
+        </GlassSurface>
+      )}
+      {!isKeyboardVisible && (
+        <GlassSurface
+          colorScheme={colorScheme}
+          fallbackStyle={{ backgroundColor: badgeFallbackColor, borderColor: colors.glassBorder }}
+          style={[styles.counterTrailing, { borderColor: colors.glassBorder }]}
+          tintColor={badgeTintColor}
+        >
+          <Text style={[styles.counterTrailingText, isBackgroundDark && styles.counterTrailingTextDark]}>
+            {counterText}
+          </Text>
+        </GlassSurface>
+      )}
     </View>
   );
 };
@@ -160,7 +166,7 @@ const styles = StyleSheet.create({
   editorWrapper: {
     flex: 1,
     position: 'relative',
-    paddingHorizontal: 16,
+    paddingHorizontal: Platform.OS === 'ios' ? 0 : 16,
     paddingVertical: 16,
   },
   editor: {
@@ -168,7 +174,7 @@ const styles = StyleSheet.create({
   },
   counterBadge: {
     position: 'absolute',
-    left: 24,
+    left: Platform.OS === 'ios' ? 60 : 24,
     bottom: 24,
     borderRadius: 999,
     borderWidth: 1,
@@ -191,7 +197,7 @@ const styles = StyleSheet.create({
   },
   counterTrailing: {
     position: 'absolute',
-    right: 24,
+    right: Platform.OS === 'ios' ? 60 : 24,
     bottom: 24,
     paddingHorizontal: 12,
     paddingVertical: 8,

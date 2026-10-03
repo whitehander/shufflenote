@@ -40,6 +40,8 @@ const translations: Record<LanguageOption, TranslationTree> = {
       counter: '{{characters}}자 · {{words}}단어',
       editorActions: {
         copy: '복사', cut: '잘라내기', delete: '삭제', share: '공유', plusOne: '+1', minusOne: '-1', find: '찾기', undo: '실행 취소', redo: '다시 실행',
+        copyFeedback: '복사했어요!', cutFeedback: '잘라냈어요!', deleteFeedback: '삭제했어요!', shareFeedback: '공유 메뉴를 열었어요!', shareEmptyFeedback: '공유할 내용이 없어요',
+        plusOneFeedback: '+1 완료', minusOneFeedback: '-1 완료', findFeedback: '찾기', undoFeedback: '실행 취소했어요!', redoFeedback: '다시 실행했어요!', dismissFeedback: '키보드를 닫았어요',
       },
     },
     shuffle: {
@@ -234,6 +236,8 @@ const translations: Record<LanguageOption, TranslationTree> = {
       counter: '{{characters}} chars · {{words}} words',
       editorActions: {
         copy: 'Copy', cut: 'Cut', delete: 'Delete', share: 'Share', plusOne: '+1', minusOne: '-1', find: 'Find', undo: 'Undo', redo: 'Redo',
+        copyFeedback: 'Copied!', cutFeedback: 'Cut!', deleteFeedback: 'Deleted!', shareFeedback: 'Ready to share!', shareEmptyFeedback: 'Nothing to share',
+        plusOneFeedback: '+1 applied', minusOneFeedback: '-1 applied', findFeedback: 'Find', undoFeedback: 'Undone!', redoFeedback: 'Redone!', dismissFeedback: 'Keyboard hidden',
       },
     },
     shuffle: {

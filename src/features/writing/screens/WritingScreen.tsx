@@ -43,6 +43,7 @@ export const WritingScreen = ({
   const { t } = useTranslation();
   const editorActionOrder = useNotesStore((state) => state.preferences.editorActionOrder);
   const nativeEditorRef = useRef<ShuffleNoteWritingEditorRef>(null);
+  const [isKeyboardVisible, setKeyboardVisible] = useState(false);
   const [scoreBusy, setScoreBusy] = useState(false);
   const scoreBusyRef = useRef(false);
   const [scoreRequestCompletion, setScoreRequestCompletion] = useState<{ requestID: number; documentKey: string; resetVersion: number; success: boolean } | null>(null);
@@ -53,6 +54,16 @@ export const WritingScreen = ({
     onDeleteAvailabilityChange,
     onEditingNoteCleared,
   });
+
+  useEffect(() => {
+    if (Platform.OS !== 'ios') return;
+    const showSubscription = Keyboard.addListener('keyboardWillShow', () => setKeyboardVisible(true));
+    const hideSubscription = Keyboard.addListener('keyboardWillHide', () => setKeyboardVisible(false));
+    return () => {
+      showSubscription.remove();
+      hideSubscription.remove();
+    };
+  }, []);
 
   const transitionStateRef = useRef({
     content: draft.content,
@@ -115,10 +126,15 @@ export const WritingScreen = ({
         colorScheme={mode}
         colors={colors}
         content={draft.content}
+        isKeyboardVisible={isKeyboardVisible}
         counterText={t('writing.counter', { characters: draft.counts.characters, words: draft.counts.words })}
         editorActionOrder={editorActionOrder}
         editorActionLabels={{
           ...Object.fromEntries(editorActionOrder.map((id) => [id, t(`writing.editorActions.${id}`)])),
+          ...Object.fromEntries(
+            ['copyFeedback', 'cutFeedback', 'deleteFeedback', 'shareFeedback', 'shareEmptyFeedback', 'plusOneFeedback', 'minusOneFeedback', 'findFeedback', 'undoFeedback', 'redoFeedback', 'dismissFeedback']
+              .map((id) => [id, t(`writing.editorActions.${id}`)]),
+          ),
           done: t('common.done'),
         }}
         inputAccessoryViewID={WRITING_INPUT_ACCESSORY_ID}
