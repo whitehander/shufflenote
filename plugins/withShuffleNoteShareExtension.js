@@ -48,10 +48,10 @@ function ensurePackage(project, targetUuid, packagePath, packageName) {
     rootProject.packageReferences.push({ value: refKey, comment: 'ShuffleNoteShareCore' });
   }
   const deps = root.XCSwiftPackageProductDependency ?? (root.XCSwiftPackageProductDependency = {});
-  let depKey = Object.entries(deps).find(([key, dep]) => !key.endsWith('_comment') && dep.productName === packageName && dep.package?.value === refKey)?.[0];
+  let depKey = Object.entries(deps).find(([key, dep]) => !key.endsWith('_comment') && dep.productName === packageName && (typeof dep.package === 'string' ? dep.package : dep.package?.value) === refKey)?.[0];
   if (!depKey) {
     depKey = project.generateUuid();
-    deps[depKey] = { isa: 'XCSwiftPackageProductDependency', package: { value: refKey, comment: 'ShuffleNoteShareCore' }, productName: packageName };
+    deps[depKey] = { isa: 'XCSwiftPackageProductDependency', package: refKey, productName: packageName };
     deps[`${depKey}_comment`] = `XCSwiftPackageProductDependency ${packageName}`;
     const targetObject = project.pbxNativeTargetSection()[targetUuid];
     targetObject.packageProductDependencies ??= [];
