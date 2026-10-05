@@ -6,6 +6,13 @@ enum ShareInputError: Error { case unsupported, failed }
 struct LoadedShareInput {
   let content: String
   let sourceKind: String
+  let title: String?
+
+  init(content: String, sourceKind: String, title: String? = nil) {
+    self.content = content
+    self.sourceKind = sourceKind
+    self.title = title
+  }
 }
 
 enum ShareInputLoader {
@@ -49,7 +56,7 @@ enum ShareInputLoader {
 }
 
 private final class ShareInputLoadOperation {
-  private struct PreprocessedResult { let url: String?; let isWebPageSignal: Bool }
+  private struct PreprocessedResult { let title: String?; let url: String?; let isWebPageSignal: Bool }
   private struct ProviderResult { let index: Int; let value: String?; let failed: Bool }
 
   private let items: [NSExtensionItem]
@@ -94,9 +101,12 @@ private final class ShareInputLoadOperation {
           let result = Self.preprocessedResult(from: item); results[index] = result
           if result.isWebPageSignal { self.webPageSignal = true }
           pending -= 1; guard pending == 0 else { return }
-          let ordered = propertyListProviders.compactMap { results[$0.offset]?.url }
-          if let url = ordered.first(where: ShareInputLoader.isWebURL) {
-            self.finish(.success(LoadedShareInput(content: url, sourceKind: "url")))
+          let ordered = propertyListProviders.compactMap { results[$0.offset] }
+          if let result = ordered.first(where: { result in
+            guard let url = result.url else { return false }
+            return ShareInputLoader.isWebURL(url)
+          }), let url = result.url {
+            self.finish(.success(LoadedShareInput(content: url, sourceKind: "url", title: result.title)))
           } else { self.continueAfterPreprocessing() }
         }
       }
@@ -104,16 +114,20 @@ private final class ShareInputLoadOperation {
   }
 
   private func continueAfterPreprocessing() {
-    if let legacyURL = legacyPreprocessedURL() { finish(.success(LoadedShareInput(content: legacyURL, sourceKind: "url"))); return }
+    if let legacy = legacyPreprocessedResult() {
+      finish(.success(LoadedShareInput(content: legacy.url, sourceKind: "url", title: legacy.title)))
+      return
+    }
     loadTypedURLs()
   }
 
-  private func legacyPreprocessedURL() -> String? {
+  private func legacyPreprocessedResult() -> (url: String, title: String?)? {
     for item in items {
       guard let userInfo = item.userInfo, let value = userInfo[NSExtensionJavaScriptPreprocessingResultsKey],
             let dictionary = ShareInputLoader.dictionary(from: value), let rawURL = dictionary["url"],
             let url = ShareInputLoader.stringValue(from: rawURL), ShareInputLoader.isWebURL(url) else { continue }
-      return url
+      let title = dictionary["title"].flatMap { ShareInputLoader.stringValue(from: $0) }
+      return (url, title)
     }
     return nil
   }
@@ -181,12 +195,14 @@ private final class ShareInputLoadOperation {
 
   private static func preprocessedResult(from item: NSSecureCoding?) -> PreprocessedResult {
     guard let item, let outer = ShareInputLoader.dictionary(from: item), let nestedValue = outer[NSExtensionJavaScriptPreprocessingResultsKey] else {
-      return PreprocessedResult(url: nil, isWebPageSignal: false)
+      return PreprocessedResult(title: nil, url: nil, isWebPageSignal: false)
     }
-    guard let nested = ShareInputLoader.dictionary(from: nestedValue), let rawURL = nested["url"], let url = ShareInputLoader.stringValue(from: rawURL) else {
-      return PreprocessedResult(url: nil, isWebPageSignal: true)
+    guard let nested = ShareInputLoader.dictionary(from: nestedValue) else {
+      return PreprocessedResult(title: nil, url: nil, isWebPageSignal: true)
     }
-    return PreprocessedResult(url: url, isWebPageSignal: true)
+    let title = nested["title"].flatMap { ShareInputLoader.stringValue(from: $0) }
+    let url = nested["url"].flatMap { ShareInputLoader.stringValue(from: $0) }
+    return PreprocessedResult(title: title, url: url, isWebPageSignal: true)
   }
 
   private static func webURL(from item: Any) -> String? {

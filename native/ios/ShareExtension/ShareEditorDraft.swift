@@ -13,7 +13,9 @@ struct ShareEditorDraft {
     while let last = url.unicodeScalars.last, last.value == 10 || last.value == 13 {
       url.unicodeScalars.removeLast()
     }
-    let text = url + "\n\n"
+    let title = input.title?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+    let prefix = title.isEmpty ? "" : title + "\n"
+    let text = prefix + url + "\n\n"
     return ShareEditorDraft(text: text, selection: NSRange(location: text.utf16.count, length: 0))
   }
 }

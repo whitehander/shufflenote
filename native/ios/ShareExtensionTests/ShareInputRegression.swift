@@ -11,6 +11,16 @@ struct ShareInputRegression {
       let items = [makeItem(providers: [provider(type: UTType.propertyList.identifier, value: preprocessing(["url": url]) as NSSecureCoding), provider(type: UTType.plainText.identifier, value: "Example title" as NSString)])]
       expectSuccess(load(items), content: url, sourceKind: "url")
     }
+    run("Safari preprocessing preserves page title with URL") {
+      let title = "Example title"
+      let items = [makeItem(providers: [provider(type: UTType.propertyList.identifier, value: preprocessing(["title": title, "url": url]) as NSSecureCoding)])]
+      let result = load(items)
+      expectSuccess(result, content: url, sourceKind: "url", title: title)
+      guard case .success(let input) = result else { return }
+      let draft = ShareEditorDraft.make(from: input)
+      expect(draft.text == "\(title)\n\(url)\n\n", "title URL draft")
+      expect(draft.selection == NSRange(location: draft.text.utf16.count, length: 0), "title URL cursor")
+    }
     run("late URL wins over early title") {
       let items = [makeItem(providers: [provider(type: UTType.url.identifier, value: url as NSString, delay: 0.08), provider(type: UTType.plainText.identifier, value: "Example title" as NSString)])]
       expectSuccess(load(items), content: url, sourceKind: "url")
@@ -93,9 +103,14 @@ struct ShareInputRegression {
   }
 
   private static func expectSuccess(_ result: Result<LoadedShareInput, Error>, content: String, sourceKind: String) {
+    expectSuccess(result, content: content, sourceKind: sourceKind, title: nil)
+  }
+
+  private static func expectSuccess(_ result: Result<LoadedShareInput, Error>, content: String, sourceKind: String, title: String?) {
     guard case .success(let input) = result else { fail("expected success"); return }
     expect(input.content == content, "content=\(input.content)")
     expect(input.sourceKind == sourceKind, "sourceKind=\(input.sourceKind)")
+    expect(input.title == title, "title=\(input.title ?? "nil")")
   }
 
   private static func expectFailure(_ result: Result<LoadedShareInput, Error>) {
