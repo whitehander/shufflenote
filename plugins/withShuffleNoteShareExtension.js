@@ -44,15 +44,15 @@ function ensurePackage(project, targetUuid, packagePath, packageName) {
   if (!refKey) {
     refKey = project.generateUuid();
     refs[refKey] = { isa: 'XCLocalSwiftPackageReference', relativePath: packagePath };
-    refs[`${refKey}_comment`] = `XCLocalSwiftPackageReference "${packagePath}"`;
-    rootProject.packageReferences.push({ value: refKey, comment: `XCLocalSwiftPackageReference "${packagePath}"` });
+    refs[`${refKey}_comment`] = 'ShuffleNoteShareCore';
+    rootProject.packageReferences.push({ value: refKey, comment: 'ShuffleNoteShareCore' });
   }
   const deps = root.XCSwiftPackageProductDependency ?? (root.XCSwiftPackageProductDependency = {});
   let depKey = Object.entries(deps).find(([key, dep]) => !key.endsWith('_comment') && dep.productName === packageName && dep.package?.value === refKey)?.[0];
   if (!depKey) {
     depKey = project.generateUuid();
-    deps[depKey] = { isa: 'XCSwiftPackageProductDependency', package: { value: refKey, comment: `XCLocalSwiftPackageReference "${packagePath}"` }, productName: packageName };
-    deps[`${depKey}_comment`] = `XCSwiftPackageProductDependency "${packageName}"`;
+    deps[depKey] = { isa: 'XCSwiftPackageProductDependency', package: { value: refKey, comment: 'ShuffleNoteShareCore' }, productName: packageName };
+    deps[`${depKey}_comment`] = `XCSwiftPackageProductDependency ${packageName}`;
     const targetObject = project.pbxNativeTargetSection()[targetUuid];
     targetObject.packageProductDependencies ??= [];
     targetObject.packageProductDependencies.push({ value: depKey, comment: `XCSwiftPackageProductDependency "${packageName}"` });
@@ -71,15 +71,26 @@ function configureTarget(project, targetUuid, bundleId) {
     project.addBuildPhase([], 'PBXFrameworksBuildPhase', 'Frameworks', targetUuid);
     project.addBuildPhase([], 'PBXResourcesBuildPhase', 'Resources', targetUuid);
   }
-  const groupName = TARGET;
+  let groupKey = project.findPBXGroupKey({ name: TARGET });
+  if (!groupKey) {
+    const group = project.addPbxGroup([], TARGET);
+    groupKey = group.uuid;
+    const rootProject = project.hash.project.objects.PBXProject[project.hash.project.rootObject];
+    project.addToPbxGroup(groupKey, rootProject.mainGroup);
+  }
+  if (!project.findPBXGroupKey({ name: 'Resources' })) {
+    const resourcesGroup = project.addPbxGroup([], 'Resources');
+    const rootProject = project.hash.project.objects.PBXProject[project.hash.project.rootObject];
+    project.addToPbxGroup(resourcesGroup.uuid, rootProject.mainGroup);
+  }
   const targetFiles = [
     'ShareViewController.swift', 'ShareInputLoader.swift', 'SafariPreprocessing.js',
     'ko.lproj/Localizable.strings', 'en.lproj/Localizable.strings',
   ];
   targetFiles.forEach((relative) => {
     const file = path.join(TARGET, relative);
-    if (/\.swift$/.test(relative)) project.addSourceFile(file, { target: targetUuid }, groupName);
-    else project.addResourceFile(file, { target: targetUuid }, groupName);
+    if (/\.swift$/.test(relative)) project.addSourceFile(file, { target: targetUuid }, groupKey);
+    else project.addResourceFile(file, { target: targetUuid }, groupKey);
   });
   const configList = project.pbxXCConfigurationList()[targetObject.buildConfigurationList];
   for (const entry of configList?.buildConfigurations ?? []) {
@@ -93,7 +104,7 @@ function configureTarget(project, targetUuid, bundleId) {
       SKIP_INSTALL: 'YES',
       SWIFT_VERSION: '5.0',
       IPHONEOS_DEPLOYMENT_TARGET: '15.1',
-      TARGETED_DEVICE_FAMILY: '1,2',
+      TARGETED_DEVICE_FAMILY: '"1,2"',
       GENERATE_INFOPLIST_FILE: 'NO',
       PRODUCT_NAME: TARGET,
       CODE_SIGN_STYLE: 'Automatic',
@@ -112,35 +123,54 @@ function configureTarget(project, targetUuid, bundleId) {
     return targetDependency?.target === targetUuid;
   });
   if (!hasHostDependency) project.addTargetDependency(host.uuid, [targetUuid]);
-  const embedEntry = Object.entries(objects.PBXCopyFilesBuildPhase ?? {}).find(([key, phase]) => !key.endsWith('_comment') && phase.dstSubfolderSpec === '13' && phase.files?.some((file) => {
-    const buildFile = objects.PBXBuildFile?.[file.value];
-    return buildFile?.fileRef === extensionProduct;
-  }));
-  const embedPhase = embedEntry?.[1];
-  if (embedPhase) {
-    embedPhase.name = '"Embed App Extensions"';
-    objects.PBXCopyFilesBuildPhase[`${embedEntry[0]}_comment`] = 'Embed App Extensions';
-    const embedBuildId = embedPhase.files.find((file) => objects.PBXBuildFile?.[file.value]?.fileRef === extensionProduct)?.value;
-    if (embedBuildId) objects.PBXBuildFile[embedBuildId].settings = { ATTRIBUTES: ['CodeSignOnCopy', 'RemoveHeadersOnCopy'] };
+  const matchingEmbedPhases = (host.firstTarget.buildPhases ?? [])
+    .map((entry) => ({ id: entry.value, phase: objects.PBXCopyFilesBuildPhase?.[entry.value] }))
+    .filter(({ phase }) => String(phase?.dstSubfolderSpec) === '13' && phase.files?.some((file) => objects.PBXBuildFile?.[file.value]?.fileRef === extensionProduct));
+  let embedEntry = matchingEmbedPhases.find(({ phase }) => String(phase.name ?? '').replace(/^"|"$/g, '') === 'Embed App Extensions') ?? matchingEmbedPhases[0];
+  for (const duplicate of matchingEmbedPhases) {
+    if (duplicate === embedEntry) continue;
+    host.firstTarget.buildPhases = host.firstTarget.buildPhases.filter((entry) => entry.value !== duplicate.id);
+    for (const file of duplicate.phase.files ?? []) {
+      if (objects.PBXBuildFile?.[file.value]?.fileRef === extensionProduct) {
+        delete objects.PBXBuildFile[file.value];
+        delete objects.PBXBuildFile[`${file.value}_comment`];
+      }
+    }
+    delete objects.PBXCopyFilesBuildPhase[duplicate.id];
+    delete objects.PBXCopyFilesBuildPhase[`${duplicate.id}_comment`];
   }
-  if (!embedPhase) {
+  if (!embedEntry) {
     const phase = project.addBuildPhase([], 'PBXCopyFilesBuildPhase', 'Embed App Extensions', host.uuid, 'app_extension');
-    const phaseId = phase.uuid;
-    const buildId = project.generateUuid();
-    objects.PBXBuildFile[buildId] = { isa: 'PBXBuildFile', fileRef: extensionProduct, settings: { ATTRIBUTES: ['CodeSignOnCopy', 'RemoveHeadersOnCopy'] } };
-    objects.PBXBuildFile[`${buildId}_comment`] = `${TARGET}.appex in Embed App Extensions`;
-    objects.PBXCopyFilesBuildPhase[phaseId].files.push({ value: buildId, comment: `${TARGET}.appex in Embed App Extensions` });
-  } else {
-    const buildFile = Object.values(objects.PBXBuildFile).find((file) => file?.fileRef === extensionProduct);
-    if (buildFile) buildFile.settings = { ATTRIBUTES: ['CodeSignOnCopy', 'RemoveHeadersOnCopy'] };
+    embedEntry = { id: phase.uuid, phase: objects.PBXCopyFilesBuildPhase[phase.uuid] };
   }
+  const { id: embedPhaseId, phase: embedPhase } = embedEntry;
+  embedPhase.name = '"Embed App Extensions"';
+  objects.PBXCopyFilesBuildPhase[`${embedPhaseId}_comment`] = 'Embed App Extensions';
+  const extensionBuildFiles = embedPhase.files.filter((file) => objects.PBXBuildFile?.[file.value]?.fileRef === extensionProduct);
+  let embedBuildFile = extensionBuildFiles[0];
+  for (const duplicate of extensionBuildFiles.slice(1)) {
+    embedPhase.files = embedPhase.files.filter((file) => file.value !== duplicate.value);
+    delete objects.PBXBuildFile[duplicate.value];
+    delete objects.PBXBuildFile[`${duplicate.value}_comment`];
+  }
+  if (!embedBuildFile) {
+    const buildId = project.generateUuid();
+    objects.PBXBuildFile[buildId] = { isa: 'PBXBuildFile', fileRef: extensionProduct };
+    objects.PBXBuildFile[`${buildId}_comment`] = `${TARGET}.appex in Embed App Extensions`;
+    embedBuildFile = { value: buildId, comment: `${TARGET}.appex in Embed App Extensions` };
+    embedPhase.files.push(embedBuildFile);
+  }
+  objects.PBXBuildFile[embedBuildFile.value].settings = { ATTRIBUTES: ['CodeSignOnCopy', 'RemoveHeadersOnCopy'] };
   return project;
 }
 
 function withShareTarget(config) {
   return withXcodeProject(config, (modConfig) => {
     const project = modConfig.modResults;
-    let targetUuid = project.findTargetKey(TARGET);
+    const existingTarget = Object.entries(project.pbxNativeTargetSection()).find(([key, target]) =>
+      !key.endsWith('_comment') && String(target.name ?? '').replace(/^"|"$/g, '') === TARGET
+    );
+    let targetUuid = existingTarget?.[0];
     if (!targetUuid) targetUuid = project.addTarget(TARGET, 'app_extension', TARGET, 'com.whitehander.shufflenote.ShareExtension').uuid;
     const targetObject = project.pbxNativeTargetSection()[targetUuid];
     targetObject.packageProductDependencies ??= [];
