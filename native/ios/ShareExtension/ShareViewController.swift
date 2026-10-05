@@ -13,6 +13,7 @@ final class ShareViewController: UIViewController, UITextViewDelegate {
   private var isSaving = false
   private var didFinishLoading = false
   private var didPersist = false
+  private var didAppear = false
   private var requestCreatedAt: Int64?
 
   override func viewDidLoad() {
@@ -30,9 +31,24 @@ final class ShareViewController: UIViewController, UITextViewDelegate {
           self.textView.selectedRange = draft.selection
           self.sourceKind = input.sourceKind
           self.didFinishLoading = true
+          self.focusTextViewIfReady()
         case .failure: self.showError(NSLocalizedString("share_input_error", comment: ""))
         }
       }
+    }
+  }
+
+  override func viewDidAppear(_ animated: Bool) {
+    super.viewDidAppear(animated)
+    didAppear = true
+    focusTextViewIfReady()
+  }
+
+  private func focusTextViewIfReady() {
+    guard didAppear, didFinishLoading, textView.window != nil else { return }
+    DispatchQueue.main.async { [weak self] in
+      guard let self, self.didAppear, self.didFinishLoading, self.textView.window != nil else { return }
+      self.textView.becomeFirstResponder()
     }
   }
 
@@ -47,9 +63,12 @@ final class ShareViewController: UIViewController, UITextViewDelegate {
     saveButton.accessibilityLabel = NSLocalizedString("share_save_accessibility", comment: "")
     [openButton, saveButton].forEach { button in
       button.titleLabel?.font = .preferredFont(forTextStyle: .headline)
+      button.titleLabel?.adjustsFontForContentSizeCategory = true
+      button.contentEdgeInsets = UIEdgeInsets(top: 0, left: 18, bottom: 0, right: 18)
       button.backgroundColor = .secondarySystemBackground
       button.layer.cornerRadius = 22
       button.heightAnchor.constraint(greaterThanOrEqualToConstant: 48).isActive = true
+      button.widthAnchor.constraint(greaterThanOrEqualToConstant: 96).isActive = true
     }
     openButton.addTarget(self, action: #selector(openAndSave), for: .touchUpInside)
     saveButton.addTarget(self, action: #selector(saveAndClose), for: .touchUpInside)

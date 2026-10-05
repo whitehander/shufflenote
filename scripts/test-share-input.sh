@@ -11,7 +11,7 @@ export DEVELOPER_DIR
 # copies before native builds can silently ship older share behavior.
 GENERATED_SHARE_DIR="$ROOT_DIR/ios/ShuffleNoteShareExtension"
 if [ -d "$GENERATED_SHARE_DIR" ]; then
-  for SOURCE_FILE in SafariPreprocessing.js ShareInputLoader.swift ShareEditorDraft.swift; do
+  for SOURCE_FILE in SafariPreprocessing.js ShareInputLoader.swift ShareEditorDraft.swift ShareViewController.swift; do
     if ! cmp -s "$ROOT_DIR/native/ios/ShareExtension/$SOURCE_FILE" "$GENERATED_SHARE_DIR/$SOURCE_FILE"; then
       printf 'Generated share extension is out of date: %s. Run npx expo prebuild --platform ios.\n' "$SOURCE_FILE" >&2
       exit 1
