@@ -7,6 +7,18 @@ mkdir -p "$EVIDENCE_DIR"
 DEVELOPER_DIR=${DEVELOPER_DIR:-/Applications/Xcode.app/Contents/Developer}
 export DEVELOPER_DIR
 
+# The checked-out Xcode project is generated and ignored. Catch stale extension
+# copies before native builds can silently ship older share behavior.
+GENERATED_SHARE_DIR="$ROOT_DIR/ios/ShuffleNoteShareExtension"
+if [ -d "$GENERATED_SHARE_DIR" ]; then
+  for SOURCE_FILE in SafariPreprocessing.js ShareInputLoader.swift ShareEditorDraft.swift; do
+    if ! cmp -s "$ROOT_DIR/native/ios/ShareExtension/$SOURCE_FILE" "$GENERATED_SHARE_DIR/$SOURCE_FILE"; then
+      printf 'Generated share extension is out of date: %s. Run npx expo prebuild --platform ios.\n' "$SOURCE_FILE" >&2
+      exit 1
+    fi
+  done
+fi
+
 SDK=$(xcrun --sdk iphonesimulator --show-sdk-path)
 ARCH=$(uname -m)
 if [ "$ARCH" = "arm64" ]; then
