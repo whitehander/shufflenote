@@ -64,7 +64,7 @@ function ensurePackage(project, targetUuid, packagePath, packageName) {
   }
 }
 
-function configureTarget(project, targetUuid, bundleId) {
+function configureTarget(project, targetUuid, bundleId, appVersion, buildNumber) {
   const targetObject = project.pbxNativeTargetSection()[targetUuid];
   if (targetObject.buildPhases.length === 0) {
     project.addBuildPhase([], 'PBXSourcesBuildPhase', 'Sources', targetUuid);
@@ -98,6 +98,8 @@ function configureTarget(project, targetUuid, bundleId) {
     if (!config?.buildSettings) continue;
     Object.assign(config.buildSettings, {
       PRODUCT_BUNDLE_IDENTIFIER: bundleId,
+      MARKETING_VERSION: appVersion,
+      CURRENT_PROJECT_VERSION: buildNumber,
       INFOPLIST_FILE: `${TARGET}/Info.plist`,
       CODE_SIGN_ENTITLEMENTS: `${TARGET}/ShareExtension.entitlements`,
       APPLICATION_EXTENSION_API_ONLY: 'YES',
@@ -105,7 +107,7 @@ function configureTarget(project, targetUuid, bundleId) {
       SWIFT_VERSION: '5.0',
       IPHONEOS_DEPLOYMENT_TARGET: '15.1',
       TARGETED_DEVICE_FAMILY: '"1,2"',
-      GENERATE_INFOPLIST_FILE: 'NO',
+      GENERATE_INFOPLIST_FILE: 'YES',
       PRODUCT_NAME: TARGET,
       CODE_SIGN_STYLE: 'Automatic',
       DEVELOPMENT_TEAM: '52S49Y5M5W',
@@ -174,7 +176,13 @@ function withShareTarget(config) {
     if (!targetUuid) targetUuid = project.addTarget(TARGET, 'app_extension', TARGET, 'com.whitehander.shufflenote.ShareExtension').uuid;
     const targetObject = project.pbxNativeTargetSection()[targetUuid];
     targetObject.packageProductDependencies ??= [];
-    configureTarget(project, targetUuid, 'com.whitehander.shufflenote.ShareExtension');
+    configureTarget(
+      project,
+      targetUuid,
+      'com.whitehander.shufflenote.ShareExtension',
+      modConfig.version ?? '1.0.0',
+      modConfig.ios?.buildNumber ?? '1'
+    );
     return modConfig;
   });
 }

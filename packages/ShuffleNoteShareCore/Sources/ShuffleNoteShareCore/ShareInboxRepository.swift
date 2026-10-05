@@ -1,5 +1,5 @@
 import Foundation
-import ShareSQLite
+import SQLite3
 
 public final class ShareInboxRepository {
   private let url: URL

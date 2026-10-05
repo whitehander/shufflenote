@@ -6,7 +6,6 @@ let package = Package(
   platforms: [.iOS(.v15)],
   products: [.library(name: "ShuffleNoteShareCore", targets: ["ShuffleNoteShareCore"])],
   targets: [
-    .systemLibrary(name: "ShareSQLite", path: "Sources/CSQLite"),
-    .target(name: "ShuffleNoteShareCore", dependencies: ["ShareSQLite"]),
+    .target(name: "ShuffleNoteShareCore"),
   ]
 )
