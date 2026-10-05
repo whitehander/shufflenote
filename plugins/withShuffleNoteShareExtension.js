@@ -73,13 +73,13 @@ function configureTarget(project, targetUuid, bundleId) {
   }
   let groupKey = project.findPBXGroupKey({ name: TARGET });
   if (!groupKey) {
-    const group = project.addPbxGroup([], TARGET);
+    const group = project.addPbxGroup([], TARGET, '.');
     groupKey = group.uuid;
     const rootProject = project.hash.project.objects.PBXProject[project.hash.project.rootObject];
     project.addToPbxGroup(groupKey, rootProject.mainGroup);
   }
   if (!project.findPBXGroupKey({ name: 'Resources' })) {
-    const resourcesGroup = project.addPbxGroup([], 'Resources');
+    const resourcesGroup = project.addPbxGroup([], 'Resources', '.');
     const rootProject = project.hash.project.objects.PBXProject[project.hash.project.rootObject];
     project.addToPbxGroup(resourcesGroup.uuid, rootProject.mainGroup);
   }

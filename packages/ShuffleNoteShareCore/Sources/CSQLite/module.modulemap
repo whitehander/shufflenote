@@ -1,4 +1,4 @@
-module CSQLite [system] {
+module ShareSQLite [system] {
   header "shim.h"
   link "sqlite3"
   export *
