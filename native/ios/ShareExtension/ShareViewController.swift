@@ -24,7 +24,12 @@ final class ShareViewController: UIViewController, UITextViewDelegate {
       DispatchQueue.main.async {
         guard let self else { return }
         switch result {
-        case .success(let input): self.textView.text = input.content; self.textView.selectedRange = NSRange(location: input.content.utf16.count, length: 0); self.sourceKind = input.sourceKind; self.didFinishLoading = true
+        case .success(let input):
+          let draft = ShareEditorDraft.make(from: input)
+          self.textView.text = draft.text
+          self.textView.selectedRange = draft.selection
+          self.sourceKind = input.sourceKind
+          self.didFinishLoading = true
         case .failure: self.showError(NSLocalizedString("share_input_error", comment: ""))
         }
       }

@@ -9,77 +9,195 @@ struct LoadedShareInput {
 }
 
 enum ShareInputLoader {
-  static func load(_ items: [NSExtensionItem], completion: @escaping (Result<LoadedShareInput, Error>) -> Void) {
-    if let preprocessed = items.compactMap({ $0.userInfo?[NSExtensionJavaScriptPreprocessingResultsKey] as? [String: Any] })
-      .compactMap({ info -> String? in
-        if let string = info["url"] as? String { return string }
-        if let url = info["url"] as? NSURL { return url.absoluteString }
-        return nil
-      }).first(where: isWebURL) {
-      completion(.success(LoadedShareInput(content: preprocessed, sourceKind: "url")))
-      return
-    }
-
-    let providers = items.flatMap { $0.attachments ?? [] }
-    guard !providers.isEmpty else {
-      let fallback = items.compactMap { $0.attributedContentText?.string }.filter { !$0.isEmpty }.joined(separator: "\n\n")
-      completion(fallback.isEmpty ? .failure(ShareInputError.unsupported) : .success(LoadedShareInput(content: fallback, sourceKind: "text")))
-      return
-    }
-    let group = DispatchGroup()
-    let lock = NSLock()
-    var results: [(Int, String, String)] = []
-    var failures = 0
-    providers.enumerated().forEach { index, provider in
-      group.enter()
-      let urlType = UTType.url.identifier
-      let textType = UTType.plainText.identifier
-      let type = provider.hasItemConformingToTypeIdentifier(urlType) ? urlType : (provider.hasItemConformingToTypeIdentifier(textType) ? textType : nil)
-      guard let type else { group.leave(); return }
-      func read(_ selectedType: String, _ mayFallback: Bool) {
-        provider.loadItem(forTypeIdentifier: selectedType, options: nil) { item, error in
-          if (error != nil || item == nil), mayFallback, provider.hasItemConformingToTypeIdentifier(textType) {
-            read(textType, false)
-            return
-          }
-          defer { group.leave() }
-          guard error == nil, let value = item else { lock.lock(); failures += 1; lock.unlock(); return }
-          let string: String
-          let kind: String
-          if let url = value as? URL, isWebURL(url.absoluteString) { string = url.absoluteString; kind = "url" }
-          else if let url = value as? NSURL, isWebURL(url.absoluteString ?? "") { string = url.absoluteString ?? ""; kind = "url" }
-          else if let text = value as? String { string = text; kind = "text" }
-          else if let data = value as? Data, let text = String(data: data, encoding: .utf8) { string = text; kind = "text" }
-          else { lock.lock(); failures += 1; lock.unlock(); return }
-          lock.lock(); results.append((index, string, kind)); lock.unlock()
-        }
-      }
-      read(type, type == urlType)
-    }
-    let completionLock = NSLock()
-    var didComplete = false
-    let finish: (Result<LoadedShareInput, Error>) -> Void = { result in
-      completionLock.lock(); defer { completionLock.unlock() }
-      guard !didComplete else { return }
-      didComplete = true
-      completion(result)
-    }
-    group.notify(queue: .global()) {
-      lock.lock(); let ordered = results.sorted { $0.0 < $1.0 }; let failedCount = failures; lock.unlock()
-      if ordered.isEmpty && failedCount == 0 {
-        let fallback = items.compactMap { $0.attributedContentText?.string }.filter { !$0.isEmpty }.joined(separator: "\n\n")
-        finish(fallback.isEmpty ? .failure(ShareInputError.unsupported) : .success(LoadedShareInput(content: fallback, sourceKind: "text")))
-        return
-      }
-      guard !ordered.isEmpty, failedCount == 0 else { finish(.failure(ShareInputError.failed)); return }
-      let parts = ordered.map { ($0.1, $0.2) }
-      finish(.success(LoadedShareInput(content: parts.map(\.0).joined(separator: "\n\n"), sourceKind: parts.contains(where: { $0.1 == "url" }) ? "url" : "text")))
-    }
-    DispatchQueue.global().asyncAfter(deadline: .now() + 10) { finish(.failure(ShareInputError.failed)) }
+  static func load(_ items: [NSExtensionItem], timeout: TimeInterval = 10, completion: @escaping (Result<LoadedShareInput, Error>) -> Void) {
+    ShareInputLoadOperation(items: items, timeout: timeout, completion: completion).start()
   }
 
-  private static func isWebURL(_ value: String) -> Bool {
-    guard let components = URLComponents(string: value), let scheme = components.scheme?.lowercased() else { return false }
-    return ["http", "https"].contains(scheme) && components.host != nil
+  fileprivate static func isWebURL(_ value: String) -> Bool {
+    guard let components = URLComponents(string: value), let scheme = components.scheme?.lowercased(),
+          ["http", "https"].contains(scheme), let host = components.host, !host.isEmpty else { return false }
+    return true
+  }
+
+  fileprivate static func stringValue(from value: Any) -> String? {
+    if let url = value as? URL { return url.absoluteString }
+    if let url = value as? NSURL { return url.absoluteString }
+    if let string = value as? String { return string.trimmingCharacters(in: .whitespacesAndNewlines) }
+    if let string = value as? NSString { return string.trimmingCharacters(in: .whitespacesAndNewlines) }
+    if let data = value as? Data { return String(data: data, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines) }
+    if let data = value as? NSData { return String(data: data as Data, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines) }
+    return nil
+  }
+
+  fileprivate static func dictionary(from value: Any) -> [String: Any]? {
+    if let dictionary = value as? [String: Any] { return dictionary }
+    if let dictionary = value as? NSDictionary {
+      var result: [String: Any] = [:]
+      for (key, value) in dictionary {
+        if let key = key as? String { result[key] = value }
+      }
+      return result
+    }
+    if let data = value as? Data, let propertyList = try? PropertyListSerialization.propertyList(from: data, options: [], format: nil) {
+      return dictionary(from: propertyList)
+    }
+    if let data = value as? NSData, let propertyList = try? PropertyListSerialization.propertyList(from: data as Data, options: [], format: nil) {
+      return dictionary(from: propertyList)
+    }
+    return nil
+  }
+}
+
+private final class ShareInputLoadOperation {
+  private struct PreprocessedResult { let url: String?; let isWebPageSignal: Bool }
+  private struct ProviderResult { let index: Int; let value: String?; let failed: Bool }
+
+  private let items: [NSExtensionItem]
+  private let providers: [NSItemProvider]
+  private let timeout: TimeInterval
+  private let completion: (Result<LoadedShareInput, Error>) -> Void
+  private let stateQueue = DispatchQueue(label: "com.whitehander.shufflenote.share-input-loader")
+  private var didFinish = false
+  private var webPageSignal = false
+
+  init(items: [NSExtensionItem], timeout: TimeInterval, completion: @escaping (Result<LoadedShareInput, Error>) -> Void) {
+    self.items = items; self.providers = items.flatMap { $0.attachments ?? [] }; self.timeout = timeout; self.completion = completion
+  }
+
+  func start() {
+    stateQueue.async { [self] in
+      self.scheduleTimeout(); self.loadPreprocessingResults()
+    }
+  }
+
+  private func scheduleTimeout() {
+    stateQueue.asyncAfter(deadline: .now() + max(0, timeout)) { [self] in
+      guard !self.didFinish else { return }; self.finish(.failure(ShareInputError.failed))
+    }
+  }
+
+  private func finish(_ result: Result<LoadedShareInput, Error>) {
+    guard !didFinish else { return }; didFinish = true
+    DispatchQueue.main.async { [completion] in completion(result) }
+  }
+
+  private func loadPreprocessingResults() {
+    let propertyListProviders = providers.enumerated().filter { $0.element.hasItemConformingToTypeIdentifier(UTType.propertyList.identifier) }
+    guard !propertyListProviders.isEmpty else { continueAfterPreprocessing(); return }
+    var pending = propertyListProviders.count
+    var results: [Int: PreprocessedResult] = [:]
+    for (index, provider) in propertyListProviders {
+      provider.loadItem(forTypeIdentifier: UTType.propertyList.identifier, options: nil) { [weak self] item, _ in
+        guard let self else { return }
+        self.stateQueue.async {
+          guard !self.didFinish else { return }
+          let result = Self.preprocessedResult(from: item); results[index] = result
+          if result.isWebPageSignal { self.webPageSignal = true }
+          pending -= 1; guard pending == 0 else { return }
+          let ordered = propertyListProviders.compactMap { results[$0.offset]?.url }
+          if let url = ordered.first(where: ShareInputLoader.isWebURL) {
+            self.finish(.success(LoadedShareInput(content: url, sourceKind: "url")))
+          } else { self.continueAfterPreprocessing() }
+        }
+      }
+    }
+  }
+
+  private func continueAfterPreprocessing() {
+    if let legacyURL = legacyPreprocessedURL() { finish(.success(LoadedShareInput(content: legacyURL, sourceKind: "url"))); return }
+    loadTypedURLs()
+  }
+
+  private func legacyPreprocessedURL() -> String? {
+    for item in items {
+      guard let userInfo = item.userInfo, let value = userInfo[NSExtensionJavaScriptPreprocessingResultsKey],
+            let dictionary = ShareInputLoader.dictionary(from: value), let rawURL = dictionary["url"],
+            let url = ShareInputLoader.stringValue(from: rawURL), ShareInputLoader.isWebURL(url) else { continue }
+      return url
+    }
+    return nil
+  }
+
+  private func loadTypedURLs() {
+    let urlProviders = providers.enumerated().filter { $0.element.hasItemConformingToTypeIdentifier(UTType.url.identifier) }
+    guard !urlProviders.isEmpty else { if webPageSignal { finish(.failure(ShareInputError.failed)) } else { loadPlainText() }; return }
+    var pending = urlProviders.count
+    var results: [Int: ProviderResult] = [:]
+    for (index, provider) in urlProviders {
+      loadURL(from: provider, index: index) { [weak self] result in
+        guard let self else { return }
+        self.stateQueue.async {
+          guard !self.didFinish else { return }; results[index] = result; pending -= 1; guard pending == 0 else { return }
+          let ordered = urlProviders.compactMap { results[$0.offset] }
+          guard ordered.allSatisfy({ !$0.failed }), ordered.allSatisfy({ $0.value != nil }) else { self.finish(.failure(ShareInputError.failed)); return }
+          var seen = Set<String>()
+          let urls = ordered.compactMap { result -> String? in
+            guard let value = result.value, seen.insert(value).inserted else { return nil }; return value
+          }
+          guard !urls.isEmpty else { self.finish(.failure(ShareInputError.failed)); return }
+          self.finish(.success(LoadedShareInput(content: urls.joined(separator: "\n\n"), sourceKind: "url")))
+        }
+      }
+    }
+  }
+
+  private func loadURL(from provider: NSItemProvider, index: Int, completion: @escaping (ProviderResult) -> Void) {
+    provider.loadItem(forTypeIdentifier: UTType.url.identifier, options: nil) { item, error in
+      if error == nil, let item, let value = Self.webURL(from: item) { completion(ProviderResult(index: index, value: value, failed: false)); return }
+      guard provider.hasItemConformingToTypeIdentifier(UTType.plainText.identifier) else { completion(ProviderResult(index: index, value: nil, failed: true)); return }
+      provider.loadItem(forTypeIdentifier: UTType.plainText.identifier, options: nil) { text, textError in
+        guard textError == nil, let text, let value = Self.webURL(from: text) else { completion(ProviderResult(index: index, value: nil, failed: true)); return }
+        completion(ProviderResult(index: index, value: value, failed: false))
+      }
+    }
+  }
+
+  private func loadPlainText() {
+    let textProviders = providers.enumerated().filter { $0.element.hasItemConformingToTypeIdentifier(UTType.plainText.identifier) }
+    guard !textProviders.isEmpty else {
+      let fallback = items.compactMap { $0.attributedContentText?.string }.filter { !$0.isEmpty }.joined(separator: "\n\n")
+      finish(fallback.isEmpty ? .failure(ShareInputError.unsupported) : .success(LoadedShareInput(content: fallback, sourceKind: "text"))); return
+    }
+    var pending = textProviders.count
+    var results: [Int: ProviderResult] = [:]
+    for (index, provider) in textProviders {
+      provider.loadItem(forTypeIdentifier: UTType.plainText.identifier, options: nil) { [weak self] item, error in
+        guard let self else { return }
+        self.stateQueue.async {
+          guard !self.didFinish else { return }
+          let result: ProviderResult
+          if error == nil, let item, let value = Self.text(from: item) { result = ProviderResult(index: index, value: value, failed: false) }
+          else { result = ProviderResult(index: index, value: nil, failed: true) }
+          results[index] = result; pending -= 1; guard pending == 0 else { return }
+          let ordered = textProviders.compactMap { results[$0.offset] }
+          guard ordered.allSatisfy({ !$0.failed }) else { self.finish(.failure(ShareInputError.failed)); return }
+          let content = ordered.compactMap(\.value).joined(separator: "\n\n")
+          guard !content.isEmpty else { self.finish(.failure(ShareInputError.unsupported)); return }
+          self.finish(.success(LoadedShareInput(content: content, sourceKind: "text")))
+        }
+      }
+    }
+  }
+
+  private static func preprocessedResult(from item: NSSecureCoding?) -> PreprocessedResult {
+    guard let item, let outer = ShareInputLoader.dictionary(from: item), let nestedValue = outer[NSExtensionJavaScriptPreprocessingResultsKey] else {
+      return PreprocessedResult(url: nil, isWebPageSignal: false)
+    }
+    guard let nested = ShareInputLoader.dictionary(from: nestedValue), let rawURL = nested["url"], let url = ShareInputLoader.stringValue(from: rawURL) else {
+      return PreprocessedResult(url: nil, isWebPageSignal: true)
+    }
+    return PreprocessedResult(url: url, isWebPageSignal: true)
+  }
+
+  private static func webURL(from item: Any) -> String? {
+    guard let string = ShareInputLoader.stringValue(from: item), ShareInputLoader.isWebURL(string) else { return nil }; return string
+  }
+
+  private static func text(from item: Any) -> String? {
+    if let string = item as? String { return string }
+    if let string = item as? NSString { return string as String }
+    if let data = item as? Data { return String(data: data, encoding: .utf8) }
+    if let data = item as? NSData { return String(data: data as Data, encoding: .utf8) }
+    return nil
   }
 }

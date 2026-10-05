@@ -84,7 +84,7 @@ function configureTarget(project, targetUuid, bundleId, appVersion, buildNumber)
     project.addToPbxGroup(resourcesGroup.uuid, rootProject.mainGroup);
   }
   const targetFiles = [
-    'ShareViewController.swift', 'ShareInputLoader.swift', 'SafariPreprocessing.js',
+    'ShareViewController.swift', 'ShareInputLoader.swift', 'ShareEditorDraft.swift', 'SafariPreprocessing.js',
     'ko.lproj/Localizable.strings', 'en.lproj/Localizable.strings',
   ];
   targetFiles.forEach((relative) => {
