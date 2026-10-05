@@ -38,6 +38,10 @@ class ShuffleNoteCloudKitModule extends NativeModule {
     return { success: false, deletedCount: 0 };
   }
 
+  async listShareRequests() { return []; }
+  async markShareRequestImported() { return; }
+  async acknowledgeShareOpenRequests() { return; }
+
   configureSyncCore(databaseName: string) {
     return { success: false, databasePath: databaseName };
   }

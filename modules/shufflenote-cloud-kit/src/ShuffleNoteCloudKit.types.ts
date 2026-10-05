@@ -63,3 +63,13 @@ export interface LocalSQLiteInventoryResult {
   readonly liveCount: number | null;
   readonly tombstoneCount: number | null;
 }
+
+export interface SharedNoteRequest {
+  readonly requestId: string;
+  readonly schemaVersion: number;
+  readonly content: string;
+  readonly createdAt: number;
+  readonly sourceKind: 'text' | 'url';
+  readonly openRequested: boolean;
+  readonly imported: boolean;
+}

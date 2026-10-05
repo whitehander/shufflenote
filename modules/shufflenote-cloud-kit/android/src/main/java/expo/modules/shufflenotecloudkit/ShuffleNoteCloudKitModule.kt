@@ -44,6 +44,10 @@ class ShuffleNoteCloudKitModule : Module() {
       mapOf("success" to false, "deletedCount" to 0)
     }
 
+    AsyncFunction("listShareRequests") { emptyList<Map<String, Any>>() }
+    AsyncFunction("markShareRequestImported") { _: String -> }
+    AsyncFunction("acknowledgeShareOpenRequests") { _: List<String> -> }
+
     Function("configureSyncCore") { databaseName: String ->
       mapOf("success" to false, "databasePath" to databaseName)
     }

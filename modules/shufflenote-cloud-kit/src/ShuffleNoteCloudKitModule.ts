@@ -8,6 +8,7 @@ import type {
   LocalSQLiteInventoryResult,
   SyncCoreCommitResult,
   SyncCoreRecoveryResult,
+  SharedNoteRequest,
 } from './ShuffleNoteCloudKit.types';
 
 declare class ShuffleNoteCloudKitModule extends NativeModule<{
@@ -25,6 +26,9 @@ declare class ShuffleNoteCloudKitModule extends NativeModule<{
   localSQLiteInventory(databaseName: string): LocalSQLiteInventoryResult;
   commitLocalDocument(databaseName: string, note: CloudKitNoteRecord): SyncCoreCommitResult;
   deleteLocalDocument(databaseName: string, id: string): SyncCoreCommitResult;
+  listShareRequests(): Promise<SharedNoteRequest[]>;
+  markShareRequestImported(requestId: string): Promise<void>;
+  acknowledgeShareOpenRequests(requestIds: string[]): Promise<void>;
 }
 
 export default requireNativeModule<ShuffleNoteCloudKitModule>('ShuffleNoteCloudKit');
@@ -37,4 +41,5 @@ export type {
   LocalSQLiteInventoryResult,
   SyncCoreCommitResult,
   SyncCoreRecoveryResult,
+  SharedNoteRequest,
 };

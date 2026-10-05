@@ -10,6 +10,9 @@ interface TranslationTree {
 
 const translations: Record<LanguageOption, TranslationTree> = {
   ko: {
+    shareCapture: {
+      importFailed: '공유한 노트를 아직 가져오지 못했어요. 앱을 다시 열면 재시도합니다.',
+    },
     nav: {
       tabs: {
         writing: '작성',
@@ -206,6 +209,9 @@ const translations: Record<LanguageOption, TranslationTree> = {
     },
   },
   en: {
+    shareCapture: {
+      importFailed: 'The shared note could not be imported yet. Reopen the app to retry.',
+    },
     nav: {
       tabs: {
         writing: 'Writing',

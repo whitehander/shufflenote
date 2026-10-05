@@ -57,6 +57,42 @@ def shufflenote_link_sync_core_package(installer)
     settings['SWIFT_INCLUDE_PATHS'] = (existing + [include_path]).uniq
   end
 end
+def shufflenote_link_share_core_package(installer)
+  project = installer.pods_project
+  target = project.targets.find { |candidate| candidate.name == 'ShuffleNoteCloudKit' }
+  raise 'ShuffleNoteCloudKit pod target not found; cannot link ShuffleNoteShareCore' unless target
+
+  package_path = '../../packages/ShuffleNoteShareCore'
+  package_name = 'ShuffleNoteShareCore'
+  target.frameworks_build_phase.files.delete_if do |build_file|
+    product_ref = build_file.respond_to?(:product_ref) ? build_file.product_ref : nil
+    matches = product_ref.respond_to?(:product_name) && product_ref.product_name == package_name
+    build_file.remove_from_project if matches
+    matches
+  end
+  project.root_object.package_references.delete_if do |package_reference|
+    display_name = package_reference.respond_to?(:display_name) ? package_reference.display_name.to_s : ''
+    relative_path = package_reference.respond_to?(:relative_path) ? package_reference.relative_path.to_s : ''
+    matches = display_name.end_with?('packages/ShuffleNoteShareCore') || relative_path.end_with?('packages/ShuffleNoteShareCore') || display_name == package_name
+    package_reference.remove_from_project if matches
+    matches
+  end
+  target.package_product_dependencies.delete_if do |dependency|
+    matches = dependency.product_name == package_name
+    dependency.remove_from_project if matches
+    matches
+  end
+  package_reference = project.new(Xcodeproj::Project::Object::XCLocalSwiftPackageReference)
+  package_reference.relative_path = package_path
+  project.root_object.package_references << package_reference
+  product_dependency = project.new(Xcodeproj::Project::Object::XCSwiftPackageProductDependency)
+  product_dependency.product_name = package_name
+  product_dependency.package = package_reference
+  target.package_product_dependencies << product_dependency
+  build_file = project.new(Xcodeproj::Project::Object::PBXBuildFile)
+  build_file.product_ref = product_dependency
+  target.frameworks_build_phase.files << build_file
+end
 ${MARKER_END}`;
 
 function addHelper(contents) {
@@ -66,7 +102,7 @@ function addHelper(contents) {
 }
 
 function addPostInstallCall(contents) {
-  const withoutExistingCalls = contents.replace(/^\s*shufflenote_link_sync_core_package\(installer\)\n/gm, '');
+  const withoutExistingCalls = contents.replace(/^\s*shufflenote_link_(?:sync_core|share_core)_package\(installer\)\n/gm, '');
   const postInstallPattern = /(post_install do \|installer\|\n)/;
   if (!postInstallPattern.test(withoutExistingCalls)) {
     throw new Error('Could not find Podfile post_install hook for ShuffleNoteSyncCore linkage');
@@ -74,7 +110,7 @@ function addPostInstallCall(contents) {
 
   return withoutExistingCalls.replace(
     postInstallPattern,
-    '$1    shufflenote_link_sync_core_package(installer)\n'
+    '$1    shufflenote_link_sync_core_package(installer)\n    shufflenote_link_share_core_package(installer)\n'
   );
 }
 
@@ -196,7 +232,17 @@ class SceneDelegate: UIResponder, UIWindowSceneDelegate {
 
     let window = UIWindow(windowScene: windowScene)
     self.window = window
+    if let sharedURL = connectionOptions.urlContexts.first(where: { $0.url.scheme == "shufflenote" })?.url {
+      appDelegate.initialLaunchOptions?[.url] = sharedURL
+    }
     appDelegate.startReactNative(in: window)
+  }
+
+  func scene(_ scene: UIScene, openURLContexts URLContexts: Set<UIOpenURLContext>) {
+    guard let appDelegate = UIApplication.shared.delegate as? AppDelegate else { return }
+    for context in URLContexts where context.url.scheme == "shufflenote" {
+      _ = RCTLinkingManager.application(UIApplication.shared, open: context.url, options: [:])
+    }
   }
 }
 

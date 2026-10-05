@@ -95,6 +95,16 @@ public class ShuffleNoteCloudKitModule: Module {
       return ["notes": try store.fetchNotes()]
     }
 
+    AsyncFunction("listShareRequests") { () -> [[String: Any]] in
+      try ShuffleNoteShareInboxBridge.listRequests()
+    }
+    AsyncFunction("markShareRequestImported") { (requestId: String) in
+      try ShuffleNoteShareInboxBridge.markImported(requestId)
+    }
+    AsyncFunction("acknowledgeShareOpenRequests") { (requestIds: [String]) in
+      try ShuffleNoteShareInboxBridge.ackOpen(requestIds)
+    }
+
     AsyncFunction("deleteAllNotes") { [store] () -> [String: Any] in
       try ensureCloudSyncMigrationApproved()
       return ["success": true, "deletedCount": try store.deleteAllNotes()]

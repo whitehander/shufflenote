@@ -54,7 +54,7 @@ interface NotesState {
   loading: boolean;
   cloudSync: CloudSyncState;
   preferences: UserPreferences;
-  hydrate: () => void;
+  hydrate: (options?: { sync?: boolean }) => void;
   addNote: (content: string, counts: { characters: number; words: number }, coords?: { latitude: number; longitude: number }) => string;
   deleteNote: (id: string) => void;
   updateNote: (
@@ -67,6 +67,7 @@ interface NotesState {
   updatePreferences: (prefs: Partial<UserPreferences>) => void;
   setICloudSyncEnabled: (enabled: boolean) => Promise<CloudSyncResult | null>;
   syncWithCloud: () => Promise<CloudSyncResult | null>;
+  mergeImportedNotes: (notes: Note[]) => boolean;
 }
 
 let activeCloudSync: Promise<CloudSyncResult | null> | null = null;
@@ -95,12 +96,12 @@ export const useNotesStore = create<NotesState>((set, get) => ({
     iCloudSyncEnabled: DEFAULT_ICLOUD_SYNC_ENABLED,
     editorActionOrder: [...DEFAULT_EDITOR_ACTION_ORDER],
   },
-  hydrate: () => {
+  hydrate: (options) => {
     set({ loading: true });
     const notes = fetchNotes();
     const preferences = fetchPreferences();
     set({ notes, preferences, loading: false });
-    if (preferences.iCloudSyncEnabled) {
+    if (options?.sync !== false && preferences.iCloudSyncEnabled) {
       void get().syncWithCloud();
     }
   },
@@ -124,6 +125,15 @@ export const useNotesStore = create<NotesState>((set, get) => ({
       void get().syncWithCloud();
     }
     return note.id;
+  },
+  mergeImportedNotes: (imported) => {
+    const current = get().notes;
+    const currentIDs = new Set(current.map((note) => note.id));
+    const additions = imported.filter((note) => !currentIDs.has(note.id));
+    if (additions.length === 0) return false;
+    set({ notes: [...additions, ...current].sort((a, b) => b.createdAt - a.createdAt || a.id.localeCompare(b.id)) });
+    if (get().preferences.iCloudSyncEnabled) void get().syncWithCloud();
+    return true;
   },
   deleteNote: (id) => {
     removeLocalNote(id);

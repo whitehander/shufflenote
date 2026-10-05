@@ -18,6 +18,8 @@ import {
 } from '@/constants';
 import type { DeletedNote, Note, UserPreferences } from '@/types/note';
 import { DEFAULT_EDITOR_ACTION_ORDER, normalizeEditorActionOrder } from '@/features/writing/editorActions';
+import type { SharedNoteRequest } from '../../modules/shufflenote-cloud-kit/src/ShuffleNoteCloudKit.types';
+import { createCounts } from '@/features/writing/writingText';
 
 type StoredPreferencesRow = Omit<UserPreferences, 'isLocationEnabled' | 'autoNewNoteEnabled' | 'iCloudSyncEnabled' | 'editorActionOrder'> & {
   isLocationEnabled: number;
@@ -29,6 +31,14 @@ type StoredPreferencesRow = Omit<UserPreferences, 'isLocationEnabled' | 'autoNew
 let db: SQLite.SQLiteDatabase | null = null;
 let syncCoreConfigured = false;
 const SYNC_PENDING_NOTES_TABLE = 'sync_pending_notes';
+const utf8ByteLength = (value: string) => {
+  let bytes = 0;
+  for (const character of value) {
+    const codePoint = character.codePointAt(0) ?? 0;
+    bytes += codePoint <= 0x7f ? 1 : codePoint <= 0x7ff ? 2 : codePoint <= 0xffff ? 3 : 4;
+  }
+  return bytes;
+};
 
 export const getDatabase = () => {
   if (!db) {
@@ -75,6 +85,11 @@ export const bootstrapDatabase = () => {
     CREATE TABLE IF NOT EXISTS ${SYNC_PENDING_NOTES_TABLE} (
       id TEXT PRIMARY KEY NOT NULL,
       isDeleted INTEGER NOT NULL DEFAULT 0
+    );
+    CREATE TABLE IF NOT EXISTS share_import_receipts (
+      requestId TEXT PRIMARY KEY NOT NULL,
+      noteId TEXT NOT NULL,
+      importedAt INTEGER NOT NULL
     );
     INSERT INTO ${TABLES.preferences} (id)
     SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM ${TABLES.preferences} WHERE id = 1);
@@ -163,6 +178,44 @@ export const insertNote = (note: Note) => {
     recordPendingSyncCoreChange(note.id, false);
   });
   commitSyncCoreLocalNote(note);
+};
+
+export const importSharedNote = (request: SharedNoteRequest): { status: 'inserted' | 'alreadyImported'; noteId: string; note: Note | null } => {
+  bootstrapDatabase();
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(request.requestId) ||
+      request.schemaVersion !== 1 || typeof request.content !== 'string' ||
+      request.content.trim().length === 0 || utf8ByteLength(request.content) > 1_048_576 ||
+      !Number.isSafeInteger(request.createdAt) || !['text', 'url'].includes(request.sourceKind)) {
+    throw new Error('Invalid shared note request');
+  }
+  const noteId = `share-${request.requestId}`;
+  const database = getDatabase();
+  let result: { status: 'inserted' | 'alreadyImported'; note: Note | null } = { status: 'inserted', note: null };
+  database.withTransactionSync(() => {
+    const receipt = database.getFirstSync<{ noteId: string }>('SELECT noteId FROM share_import_receipts WHERE requestId = ?', request.requestId);
+    if (receipt) {
+      result = { status: 'alreadyImported', note: database.getFirstSync<Note>(`SELECT * FROM ${TABLES.notes} WHERE id = ?`, receipt.noteId) ?? null };
+      return;
+    }
+    const live = database.getFirstSync<{ id: string }>(`SELECT id FROM ${TABLES.notes} WHERE id = ?`, noteId);
+    const deleted = database.getFirstSync<{ id: string }>(`SELECT id FROM ${TABLES.deletedNotes} WHERE id = ?`, noteId);
+    if (live || deleted) throw new Error('Shared note ID conflicts with existing local data');
+    const counts = createCounts(request.content);
+    const note: Note = {
+      id: noteId, content: request.content, createdAt: request.createdAt, updatedAt: request.createdAt,
+      likeScore: 0, latitude: null, longitude: null,
+      characterCount: counts.characters, wordCount: counts.words,
+    };
+    database.runSync(
+      `INSERT INTO ${TABLES.notes} (id,content,createdAt,updatedAt,likeScore,latitude,longitude,characterCount,wordCount) VALUES (?,?,?,?,?,?,?,?,?)`,
+      note.id, note.content, note.createdAt, note.updatedAt, 0, null, null, note.characterCount, note.wordCount,
+    );
+    recordPendingSyncCoreChange(note.id, false);
+    database.runSync('INSERT INTO share_import_receipts(requestId,noteId,importedAt) VALUES(?,?,?)', request.requestId, note.id, Date.now());
+    result = { status: 'inserted', note };
+  });
+  if (result.status === 'inserted' && result.note) commitSyncCoreLocalNote(result.note);
+  return { status: result.status, noteId, note: result.note };
 };
 
 export const fetchNotes = (): Note[] => {

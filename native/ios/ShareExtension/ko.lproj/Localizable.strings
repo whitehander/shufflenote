@@ -1,0 +1,12 @@
+"share_open" = "Open";
+"share_save" = "Save";
+"share_cancel" = "취소";
+"share_close" = "닫기";
+"share_content" = "공유한 내용";
+"share_open_accessibility" = "저장하고 앱 열기";
+"share_save_accessibility" = "저장하고 닫기";
+"share_input_error" = "공유한 내용을 불러오지 못했어요.";
+"share_empty_error" = "저장할 내용을 입력해 주세요.";
+"share_size_error" = "내용이 너무 깁니다. 1 MiB 이하로 줄여 주세요.";
+"share_storage_error" = "저장하지 못했어요. 다시 시도해 주세요.";
+"share_saved_fallback" = "저장했어요. ShuffleNote를 직접 열어 확인하세요.";

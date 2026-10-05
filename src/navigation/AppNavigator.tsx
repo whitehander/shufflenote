@@ -1,8 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   AppState,
+  Alert,
   Dimensions,
   Keyboard,
+  Linking,
   Platform,
   StyleSheet,
   Text,
@@ -20,6 +22,7 @@ import { ShuffleScreen } from '@/features/shuffle/screens/ShuffleScreen';
 import { AllNotesScreen } from '@/features/all-notes/screens/AllNotesScreen';
 import SettingsScreen from '@/features/settings/screens/SettingsScreen';
 import { ICloudDriveService } from '@/services/iCloudDrive';
+import { acknowledgeSharedOpenRequests, drainSharedNotes } from '@/services/shareCaptureService';
 import { useNotesStore } from '@/store/useNotesStore';
 import { useTheme } from '@/theme';
 import { useTranslation } from '@/i18n';
@@ -149,6 +152,40 @@ export const AppNavigator = () => {
     return transitionPromise.current;
   }, []);
 
+  const openSharedNote = useCallback(async (noteId: string) => {
+    while (transitionPromise.current) {
+      await transitionPromise.current.catch(() => undefined);
+    }
+    await runWritingTransition(() => {
+      setEditingNoteId(noteId);
+      setActiveRoute('writing');
+    });
+  }, [runWritingTransition]);
+
+  const processSharedNotes = useCallback(async (url?: string) => {
+    if (Platform.OS !== 'ios') return { consumedOpen: false, syncRequested: false };
+    let preferredRequestId: string | undefined;
+    if (url) {
+      const match = /^shufflenote:\/\/shared-note\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/i.exec(url);
+      if (!match) return { consumedOpen: false, syncRequested: false };
+      preferredRequestId = match[1].toLowerCase();
+    }
+    try {
+      const result = await drainSharedNotes(preferredRequestId);
+      if (result.failedCount > 0) Alert.alert(t('common.error'), t('shareCapture.importFailed'));
+      if (!result.openIntent) return { consumedOpen: false, syncRequested: result.syncRequested };
+      if (result.openIntent.noteId) await openSharedNote(result.openIntent.noteId);
+      await acknowledgeSharedOpenRequests(result.openIntent.requestIds);
+      return { consumedOpen: true, syncRequested: result.syncRequested };
+    } catch (error) {
+      console.warn('Shared note import will retry on a later launch:', error instanceof Error ? error.message : String(error));
+      Alert.alert(t('common.error'), t('shareCapture.importFailed'));
+      return { consumedOpen: false, syncRequested: false };
+    }
+  }, [openSharedNote, t]);
+  const processSharedNotesRef = useRef(processSharedNotes);
+  processSharedNotesRef.current = processSharedNotes;
+
   const clearEditingNote = useCallback(() => {
     setEditingNoteId(null);
   }, []);
@@ -194,8 +231,23 @@ export const AppNavigator = () => {
   }, [activeRoute, runWritingTransition]);
 
   useEffect(() => {
-    hydrate();
+    hydrate({ sync: false });
+    void processSharedNotesRef.current().then((result) => {
+      if (!result.syncRequested && useNotesStore.getState().preferences.iCloudSyncEnabled) {
+        return useNotesStore.getState().syncWithCloud();
+      }
+    }).catch((error) => console.warn('Initial app refresh failed:', error instanceof Error ? error.message : String(error)));
   }, [hydrate]);
+
+  useEffect(() => {
+    if (Platform.OS !== 'ios') return;
+    let alive = true;
+    const subscription = Linking.addEventListener('url', ({ url }) => { void processSharedNotes(url); });
+    void Linking.getInitialURL().then((url) => { if (alive && url) void processSharedNotes(url); }).catch((error) => {
+      console.warn('Could not read initial share URL:', error instanceof Error ? error.message : String(error));
+    });
+    return () => { alive = false; subscription.remove(); };
+  }, [processSharedNotes]);
 
   useEffect(() => {
     if (iCloudSyncEnabled) {
@@ -284,25 +336,21 @@ export const AppNavigator = () => {
       }
 
       if (nextState === 'active') {
-        if (iCloudSyncEnabled) {
-          void syncWithCloud();
-        }
-        const last = lastBackgroundTime.current;
-        lastBackgroundTime.current = null;
-        if (!autoNewNoteEnabled || last == null) {
-          return;
-        }
-        const diff = Date.now() - last;
-        if (diff >= autoNewNoteDelaySeconds * 1000) {
-          triggerNewNote();
-        }
+        void (async () => {
+          const shareResult = await processSharedNotes();
+          if (iCloudSyncEnabled && !shareResult.syncRequested) await syncWithCloud();
+          const last = lastBackgroundTime.current;
+          lastBackgroundTime.current = null;
+          if (shareResult.consumedOpen || !autoNewNoteEnabled || last == null) return;
+          if (Date.now() - last >= autoNewNoteDelaySeconds * 1000) triggerNewNote();
+        })().catch((error) => console.warn('Foreground refresh failed:', error instanceof Error ? error.message : String(error)));
       }
     });
 
     return () => {
       subscription.remove();
     };
-  }, [autoNewNoteEnabled, autoNewNoteDelaySeconds, iCloudSyncEnabled, syncWithCloud, triggerNewNote]);
+  }, [autoNewNoteEnabled, autoNewNoteDelaySeconds, iCloudSyncEnabled, syncWithCloud, triggerNewNote, processSharedNotes]);
 
   const renderDesktopSidebar = () => (
     <GlassSurface

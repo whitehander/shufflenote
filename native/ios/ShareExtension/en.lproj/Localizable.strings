@@ -1,0 +1,12 @@
+"share_open" = "Open";
+"share_save" = "Save";
+"share_cancel" = "Cancel";
+"share_close" = "Close";
+"share_content" = "Shared content";
+"share_open_accessibility" = "Save and open app";
+"share_save_accessibility" = "Save and close";
+"share_input_error" = "Could not load the shared content.";
+"share_empty_error" = "Enter some content to save.";
+"share_size_error" = "Content is too large. Reduce it to 1 MiB or less.";
+"share_storage_error" = "Could not save. Please try again.";
+"share_saved_fallback" = "Saved. Open ShuffleNote to continue.";
