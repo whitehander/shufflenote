@@ -12,6 +12,7 @@ final class NoteStore: ObservableObject {
   private let databaseURL: URL
   private var syncRepository: ShuffleNoteSyncRepository?
   private var activeSyncScope: ShuffleNoteSyncScope?
+  var baselineRecorderForTesting: ((ShuffleNoteSyncScope, String, String) throws -> Void)?
   private let localSyncScope = ShuffleNoteSyncScope.local(
     container: ShuffleNoteSyncCloudKitContract.containerIdentifier,
     zone: ShuffleNoteSyncCloudKitContract.zoneName
@@ -96,6 +97,13 @@ final class NoteStore: ObservableObject {
   }
 
   func updateNote(id: String, content: String) {
+    guard let existing = fetchNotes().first(where: { $0.id == id }) else {
+      return
+    }
+    guard existing.content != content else {
+      return
+    }
+
     guard commitSyncDocument(id: id, content: content, allowCreate: false) else {
       return
     }
@@ -274,6 +282,11 @@ final class NoteStore: ObservableObject {
 
     activeSyncScope = scope
     syncBridgeError = nil
+    let localDocumentsAtSyncStart = try captureLocalSyncDocuments()
+    let applicableIDs = try mirrorAccountProjectionToLocalScope(
+      scope: scope,
+      localDocumentsAtSyncStart: localDocumentsAtSyncStart
+    )
     try mergeLocalSyncScope(into: scope)
     for note in notes {
       if try hasSeedConflict(scope: scope, documentID: note.id, repository: syncRepository) {
@@ -282,6 +295,7 @@ final class NoteStore: ObservableObject {
       }
       do {
         let stored = try syncRepository.storedDocument(scope: scope, id: note.id)
+        guard applicableIDs.contains(note.id) else { continue }
         if stored.isTombstone {
           removeSyncedNotes(ids: [note.id])
         } else if stored.text != note.content {
@@ -311,33 +325,102 @@ final class NoteStore: ObservableObject {
     syncRepository
   }
 
-  func applySyncProjection(scope: ShuffleNoteSyncScope) throws {
+  func captureLocalSyncDocuments() throws -> [String: ShuffleNoteSyncStoredDocument] {
+    guard let syncRepository else {
+      throw NoteStoreSyncBridgeError.repositoryUnavailable(syncBridgeError ?? "SyncCore repository unavailable")
+    }
+    return Dictionary(uniqueKeysWithValues: try syncRepository.projectedDocuments(scope: localSyncScope).map { ($0.id, $0) })
+  }
+
+  @discardableResult
+  func mirrorAccountProjectionToLocalScope(
+    scope: ShuffleNoteSyncScope,
+    localDocumentsAtSyncStart: [String: ShuffleNoteSyncStoredDocument]
+  ) throws -> Set<String> {
     guard let syncRepository else {
       throw NoteStoreSyncBridgeError.repositoryUnavailable(syncBridgeError ?? "SyncCore repository unavailable")
     }
 
-    let projected = try syncRepository.projectedDocuments(scope: scope)
-    var conflictedIDs = Set<String>()
-    for document in projected {
-      if try hasSeedConflict(scope: scope, documentID: document.id, repository: syncRepository) {
-        conflictedIDs.insert(document.id)
-        syncBridgeError = "일부 메모가 기존 로컬 내용과 충돌해 검토 대기 중입니다."
-        continue
-      }
-      do {
+    let currentLocalDocuments = try captureLocalSyncDocuments()
+    let accountDocuments = try syncRepository.projectedDocuments(scope: scope)
+    var applicableIDs = Set<String>()
+
+    for accountDocument in accountDocuments {
+      let snapshot = localDocumentsAtSyncStart[accountDocument.id]
+      let current = currentLocalDocuments[accountDocument.id]
+
+      if snapshot == nil, current == nil {
         _ = try admitMigrationSeed(
           scope: localSyncScope,
-          document: document,
+          document: accountDocument,
           context: syncActorContext,
           repository: syncRepository
         )
-      } catch NoteStoreSyncBridgeError.seedNeedsReview {
-        conflictedIDs.insert(document.id)
-        syncBridgeError = "일부 메모가 기존 로컬 내용과 충돌해 검토 대기 중입니다."
+        applicableIDs.insert(accountDocument.id)
+        continue
       }
+
+      guard let snapshot, let current,
+            snapshot.localGeneration == current.localGeneration,
+            snapshot.text == current.text,
+            snapshot.isTombstone == current.isTombstone else {
+        continue
+      }
+
+      if accountDocument.isTombstone {
+        if !current.isTombstone {
+          _ = try syncRepository.deleteDocument(scope: localSyncScope, id: accountDocument.id)
+        }
+        try recordLocalSyncedBaseline(
+          repository: syncRepository,
+          id: accountDocument.id,
+          sourcePayloadHash: ShuffleNoteSyncSeedHash.sha256("deleted:\(accountDocument.id)")
+        )
+        applicableIDs.insert(accountDocument.id)
+        continue
+      }
+
+      guard !current.isTombstone else { continue }
+      let accountHash = ShuffleNoteSyncSeedHash.sha256("live:\(accountDocument.text)")
+      if current.text == accountDocument.text {
+        try recordLocalSyncedBaseline(repository: syncRepository, id: accountDocument.id, sourcePayloadHash: accountHash)
+        applicableIDs.insert(accountDocument.id)
+        continue
+      }
+
+      let currentHash = ShuffleNoteSyncSeedHash.sha256("live:\(current.text)")
+      guard current.seedSourceHash == currentHash else {
+        continue
+      }
+
+      _ = try syncRepository.editDocument(
+        scope: localSyncScope,
+        id: accountDocument.id,
+        text: accountDocument.text,
+        context: syncActorContext
+      )
+      try recordLocalSyncedBaseline(repository: syncRepository, id: accountDocument.id, sourcePayloadHash: accountHash)
+      try syncRepository.resolveSeedConflicts(scope: scope, using: accountDocument, context: syncActorContext)
+      applicableIDs.insert(accountDocument.id)
     }
 
-    let applicable = projected.filter { !conflictedIDs.contains($0.id) }
+    return applicableIDs
+  }
+
+  func applySyncProjection(
+    scope: ShuffleNoteSyncScope,
+    localDocumentsAtSyncStart: [String: ShuffleNoteSyncStoredDocument]
+  ) throws {
+    guard let syncRepository else {
+      throw NoteStoreSyncBridgeError.repositoryUnavailable(syncBridgeError ?? "SyncCore repository unavailable")
+    }
+
+    let applicableIDs = try mirrorAccountProjectionToLocalScope(
+      scope: scope,
+      localDocumentsAtSyncStart: localDocumentsAtSyncStart
+    )
+    let projected = try syncRepository.projectedDocuments(scope: scope)
+    let applicable = projected.filter { applicableIDs.contains($0.id) }
     let liveDocuments = applicable.filter { !$0.isTombstone }
     let tombstoneIDs = applicable.filter(\.isTombstone).map(\.id)
     removeSyncedNotes(ids: tombstoneIDs)
@@ -506,6 +589,7 @@ final class NoteStore: ObservableObject {
     let initialDocuments = try syncRepository.projectedDocuments(scope: localSyncScope)
     let initialIDs = Set(initialDocuments.map(\.id))
     let deletedIDs = Set(deletedNoteMarkers().map(\.id))
+    let existingNotesByID = Dictionary(uniqueKeysWithValues: fetchNotes().map { ($0.id, $0) })
 
     for marker in deletedNoteMarkers() {
       do {
@@ -525,7 +609,7 @@ final class NoteStore: ObservableObject {
       }
     }
 
-    for note in notes where !initialIDs.contains(note.id) && !deletedIDs.contains(note.id) {
+    for note in existingNotesByID.values where !initialIDs.contains(note.id) && !deletedIDs.contains(note.id) {
       _ = try syncRepository.createDocument(scope: localSyncScope, id: note.id, text: note.content, context: syncActorContext)
     }
 
@@ -533,9 +617,30 @@ final class NoteStore: ObservableObject {
     let tombstoneIDs = documents.filter(\.isTombstone).map(\.id)
     removeSyncedNotes(ids: tombstoneIDs)
     for document in documents where !document.isTombstone {
+      if let existing = existingNotesByID[document.id], existing.content != document.text,
+         isCleanLocalBaseline(document) {
+        continue
+      }
       upsertProjectedNote(id: document.id, content: document.text)
     }
     syncBridgeError = nil
+  }
+
+  private func isCleanLocalBaseline(_ document: ShuffleNoteSyncStoredDocument) -> Bool {
+    guard !document.isTombstone else { return false }
+    return document.seedSourceHash == ShuffleNoteSyncSeedHash.sha256("live:\(document.text)")
+  }
+
+  private func recordLocalSyncedBaseline(
+    repository: ShuffleNoteSyncRepository,
+    id: String,
+    sourcePayloadHash: String
+  ) throws {
+    if let baselineRecorderForTesting {
+      try baselineRecorderForTesting(localSyncScope, id, sourcePayloadHash)
+    } else {
+      try repository.recordSyncedBaseline(scope: localSyncScope, id: id, sourcePayloadHash: sourcePayloadHash)
+    }
   }
 
   private func upsertProjectedNote(id: String, content: String) {

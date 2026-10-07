@@ -226,10 +226,14 @@ final class CloudSyncController: ObservableObject {
 
         let account = try await client.currentAccount()
         try store.prepareForSync(scope: account.scope)
+        let localDocumentsAtSyncStart = try store.captureLocalSyncDocuments()
         let persistedEpoch = try store.accountEpoch(for: account.scope)
         let epoch = max(1, persistedEpoch)
         let report = try await coordinator.synchronize(expectedScope: account.scope, accountEpoch: epoch)
-        try store.applySyncProjection(scope: account.scope)
+        try store.applySyncProjection(
+          scope: account.scope,
+          localDocumentsAtSyncStart: localDocumentsAtSyncStart
+        )
         lastResult = MacSyncRunSummary(
           acknowledgedDocumentCount: report.acknowledgedGenerations.count,
           failedDocumentIDs: report.failedDocumentIDs,

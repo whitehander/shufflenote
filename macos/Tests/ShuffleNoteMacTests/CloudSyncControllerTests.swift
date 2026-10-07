@@ -98,6 +98,33 @@ final class CloudSyncControllerTests: XCTestCase {
     XCTAssertEqual(try repository.storedDocument(scope: scope, id: note.id).text, "다른 계정 원본")
   }
 
+  func testLocalEditDuringSyncAwaitIsPreservedByProjectionSnapshot() async throws {
+    let store = makeStore()
+    let note = try XCTUnwrap(store.addNote(content: "initial local"))
+    let scope = testScope(account: "ck-edit-during-sync")
+    let repository = try XCTUnwrap(store.syncRepositoryForCoordinator)
+    let coordinator = RecordingCoordinator {
+      _ = try? repository.editDocument(scope: scope, id: note.id, text: "remote during await", context: "remote-fixture")
+      store.updateNote(id: note.id, content: "local edit during await")
+    }
+    let preferences = makePreferences()
+    let controller = CloudSyncController(
+      store: store,
+      preferences: preferences,
+      clientFactory: { MockSyncClient(scope: scope) },
+      coordinatorFactory: { _, _ in coordinator }
+    )
+
+    preferences.iCloudSyncEnabled = true
+    controller.syncNow()
+    try await waitForSync(controller)
+
+    XCTAssertEqual(store.notes.first(where: { $0.id == note.id })?.content, "local edit during await")
+    XCTAssertEqual(try repository.storedDocument(scope: localScope(), id: note.id).text, "local edit during await")
+    XCTAssertEqual(try repository.storedDocument(scope: scope, id: note.id).text, "remote during await")
+    XCTAssertTrue(controller.lastError?.contains("검토") ?? false)
+  }
+
   private func makeStore() -> NoteStore {
     let directory = FileManager.default.temporaryDirectory
       .appendingPathComponent(UUID().uuidString, isDirectory: true)
@@ -132,6 +159,13 @@ final class CloudSyncControllerTests: XCTestCase {
       zone: ShuffleNoteSyncCloudKitContract.zoneName
     )
   }
+
+  private func localScope() -> ShuffleNoteSyncScope {
+    ShuffleNoteSyncScope.local(
+      container: ShuffleNoteSyncCloudKitContract.containerIdentifier,
+      zone: ShuffleNoteSyncCloudKitContract.zoneName
+    )
+  }
 }
 
 private final class MockSyncClient: ShuffleNoteSyncCloudClient, MacCloudAccountClient, @unchecked Sendable {
@@ -159,6 +193,11 @@ private final class MockSyncClient: ShuffleNoteSyncCloudClient, MacCloudAccountC
 private final class RecordingCoordinator: MacSyncCoordinating, @unchecked Sendable {
   private let lock = NSLock()
   private var calls = 0
+  private let beforeReturn: (@MainActor @Sendable () -> Void)?
+
+  init(beforeReturn: (@MainActor @Sendable () -> Void)? = nil) {
+    self.beforeReturn = beforeReturn
+  }
 
   var callCount: Int {
     lock.withLock { calls }
@@ -166,6 +205,7 @@ private final class RecordingCoordinator: MacSyncCoordinating, @unchecked Sendab
 
   func synchronize(expectedScope: ShuffleNoteSyncScope, accountEpoch: Int64) async throws -> ShuffleNoteSyncRunReport {
     lock.withLock { calls += 1 }
+    await beforeReturn?()
     return ShuffleNoteSyncRunReport(
       acknowledgedGenerations: [:],
       failedDocumentIDs: [],

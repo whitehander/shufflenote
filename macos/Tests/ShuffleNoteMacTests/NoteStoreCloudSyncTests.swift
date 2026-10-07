@@ -74,24 +74,160 @@ final class NoteStoreCloudSyncTests: XCTestCase {
   }
 
   func testPrepareForSyncRecoversNotesProjectionFromExistingSyncCoreDocument() throws {
-    let store = makeStore()
+    let directory = FileManager.default.temporaryDirectory
+      .appendingPathComponent(UUID().uuidString, isDirectory: true)
+    let databaseURL = directory.appendingPathComponent("shufflenote-test.db")
+    let store = NoteStore(databaseURL: databaseURL)
     let scope = testScope(account: "ck-recovery")
     let note = try XCTUnwrap(store.addNote(content: "stale notes projection"))
     try store.prepareForSync(scope: scope)
+    let repository = try XCTUnwrap(store.syncRepositoryForCoordinator)
+    let local = try repository.storedDocument(scope: localScope(), id: note.id)
+    try repository.recordSyncedBaseline(
+      scope: localScope(),
+      id: note.id,
+      sourcePayloadHash: ShuffleNoteSyncSeedHash.sha256("live:\(local.text)")
+    )
 
-    _ = try store.syncRepositoryForCoordinator?.editDocument(
+    _ = try repository.editDocument(
       scope: scope,
       id: note.id,
       text: "canonical core projection",
       context: "test-core"
     )
+    let persistedAt = note.updatedAt + 10_000_000
+    store.replaceSyncedNotes([
+      CloudNoteSnapshot(
+        id: note.id,
+        content: "canonical core projection",
+        createdAt: note.createdAt,
+        updatedAt: persistedAt,
+        likeScore: note.likeScore,
+        characterCount: "canonical core projection".count,
+        wordCount: 3
+      )
+    ])
 
-    try store.prepareForSync(scope: scope)
-
-    XCTAssertEqual(store.notes.first?.id, note.id)
-    XCTAssertEqual(store.notes.first?.content, "canonical core projection")
+    let restarted = NoteStore(databaseURL: databaseURL)
+    XCTAssertEqual(restarted.notes.first?.content, "canonical core projection")
+    XCTAssertEqual(restarted.notes.first?.updatedAt, persistedAt)
+    try restarted.prepareForSync(scope: scope)
+    XCTAssertEqual(restarted.notes.first?.content, "canonical core projection")
+    XCTAssertEqual(restarted.notes.first?.updatedAt, persistedAt)
   }
 
+  func testCleanLocalProjectionIsMirroredWithoutRepeatingEditsOrChangingTimestamp() throws {
+    let directory = FileManager.default.temporaryDirectory
+      .appendingPathComponent(UUID().uuidString, isDirectory: true)
+    let databaseURL = directory.appendingPathComponent("shufflenote-test.db")
+    let scope = testScope(account: "ck-stale-clean-local")
+    let store = NoteStore(databaseURL: databaseURL)
+    let note = try XCTUnwrap(store.addNote(content: "123456789"))
+    try store.prepareForSync(scope: scope)
+    let repository = try XCTUnwrap(store.syncRepositoryForCoordinator)
+    let oldLocal = try repository.storedDocument(scope: localScope(), id: note.id)
+    try repository.recordSyncedBaseline(
+      scope: localScope(),
+      id: note.id,
+      sourcePayloadHash: ShuffleNoteSyncSeedHash.sha256("live:\(oldLocal.text)")
+    )
+    let persistedAt = note.updatedAt + 10_000_000
+    _ = try repository.editDocument(scope: scope, id: note.id, text: String(repeating: "R", count: 73), context: "remote-fixture")
+    store.replaceSyncedNotes([
+      CloudNoteSnapshot(
+        id: note.id,
+        content: String(repeating: "R", count: 73),
+        createdAt: note.createdAt,
+        updatedAt: persistedAt,
+        likeScore: note.likeScore,
+        characterCount: 73,
+        wordCount: 1
+      )
+    ])
+
+    let restarted = NoteStore(databaseURL: databaseURL)
+    XCTAssertEqual(restarted.notes.first?.content, String(repeating: "R", count: 73))
+    XCTAssertEqual(restarted.notes.first?.updatedAt, persistedAt)
+
+    try restarted.prepareForSync(scope: scope)
+    let mirrored = try repository.storedDocument(scope: localScope(), id: note.id)
+    XCTAssertEqual(mirrored.text, String(repeating: "R", count: 73))
+    XCTAssertEqual(restarted.notes.first?.content, String(repeating: "R", count: 73))
+    XCTAssertEqual(restarted.notes.first?.updatedAt, persistedAt)
+    let generationAfterRepair = mirrored.localGeneration
+    let journalAfterRepair = try repository.localEditJournal(scope: localScope(), documentID: note.id).count
+
+    let applySnapshot = try restarted.captureLocalSyncDocuments()
+    try restarted.applySyncProjection(scope: scope, localDocumentsAtSyncStart: applySnapshot)
+    try restarted.prepareForSync(scope: scope)
+    let afterRepeatedPass = try repository.storedDocument(scope: localScope(), id: note.id)
+    XCTAssertEqual(afterRepeatedPass.text, String(repeating: "R", count: 73))
+    XCTAssertEqual(afterRepeatedPass.localGeneration, generationAfterRepair)
+    XCTAssertEqual(try repository.localEditJournal(scope: localScope(), documentID: note.id).count, journalAfterRepair)
+    XCTAssertEqual(restarted.notes.first?.updatedAt, persistedAt)
+  }
+
+  func testBaselineFailureAfterLocalMirrorKeepsNextDifferentRemoteProjectionBlocked() throws {
+    let store = makeStore()
+    let scope = testScope(account: "ck-baseline-failure")
+    let note = try XCTUnwrap(store.addNote(content: "old local"))
+    try store.prepareForSync(scope: scope)
+    let repository = try XCTUnwrap(store.syncRepositoryForCoordinator)
+    let local = try repository.storedDocument(scope: localScope(), id: note.id)
+    try repository.recordSyncedBaseline(
+      scope: localScope(),
+      id: note.id,
+      sourcePayloadHash: ShuffleNoteSyncSeedHash.sha256("live:\(local.text)")
+    )
+    _ = try repository.editDocument(scope: scope, id: note.id, text: "first remote", context: "remote-fixture")
+    let snapshot = try store.captureLocalSyncDocuments()
+    store.baselineRecorderForTesting = { _, _, _ in throw BaselineFailure.injected }
+
+    XCTAssertThrowsError(try store.mirrorAccountProjectionToLocalScope(scope: scope, localDocumentsAtSyncStart: snapshot))
+    XCTAssertEqual(try repository.storedDocument(scope: localScope(), id: note.id).text, "first remote")
+    XCTAssertTrue(try repository.localEditJournal(scope: localScope(), documentID: note.id).contains { $0.text == "old local" })
+
+    _ = try repository.editDocument(scope: scope, id: note.id, text: "second remote", context: "remote-fixture")
+    let retrySnapshot = try store.captureLocalSyncDocuments()
+    let retryAllowed = try store.mirrorAccountProjectionToLocalScope(scope: scope, localDocumentsAtSyncStart: retrySnapshot)
+    XCTAssertFalse(retryAllowed.contains(note.id))
+    XCTAssertEqual(try repository.storedDocument(scope: localScope(), id: note.id).text, "first remote")
+    XCTAssertEqual(try repository.storedDocument(scope: scope, id: note.id).text, "second remote")
+    XCTAssertTrue(try repository.localEditJournal(scope: localScope(), documentID: note.id).contains { $0.text == "first remote" })
+  }
+
+  func testStartupKeepsNotesWhenCleanLocalSeedIsStaleAndAccountIsUnknown() throws {
+    let directory = FileManager.default.temporaryDirectory
+      .appendingPathComponent(UUID().uuidString, isDirectory: true)
+    let databaseURL = directory.appendingPathComponent("shufflenote-test.db")
+    let store = NoteStore(databaseURL: databaseURL)
+    let note = try XCTUnwrap(store.addNote(content: "old local seed"))
+    let repository = try XCTUnwrap(store.syncRepositoryForCoordinator)
+    let local = try repository.storedDocument(scope: localScope(), id: note.id)
+    try repository.recordSyncedBaseline(
+      scope: localScope(),
+      id: note.id,
+      sourcePayloadHash: ShuffleNoteSyncSeedHash.sha256("live:\(local.text)")
+    )
+    let persistedAt = note.updatedAt + 10_000_000
+    store.replaceSyncedNotes([
+      CloudNoteSnapshot(
+        id: note.id,
+        content: "persisted newer account projection",
+        createdAt: note.createdAt,
+        updatedAt: persistedAt,
+        likeScore: note.likeScore,
+        characterCount: 34,
+        wordCount: 3
+      )
+    ])
+
+    let restarted = NoteStore(databaseURL: databaseURL)
+
+    XCTAssertEqual(restarted.notes.first?.content, "persisted newer account projection")
+    XCTAssertEqual(restarted.notes.first?.updatedAt, persistedAt)
+    XCTAssertEqual(try repository.storedDocument(scope: localScope(), id: note.id).text, "old local seed")
+  }
   func testPrepareForSyncRemovesNotesProjectionForExistingSyncCoreTombstone() throws {
     let store = makeStore()
     let scope = testScope(account: "ck-tombstone")
@@ -225,6 +361,8 @@ final class NoteStoreCloudSyncTests: XCTestCase {
     let databaseURL = directory.appendingPathComponent("shufflenote-test.db")
     return NoteStore(databaseURL: databaseURL)
   }
+
+  private enum BaselineFailure: Error { case injected }
 
   private func localScope() -> ShuffleNoteSyncScope {
     ShuffleNoteSyncScope.local(
