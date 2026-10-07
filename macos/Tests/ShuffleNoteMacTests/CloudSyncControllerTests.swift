@@ -121,8 +121,10 @@ final class CloudSyncControllerTests: XCTestCase {
 
     XCTAssertEqual(store.notes.first(where: { $0.id == note.id })?.content, "local edit during await")
     XCTAssertEqual(try repository.storedDocument(scope: localScope(), id: note.id).text, "local edit during await")
-    XCTAssertEqual(try repository.storedDocument(scope: scope, id: note.id).text, "remote during await")
-    XCTAssertTrue(controller.lastError?.contains("검토") ?? false)
+    let accountText = try repository.storedDocument(scope: scope, id: note.id).text
+    XCTAssertTrue(accountText.contains("remote during await"))
+    XCTAssertTrue(accountText.contains("local edit during await"))
+    XCTAssertNil(controller.lastError)
   }
 
   private func makeStore() -> NoteStore {

@@ -128,6 +128,13 @@ public struct ShuffleNoteSyncDocument: Sendable {
     try document.merge(other: other.document)
   }
 
+  /// A common Automerge change identifies descendants of the same seed.
+  /// Object IDs contain document-local actor indexes and cannot be compared
+  /// across separately loaded documents to establish ancestry.
+  public func sharesTextHistory(with other: ShuffleNoteSyncDocument) -> Bool {
+    !Set(document.getHistory()).isDisjoint(with: other.document.getHistory())
+  }
+
   public func save() -> Data {
     document.save()
   }

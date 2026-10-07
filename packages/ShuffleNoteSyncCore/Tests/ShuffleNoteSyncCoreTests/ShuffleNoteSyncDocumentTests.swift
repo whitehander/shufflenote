@@ -2,6 +2,20 @@ import XCTest
 @testable import ShuffleNoteSyncCore
 
 final class ShuffleNoteSyncDocumentTests: XCTestCase {
+  func testSharedHistoryDistinguishesDescendantsFromIndependentSameTextSeeds() throws {
+    let base = try ShuffleNoteSyncDocument(actor: ShuffleNoteSyncActor("base"), text: "same text")
+    var descendant = try ShuffleNoteSyncDocument(actor: ShuffleNoteSyncActor("mac"), savedBytes: base.save())
+    try descendant.insert(" edited", at: 9)
+    let independent = try ShuffleNoteSyncDocument(actor: ShuffleNoteSyncActor("phone"), text: "same text")
+    XCTAssertTrue(base.sharesTextHistory(with: descendant))
+    XCTAssertTrue(descendant.sharesTextHistory(with: base))
+    XCTAssertFalse(base.sharesTextHistory(with: independent))
+    let sameActorIndependent = try ShuffleNoteSyncDocument(actor: ShuffleNoteSyncActor("base"), text: "different seed")
+    XCTAssertFalse(base.sharesTextHistory(with: sameActorIndependent))
+    let reopened = try ShuffleNoteSyncDocument(actor: ShuffleNoteSyncActor("reopened"), savedBytes: descendant.save())
+    XCTAssertTrue(base.sharesTextHistory(with: reopened))
+  }
+
   func testSeedSHA256UsesStableUTF8HexEncoding() {
     XCTAssertEqual(
       ShuffleNoteSyncSeedHash.sha256("abc"),

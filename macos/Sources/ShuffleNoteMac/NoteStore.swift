@@ -283,11 +283,15 @@ final class NoteStore: ObservableObject {
     activeSyncScope = scope
     syncBridgeError = nil
     let localDocumentsAtSyncStart = try captureLocalSyncDocuments()
-    let applicableIDs = try mirrorAccountProjectionToLocalScope(
+    var applicableIDs = try mirrorAccountProjectionToLocalScope(
       scope: scope,
       localDocumentsAtSyncStart: localDocumentsAtSyncStart
     )
     try mergeLocalSyncScope(into: scope)
+    applicableIDs.formUnion(try mirrorAccountProjectionToLocalScope(
+      scope: scope,
+      localDocumentsAtSyncStart: localDocumentsAtSyncStart
+    ))
     for note in notes {
       if try hasSeedConflict(scope: scope, documentID: note.id, repository: syncRepository) {
         syncBridgeError = "일부 메모가 기존 iCloud 내용과 충돌해 검토 대기 중입니다. 다른 메모는 계속 동기화됩니다."
@@ -367,6 +371,46 @@ final class NoteStore: ObservableObject {
         continue
       }
 
+      if !current.isTombstone, !accountDocument.isTombstone,
+         current.text == accountDocument.text {
+        let hash = ShuffleNoteSyncSeedHash.sha256("live:\(current.text)")
+        try recordLocalSyncedBaseline(repository: syncRepository, id: current.id, sourcePayloadHash: hash)
+        try syncRepository.resolveSeedConflicts(scope: scope, using: accountDocument, context: syncActorContext)
+        applicableIDs.insert(current.id)
+        continue
+      }
+
+      let accountBaselineHash = ShuffleNoteSyncSeedHash.sha256("live:\(accountDocument.text)")
+      let localContentHash = ShuffleNoteSyncSeedHash.sha256("live:\(current.text)")
+      if !current.isTombstone, !accountDocument.isTombstone,
+         current.text != accountDocument.text,
+         current.seedSourceHash == accountBaselineHash,
+         current.seedSourceHash != localContentHash {
+        // The account still has the accepted baseline. Send the exact local
+        // edit before considering a CRDT merge of legacy independent seeds.
+        continue
+      }
+      if !current.isTombstone, !accountDocument.isTombstone,
+         try hasAcceptedBaseline(current, in: scope, repository: syncRepository),
+         try sharesTextHistory(current, accountDocument) {
+        let mergedAccount = try syncRepository.mergeDocument(
+          scope: scope, id: current.id, automergeBytes: current.automergeBytes,
+          isTombstone: false, context: syncActorContext
+        )
+        let mergedLocal = try syncRepository.mergeDocument(
+          scope: localSyncScope, id: current.id, automergeBytes: mergedAccount.automergeBytes,
+          isTombstone: false, context: syncActorContext
+        )
+        try syncRepository.resolveSeedConflicts(scope: scope, using: mergedAccount, context: syncActorContext)
+        try syncRepository.resolveSeedConflicts(scope: localSyncScope, using: mergedLocal, context: syncActorContext)
+        try recordLocalSyncedBaseline(
+          repository: syncRepository, id: current.id,
+          sourcePayloadHash: ShuffleNoteSyncSeedHash.sha256("live:\(mergedLocal.text)")
+        )
+        applicableIDs.insert(current.id)
+        continue
+      }
+
       if accountDocument.isTombstone {
         if !current.isTombstone {
           _ = try syncRepository.deleteDocument(scope: localSyncScope, id: accountDocument.id)
@@ -439,17 +483,13 @@ final class NoteStore: ObservableObject {
     do {
       let localStored = try commitLocalSyncDocument(id: id, content: content, allowCreate: allowCreate)
       if let activeSyncScope, activeSyncScope != localSyncScope {
-        if try hasSeedConflict(scope: activeSyncScope, documentID: id, repository: syncRepository) {
-          syncBridgeError = "이 메모는 기존 iCloud 내용과 충돌해 동기화 검토 대기 중입니다. 입력한 내용은 이 Mac에 저장했습니다."
-        } else {
-          _ = try admitMigrationSeed(
-            scope: activeSyncScope,
-            document: localStored,
-            context: syncActorContext,
-            repository: syncRepository
-          )
-          syncBridgeError = nil
-        }
+        _ = try admitMigrationSeed(
+          scope: activeSyncScope,
+          document: localStored,
+          context: syncActorContext,
+          repository: syncRepository
+        )
+        syncBridgeError = nil
       } else {
         syncBridgeError = nil
       }
@@ -473,17 +513,13 @@ final class NoteStore: ObservableObject {
     do {
       let localDeleted = try deleteLocalSyncDocument(id: id)
       if let activeSyncScope, activeSyncScope != localSyncScope {
-        if try hasSeedConflict(scope: activeSyncScope, documentID: id, repository: syncRepository) {
-          syncBridgeError = "이 메모는 기존 iCloud 내용과 충돌해 동기화 검토 대기 중입니다. 삭제는 이 Mac에 저장했습니다."
-        } else {
-          _ = try admitMigrationSeed(
-            scope: activeSyncScope,
-            document: localDeleted,
-            context: syncActorContext,
-            repository: syncRepository
-          )
-          syncBridgeError = nil
-        }
+        _ = try admitMigrationSeed(
+          scope: activeSyncScope,
+          document: localDeleted,
+          context: syncActorContext,
+          repository: syncRepository
+        )
+        syncBridgeError = nil
       } else {
         syncBridgeError = nil
       }
@@ -566,6 +602,31 @@ final class NoteStore: ObservableObject {
     context: String,
     repository: ShuffleNoteSyncRepository
   ) throws -> ShuffleNoteSyncStoredDocument {
+    let current: ShuffleNoteSyncStoredDocument?
+    do {
+      current = try repository.storedDocument(scope: scope, id: document.id)
+    } catch ShuffleNoteSyncRepositoryError.missingDocument {
+      current = nil
+    }
+    if let current, !current.isTombstone, !document.isTombstone {
+      let accountHash = ShuffleNoteSyncSeedHash.sha256("live:\(current.text)")
+      if document.seedSourceHash == accountHash {
+        let updated = current.text == document.text ? current : try repository.editDocument(
+          scope: scope, id: document.id, text: document.text, context: context
+        )
+        try repository.resolveSeedConflicts(scope: scope, using: updated, context: context)
+        return updated
+      }
+      if try hasAcceptedBaseline(document, in: scope, repository: repository),
+         try sharesTextHistory(current, document) {
+        let merged = try repository.mergeDocument(
+          scope: scope, id: document.id, automergeBytes: document.automergeBytes,
+          isTombstone: false, context: context
+        )
+        try repository.resolveSeedConflicts(scope: scope, using: merged, context: context)
+        return merged
+      }
+    }
     let source = document.isTombstone ? "deleted:\(document.id)" : "live:\(document.text)"
     let admission = try repository.admitSeed(
       scope: scope,
@@ -578,7 +639,38 @@ final class NoteStore: ObservableObject {
     guard admission.outcome != .conflict else {
       throw NoteStoreSyncBridgeError.seedNeedsReview(document.id)
     }
+    if scope != localSyncScope, document.scope == localSyncScope,
+       !document.isTombstone, admission.document.text == document.text {
+      try recordLocalSyncedBaseline(
+        repository: repository, id: document.id,
+        sourcePayloadHash: ShuffleNoteSyncSeedHash.sha256(source)
+      )
+    }
+    if admission.document.isTombstone {
+      try repository.resolveSeedConflicts(scope: scope, using: admission.document, context: context)
+    }
     return admission.document
+  }
+
+  private func hasAcceptedBaseline(
+    _ document: ShuffleNoteSyncStoredDocument,
+    in scope: ShuffleNoteSyncScope,
+    repository: ShuffleNoteSyncRepository
+  ) throws -> Bool {
+    guard let hash = document.seedSourceHash else { return false }
+    return try repository.seedPendingItems(scope: scope, documentID: document.id).contains {
+      $0.sourcePayloadHash == hash && $0.state == .admitted
+    }
+  }
+
+  private func sharesTextHistory(
+    _ first: ShuffleNoteSyncStoredDocument,
+    _ second: ShuffleNoteSyncStoredDocument
+  ) throws -> Bool {
+    let actor = ShuffleNoteSyncActor(syncActorContext)
+    let firstDocument = try ShuffleNoteSyncDocument(actor: actor, savedBytes: first.automergeBytes)
+    let secondDocument = try ShuffleNoteSyncDocument(actor: actor, savedBytes: second.automergeBytes)
+    return firstDocument.sharesTextHistory(with: secondDocument)
   }
 
   private func recoverLocalSyncProjection() throws {
