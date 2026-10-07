@@ -133,6 +133,15 @@ final class NoteStoreCloudSyncTests: XCTestCase {
     )
     let persistedAt = note.updatedAt + 10_000_000
     _ = try repository.editDocument(scope: scope, id: note.id, text: String(repeating: "R", count: 73), context: "remote-fixture")
+    let accountDocument = try repository.storedDocument(scope: scope, id: note.id)
+    _ = try repository.admitSeed(
+      scope: localScope(),
+      id: note.id,
+      automergeBytes: accountDocument.automergeBytes,
+      isTombstone: false,
+      sourcePayloadHash: ShuffleNoteSyncSeedHash.sha256("live:\(accountDocument.text)"),
+      context: "startup-conflict-fixture"
+    )
     store.replaceSyncedNotes([
       CloudNoteSnapshot(
         id: note.id,
@@ -148,10 +157,13 @@ final class NoteStoreCloudSyncTests: XCTestCase {
     let restarted = NoteStore(databaseURL: databaseURL)
     XCTAssertEqual(restarted.notes.first?.content, String(repeating: "R", count: 73))
     XCTAssertEqual(restarted.notes.first?.updatedAt, persistedAt)
+    XCTAssertTrue(try repository.seedPendingItems(scope: localScope(), documentID: note.id).contains { $0.state == .conflict })
 
     try restarted.prepareForSync(scope: scope)
     let mirrored = try repository.storedDocument(scope: localScope(), id: note.id)
     XCTAssertEqual(mirrored.text, String(repeating: "R", count: 73))
+    XCTAssertFalse(try repository.seedPendingItems(scope: localScope(), documentID: note.id).contains { $0.state == .conflict })
+    XCTAssertFalse(try repository.recoveryItems(scope: localScope(), documentID: note.id).isEmpty)
     XCTAssertEqual(restarted.notes.first?.content, String(repeating: "R", count: 73))
     XCTAssertEqual(restarted.notes.first?.updatedAt, persistedAt)
     let generationAfterRepair = mirrored.localGeneration

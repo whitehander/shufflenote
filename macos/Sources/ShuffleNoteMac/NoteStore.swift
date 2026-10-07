@@ -400,7 +400,7 @@ final class NoteStore: ObservableObject {
         context: syncActorContext
       )
       try recordLocalSyncedBaseline(repository: syncRepository, id: accountDocument.id, sourcePayloadHash: accountHash)
-      try syncRepository.resolveSeedConflicts(scope: scope, using: accountDocument, context: syncActorContext)
+      try syncRepository.resolveSeedConflicts(scope: localSyncScope, using: accountDocument, context: syncActorContext)
       applicableIDs.insert(accountDocument.id)
     }
 
