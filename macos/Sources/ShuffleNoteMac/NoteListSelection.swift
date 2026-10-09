@@ -96,4 +96,24 @@ struct NoteListSelection: Equatable {
 
     return true
   }
+
+  @discardableResult
+  mutating func reconcileAfterDeletions(
+    expectedDeletedIDs: Set<String>,
+    remainingStoreIDs: Set<String>,
+    visibleIDs: [String],
+    replacementID: String?
+  ) -> Set<String> {
+    let deletedIDs = expectedDeletedIDs.subtracting(remainingStoreIDs)
+    selectedIDs.subtract(deletedIDs)
+    reconcile(visibleIDs: visibleIDs)
+
+    if selectedIDs.isEmpty,
+       let replacementID,
+       visibleIDs.contains(replacementID) {
+      selectOnly(replacementID)
+    }
+
+    return deletedIDs
+  }
 }

@@ -230,13 +230,45 @@ struct OrganizerView: View {
   }
 
   private func deleteListSelection() {
-    guard listSelection.selectedIDs.count == 1,
-          let selectedListID = listSelection.selectedIDs.first,
-          let note = store.notes.first(where: { $0.id == selectedListID })
-    else {
+    let selectedIDs = listSelection.selectedIDs
+    let notesToDelete = filteredNotes.filter { selectedIDs.contains($0.id) }
+    guard !notesToDelete.isEmpty else {
       return
     }
-    deleteNoteAndSelectReplacement(note)
+
+    let deletedNoteIDs = Set(notesToDelete.map(\.id))
+    let deletingSelectedNote = selectedNoteID.map(deletedNoteIDs.contains) ?? false
+    let replacement = replacementAfterDeleting(notesToDelete, from: filteredNotes)
+    if deletingSelectedNote {
+      autosaveTask?.cancel()
+      autosaveTask = nil
+    }
+
+    for note in notesToDelete {
+      store.deleteNote(id: note.id)
+    }
+
+    let actualDeletedIDs = listSelection.reconcileAfterDeletions(
+      expectedDeletedIDs: deletedNoteIDs,
+      remainingStoreIDs: Set(store.notes.map(\.id)),
+      visibleIDs: filteredNotes.map(\.id),
+      replacementID: replacement?.id
+    )
+
+    guard deletingSelectedNote, actualDeletedIDs.contains(selectedNoteID ?? "") else {
+      if deletingSelectedNote {
+        scheduleAutosave()
+      }
+      return
+    }
+
+    autosaveTask?.cancel()
+    if let replacementID = replacement?.id,
+       let replacement = store.notes.first(where: { $0.id == replacementID }) {
+      selectNoteAfterDeletion(replacement)
+    } else {
+      createBlankNoteFromDeletion()
+    }
   }
 
   private func deleteNote(_ note: Note) {
@@ -283,6 +315,22 @@ struct OrganizerView: View {
 
   private func replacementAfterDeleting(_ note: Note) -> Note? {
     NoteDeletionSelection.replacement(in: filteredNotes, deleting: note)
+  }
+
+  private func replacementAfterDeleting(_ notes: [Note], from visibleNotes: [Note]) -> Note? {
+    let deletedIDs = Set(notes.map(\.id))
+    let selectedIndex = selectedNoteID.flatMap { id in
+      visibleNotes.firstIndex(where: { $0.id == id })
+    }
+
+    if let selectedIndex {
+      let followingNotes = visibleNotes.dropFirst(selectedIndex + 1)
+      if let followingNote = followingNotes.first(where: { !deletedIDs.contains($0.id) }) {
+        return followingNote
+      }
+    }
+
+    return visibleNotes.first { !deletedIDs.contains($0.id) }
   }
 
   private func createBlankNoteFromDeletion() {
@@ -415,7 +463,11 @@ struct NoteListPane: View {
                     openQuickInput(note)
                   },
                   onDelete: {
-                    deleteNote(note)
+                    if selectedNoteIDs.count > 1, selectedNoteIDs.contains(note.id) {
+                      deleteListSelection()
+                    } else {
+                      deleteNote(note)
+                    }
                   }
                 )
               }

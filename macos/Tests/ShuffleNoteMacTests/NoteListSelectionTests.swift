@@ -159,6 +159,36 @@ final class NoteListSelectionTests: XCTestCase {
     XCTAssertEqual(selection.anchorID, "C")
   }
 
+  func testBulkDeletionRemovesAllDeletedIDsAndSelectsReplacement() {
+    var selection = NoteListSelection(selectedIDs: ["B", "D"], anchorID: "D")
+
+    let deletedIDs = selection.reconcileAfterDeletions(
+      expectedDeletedIDs: ["B", "D"],
+      remainingStoreIDs: ["A", "C", "E"],
+      visibleIDs: ["A", "C", "E"],
+      replacementID: "E"
+    )
+
+    XCTAssertEqual(deletedIDs, ["B", "D"])
+    XCTAssertEqual(selection.selectedIDs, ["E"])
+    XCTAssertEqual(selection.anchorID, "E")
+  }
+
+  func testBulkDeletionKeepsNotesWhoseDeletionFailedSelected() {
+    var selection = NoteListSelection(selectedIDs: ["B", "D"], anchorID: "D")
+
+    let deletedIDs = selection.reconcileAfterDeletions(
+      expectedDeletedIDs: ["B", "D"],
+      remainingStoreIDs: ["A", "C", "D", "E"],
+      visibleIDs: ["A", "C", "D", "E"],
+      replacementID: "E"
+    )
+
+    XCTAssertEqual(deletedIDs, ["B"])
+    XCTAssertEqual(selection.selectedIDs, ["D"])
+    XCTAssertEqual(selection.anchorID, "D")
+  }
+
   func testDeletingLastVisibleNoteLeavesSelectionEmpty() {
     var selection = NoteListSelection(selectedIDs: ["B"], anchorID: "B")
 

@@ -1,4 +1,5 @@
 import AppKit
+import Carbon.HIToolbox
 import XCTest
 @testable import ShuffleNoteMac
 
@@ -105,6 +106,17 @@ final class NoteRowMouseInteractionTests: XCTestCase {
     XCTAssertEqual(harness.deleteCount, 10)
   }
 
+  func testBackspaceAndForwardDeleteUseTheListDeleteCallback() {
+    let view = NoteListKeyHandlingView()
+    var deleteCount = 0
+    view.onDelete = { deleteCount += 1 }
+
+    view.keyDown(with: keyEvent(keyCode: UInt16(kVK_Delete), character: "\u{8}"))
+    view.keyDown(with: keyEvent(keyCode: UInt16(kVK_ForwardDelete), character: "\u{7f}"))
+
+    XCTAssertEqual(deleteCount, 2)
+  }
+
   func testUpdateClearsOldDoubleClickStateAndOldClosure() {
     let harness = MouseHarness(noteID: "A")
 
@@ -198,5 +210,20 @@ final class NoteRowMouseInteractionTests: XCTestCase {
     override func presentContextMenu(_ menu: NSMenu, event: NSEvent) {
       presentedMenuCount += 1
     }
+  }
+
+  private func keyEvent(keyCode: UInt16, character: String) -> NSEvent {
+    NSEvent.keyEvent(
+      with: .keyDown,
+      location: .zero,
+      modifierFlags: [],
+      timestamp: 10,
+      windowNumber: 0,
+      context: nil,
+      characters: character,
+      charactersIgnoringModifiers: character,
+      isARepeat: false,
+      keyCode: keyCode
+    )!
   }
 }
