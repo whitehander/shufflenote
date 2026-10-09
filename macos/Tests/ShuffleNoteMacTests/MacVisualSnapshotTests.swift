@@ -43,7 +43,7 @@ final class MacVisualSnapshotTests: XCTestCase {
         NoteListPane(
           store: store,
           notes: notes,
-          selectedNoteID: selectedNote.id,
+          selectedNoteIDs: [selectedNote.id],
           focusNonce: 0,
           presentation: presentation,
           searchText: .constant(""),
@@ -52,9 +52,9 @@ final class MacVisualSnapshotTests: XCTestCase {
           preferences: preferences,
           cloudSyncController: cloudSyncController,
           createNote: {},
-          deleteSelectedNote: {},
+          deleteListSelection: {},
           deleteNote: { _ in },
-          selectNote: { _ in },
+          selectNote: { _, _ in },
           openQuickInput: { _ in }
         )
         .frame(width: 310)

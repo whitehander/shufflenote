@@ -41,6 +41,7 @@ struct OrganizerView: View {
 
   @State private var searchText = ""
   @State private var sortKey: NoteSortKey = .recent
+  @State private var listSelection = NoteListSelection()
   @State private var selectedNoteID: String?
   @State private var draftContent = ""
   @State private var savedDraftContent = ""
@@ -95,7 +96,7 @@ struct OrganizerView: View {
       NoteListPane(
         store: store,
         notes: filteredNotes,
-        selectedNoteID: selectedNoteID,
+        selectedNoteIDs: listSelection.selectedIDs,
         focusNonce: noteListFocusNonce,
         presentation: presentation,
         searchText: $searchText,
@@ -104,7 +105,7 @@ struct OrganizerView: View {
         preferences: preferences,
         cloudSyncController: cloudSyncController,
         createNote: createBlankNote,
-        deleteSelectedNote: deleteSelectedNote,
+        deleteListSelection: deleteListSelection,
         deleteNote: deleteNote,
         selectNote: selectNoteFromList,
         openQuickInput: { note in
@@ -139,8 +140,14 @@ struct OrganizerView: View {
       guard draftContent != savedDraftContent else { return }
       scheduleAutosave()
     }
-    .onReceive(store.$notes) { _ in
+    .onChange(of: store.notes) { _ in
       refreshSelectionAndDraftFromStoreIfSafe()
+    }
+    .onChange(of: searchText) { _ in
+      reconcileListSelection()
+    }
+    .onChange(of: sortKey) { _ in
+      reconcileListSelection()
     }
     .onDisappear {
       saveDraftNow()
@@ -162,11 +169,15 @@ struct OrganizerView: View {
       return
     }
     if let first = filteredNotes.first {
+      listSelection.selectOnly(first.id)
       selectNote(first)
     }
   }
 
   private func selectNote(_ note: Note, savingCurrentDraft: Bool = true) {
+    if selectedNoteID == note.id {
+      return
+    }
     if savingCurrentDraft {
       saveDraftNow()
     }
@@ -175,8 +186,25 @@ struct OrganizerView: View {
     draftContent = note.content
   }
 
-  private func selectNoteFromList(_ note: Note) {
-    selectNote(note)
+  private func selectNoteFromList(_ note: Note, intent: NoteListSelectionIntent) {
+    let visibleIDs = filteredNotes.map(\.id)
+    guard let noteIDToOpen = listSelection.apply(id: note.id, intent: intent, visibleIDs: visibleIDs) else {
+      noteListFocusNonce += 1
+      return
+    }
+
+    guard noteIDToOpen != selectedNoteID else {
+      noteListFocusNonce += 1
+      return
+    }
+
+    saveDraftNow()
+    guard let noteToOpen = store.notes.first(where: { $0.id == noteIDToOpen }) else {
+      reconcileListSelection()
+      noteListFocusNonce += 1
+      return
+    }
+    selectNote(noteToOpen, savingCurrentDraft: false)
     noteListFocusNonce += 1
   }
 
@@ -185,6 +213,7 @@ struct OrganizerView: View {
     guard let note = store.createBlankNote() else {
       return
     }
+    listSelection.selectOnly(note.id)
     selectNote(note, savingCurrentDraft: false)
     focusEditor()
   }
@@ -200,6 +229,16 @@ struct OrganizerView: View {
     deleteNoteAndSelectReplacement(note)
   }
 
+  private func deleteListSelection() {
+    guard listSelection.selectedIDs.count == 1,
+          let selectedListID = listSelection.selectedIDs.first,
+          let note = store.notes.first(where: { $0.id == selectedListID })
+    else {
+      return
+    }
+    deleteNoteAndSelectReplacement(note)
+  }
+
   private func deleteNote(_ note: Note) {
     deleteNoteAndSelectReplacement(note)
   }
@@ -207,18 +246,34 @@ struct OrganizerView: View {
   private func deleteNoteAndSelectReplacement(_ note: Note) {
     let deletingSelectedNote = note.id == selectedNote?.id
     let replacement = replacementAfterDeleting(note)
+    let replacementID = replacement?.id
     if deletingSelectedNote {
       autosaveTask?.cancel()
     }
 
     store.deleteNote(id: note.id)
 
+    let deletionSucceeded = listSelection.reconcileAfterDeletion(
+      deletedID: note.id,
+      remainingStoreIDs: Set(store.notes.map(\.id)),
+      visibleIDs: filteredNotes.map(\.id),
+      replacementID: replacementID
+    )
+
+    guard deletionSucceeded else {
+      if deletingSelectedNote {
+        scheduleAutosave()
+      }
+      return
+    }
+
     guard deletingSelectedNote else {
       return
     }
 
     autosaveTask?.cancel()
-    if let replacement {
+    if let replacementID,
+       let replacement = store.notes.first(where: { $0.id == replacementID }) {
       selectNoteAfterDeletion(replacement)
       return
     }
@@ -237,6 +292,7 @@ struct OrganizerView: View {
     guard let note = store.createBlankNote() else {
       return
     }
+    listSelection.selectOnly(note.id)
     selectNote(note, savingCurrentDraft: false)
     noteListFocusNonce += 1
   }
@@ -282,10 +338,15 @@ struct OrganizerView: View {
   }
 
   private func refreshSelectionAndDraftFromStoreIfSafe() {
+    reconcileListSelection()
+
     if let selectedNoteID, !store.notes.contains(where: { $0.id == selectedNoteID }) {
       autosaveTask?.cancel()
       autosaveTask = nil
       if let first = filteredNotes.first {
+        if listSelection.selectedIDs.isEmpty {
+          listSelection.selectOnly(first.id)
+        }
         selectNote(first, savingCurrentDraft: false)
       } else {
         self.selectedNoteID = nil
@@ -301,12 +362,16 @@ struct OrganizerView: View {
     savedDraftContent = note.content
     draftContent = note.content
   }
+
+  private func reconcileListSelection() {
+    listSelection.reconcile(visibleIDs: filteredNotes.map(\.id))
+  }
 }
 
 struct NoteListPane: View {
   @ObservedObject var store: NoteStore
   let notes: [Note]
-  let selectedNoteID: String?
+  let selectedNoteIDs: Set<String>
   let focusNonce: Int
   let presentation: ScratchBoardPresentation
   @Binding var searchText: String
@@ -315,9 +380,9 @@ struct NoteListPane: View {
   @ObservedObject var preferences: AppPreferences
   @ObservedObject var cloudSyncController: CloudSyncController
   let createNote: () -> Void
-  let deleteSelectedNote: () -> Void
+  let deleteListSelection: () -> Void
   let deleteNote: (Note) -> Void
-  let selectNote: (Note) -> Void
+  let selectNote: (Note, NoteListSelectionIntent) -> Void
   let openQuickInput: (Note) -> Void
 
   var body: some View {
@@ -337,24 +402,22 @@ struct NoteListPane: View {
             ForEach(notes) { note in
               NoteListRow(
                 note: note,
-                selected: note.id == selectedNoteID
+                selected: selectedNoteIDs.contains(note.id)
               )
               .contentShape(Rectangle())
-              .onTapGesture {
-                selectNote(note)
-              }
-              .simultaneousGesture(
-                TapGesture(count: 2).onEnded {
-                  selectNote(note)
-                  openQuickInput(note)
-                }
-              )
-              .contextMenu {
-                Button(role: .destructive) {
-                  deleteNote(note)
-                } label: {
-                  Label("삭제", systemImage: "trash")
-                }
+              .overlay {
+                NoteRowMouseInteraction(
+                  noteID: note.id,
+                  onClick: { intent in
+                    selectNote(note, intent)
+                  },
+                  onOpenQuickInput: {
+                    openQuickInput(note)
+                  },
+                  onDelete: {
+                    deleteNote(note)
+                  }
+                )
               }
             }
           }
@@ -369,14 +432,15 @@ struct NoteListPane: View {
         settingsVisible: $settingsVisible,
         preferences: preferences,
         cloudSyncController: cloudSyncController,
-        createNote: createNote
+        createNote: createNote,
+        selectionCount: selectedNoteIDs.count
       )
     }
     .background(.bar)
     .background(
       NoteListKeyboardHandler(
         focusNonce: focusNonce,
-        onDelete: deleteSelectedNote
+        onDelete: deleteListSelection
       )
     )
   }
@@ -413,6 +477,14 @@ struct NoteListBottomBar: View {
   @ObservedObject var preferences: AppPreferences
   @ObservedObject var cloudSyncController: CloudSyncController
   let createNote: () -> Void
+  let selectionCount: Int
+
+  private var countLabel: String {
+    if selectionCount > 1 {
+      return "\(presentation.visibleCountLabel) · \(selectionCount)개 선택"
+    }
+    return presentation.visibleCountLabel
+  }
 
   var body: some View {
     HStack(spacing: 8) {
@@ -425,7 +497,7 @@ struct NoteListBottomBar: View {
 
       Spacer()
 
-      Text(presentation.visibleCountLabel)
+      Text(countLabel)
         .font(.caption2.weight(.bold))
         .foregroundStyle(.secondary)
         .padding(.horizontal, 7)
@@ -559,6 +631,7 @@ struct NoteListRow: View {
     .padding(.bottom, CGFloat(NoteListRowLayoutMetrics.bottomPadding))
     .background(selected ? Color.accentColor.opacity(0.16) : Color.clear)
     .padding(CGFloat(NoteListRowSelectionMetrics.edgeInset))
+    .accessibilityAddTraits(selected ? .isSelected : [])
     .overlay(alignment: .bottom) {
       Divider()
         .padding(.leading, 14)
@@ -807,7 +880,7 @@ struct EditorPane: View {
         }
         .buttonStyle(ToolbarIconButtonStyle())
         .disabled(note == nil)
-        .help("노트 삭제")
+        .help("현재 열린 노트 삭제")
       }
       .padding(.horizontal, 18)
       .frame(height: DesktopLayout.mainHeaderHeight)
