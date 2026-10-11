@@ -260,6 +260,9 @@ final class NoteStoreCloudSyncTests: XCTestCase {
     let note = try XCTUnwrap(store.addNote(content: "offline before account"))
     store.updateNote(id: note.id, content: "offline edit before account")
 
+    XCTAssertEqual(try store.syncRepositoryForCoordinator?.storedDocument(scope: localScope(), id: note.id).text, "offline before account")
+    try store.flushPendingSyncEdits()
+
     let localStored = try XCTUnwrap(store.syncRepositoryForCoordinator?.storedDocument(scope: localScope(), id: note.id))
     XCTAssertEqual(localStored.text, "offline edit before account")
     XCTAssertTrue(try XCTUnwrap(store.syncRepositoryForCoordinator?.pendingOutbox(scope: localScope()).isEmpty))
@@ -300,6 +303,8 @@ final class NoteStoreCloudSyncTests: XCTestCase {
     XCTAssertEqual(restarted.notes.first?.content, "sync core canonical before crash")
 
     restarted.updateNote(id: note.id, content: "offline edit after restart")
+    XCTAssertEqual(try restarted.syncRepositoryForCoordinator?.storedDocument(scope: localScope(), id: note.id).text, "sync core canonical before crash")
+    try restarted.flushPendingSyncEdits()
     let localAfterOfflineEdit = try XCTUnwrap(restarted.syncRepositoryForCoordinator?.storedDocument(scope: localScope(), id: note.id))
     XCTAssertEqual(localAfterOfflineEdit.text, "offline edit after restart")
 
@@ -324,6 +329,7 @@ final class NoteStoreCloudSyncTests: XCTestCase {
     store.updateNote(id: note.id, content: "first local edit")
     XCTAssertEqual(store.notes.first?.content, "first local edit")
     XCTAssertEqual(try repository.storedDocument(scope: scope, id: note.id).text, "existing cloud version")
+    try store.prepareForSync(scope: scope)
     let conflictCount = try repository.seedPendingItems(scope: scope, documentID: note.id).filter { $0.state == .conflict }.count
     XCTAssertGreaterThan(conflictCount, 0)
 

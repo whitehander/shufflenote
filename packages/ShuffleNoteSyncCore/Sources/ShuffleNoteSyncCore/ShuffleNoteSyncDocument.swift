@@ -124,6 +124,46 @@ public struct ShuffleNoteSyncDocument: Sendable {
     try document.spliceText(obj: textObjectId, start: 0, delete: Int64(currentCount), value: text)
   }
 
+  /// Replaces the smallest single range that can transform the current text
+  /// into `text`, measuring both boundaries in Unicode scalars.
+  ///
+  /// Unlike `replaceText(with:)`, this preserves Automerge history outside the
+  /// changed middle range so related actors can merge edits at separate
+  /// locations. Scalar-identical text is a no-op; canonically equivalent but
+  /// scalar-distinct text is still written exactly as supplied.
+  public mutating func replaceTextMinimally(with text: String) throws {
+    let currentScalars = Array(try self.text.unicodeScalars)
+    let targetScalars = Array(text.unicodeScalars)
+    guard currentScalars != targetScalars else { return }
+    guard let textObjectId = try textObjectId() else {
+      throw ShuffleNoteSyncCoreError.missingTextObject
+    }
+
+    var prefixCount = 0
+    while prefixCount < currentScalars.count,
+          prefixCount < targetScalars.count,
+          currentScalars[prefixCount] == targetScalars[prefixCount] {
+      prefixCount += 1
+    }
+
+    var suffixCount = 0
+    while suffixCount < currentScalars.count - prefixCount,
+          suffixCount < targetScalars.count - prefixCount,
+          currentScalars[currentScalars.count - suffixCount - 1] == targetScalars[targetScalars.count - suffixCount - 1] {
+      suffixCount += 1
+    }
+
+    let targetEnd = targetScalars.count - suffixCount
+    let insertedText = String(String.UnicodeScalarView(targetScalars[prefixCount..<targetEnd]))
+    let deletedCount = currentScalars.count - prefixCount - suffixCount
+    try document.spliceText(
+      obj: textObjectId,
+      start: UInt64(prefixCount),
+      delete: Int64(deletedCount),
+      value: insertedText
+    )
+  }
+
   public mutating func merge(_ other: ShuffleNoteSyncDocument) throws {
     try document.merge(other: other.document)
   }

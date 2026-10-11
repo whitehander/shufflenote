@@ -84,6 +84,59 @@ final class ShuffleNoteSyncDocumentTests: XCTestCase {
     XCTAssertEqual(try phoneAfterRestart.text, "hello newworld")
   }
 
+  func testMinimalReplacementUsesOneScalarRangeAndPreservesExactUnicode() throws {
+    let cases: [(String, String)] = [
+      ("", "start"),
+      ("start", ""),
+      ("prefix middle suffix", "prefix inserted suffix"),
+      ("a\r\n👨‍👩‍👧‍👦 blank\n\nend", "a\r\n👨‍👩‍👧‍👦 changed\n\nend"),
+      ("😀left👩🏽‍💻right", "😀left🧑‍🚀right"),
+      ("tail🫶", "tail🫶 and more")
+    ]
+
+    for (original, replacement) in cases {
+      var document = try ShuffleNoteSyncDocument(actor: ShuffleNoteSyncActor("minimal-case"), text: original)
+      try document.replaceTextMinimally(with: replacement)
+      XCTAssertEqual(Array(try document.text.unicodeScalars), Array(replacement.unicodeScalars))
+    }
+  }
+
+  func testMinimalReplacementNoOpsOnlyForScalarIdenticalText() throws {
+    let original = "café 👨‍👩‍👧‍👦\r\n"
+    var unchanged = try ShuffleNoteSyncDocument(actor: ShuffleNoteSyncActor("minimal-noop"), text: original)
+    let originalBytes = unchanged.save()
+    try unchanged.replaceTextMinimally(with: original)
+    XCTAssertEqual(unchanged.save(), originalBytes)
+
+    let precomposed = "é"
+    let decomposed = "e\u{301}"
+    XCTAssertEqual(precomposed, decomposed, "Swift String equality is canonically equivalent here.")
+    var normalized = try ShuffleNoteSyncDocument(actor: ShuffleNoteSyncActor("minimal-normalization"), text: precomposed)
+    try normalized.replaceTextMinimally(with: decomposed)
+    XCTAssertEqual(Array(try normalized.text.unicodeScalars), Array(decomposed.unicodeScalars))
+    XCTAssertNotEqual(Array(try normalized.text.unicodeScalars), Array(precomposed.unicodeScalars))
+  }
+
+  func testMinimalReplacementMergesSeparateRelatedActorEditsAndKeepsCursor() throws {
+    let base = try ShuffleNoteSyncDocument(actor: ShuffleNoteSyncActor("minimal-merge-base"), text: "one two three four")
+    var left = try ShuffleNoteSyncDocument(actor: ShuffleNoteSyncActor("minimal-merge-left"), savedBytes: base.save())
+    var right = try ShuffleNoteSyncDocument(actor: ShuffleNoteSyncActor("minimal-merge-right"), savedBytes: base.save())
+    let leftCursor = try left.cursor(at: 8)
+    let rightCursor = try right.cursor(at: 8)
+
+    try left.replaceTextMinimally(with: "one TWO three four")
+    try right.replaceTextMinimally(with: "one two three FOUR")
+    XCTAssertTrue(base.sharesTextHistory(with: left))
+    XCTAssertTrue(base.sharesTextHistory(with: right))
+
+    try left.merge(right)
+    try right.merge(left)
+    XCTAssertEqual(try left.text, "one TWO three FOUR")
+    XCTAssertEqual(try right.text, try left.text)
+    XCTAssertEqual(try left.position(of: leftCursor), 8)
+    XCTAssertEqual(try right.position(of: rightCursor), 8)
+  }
+
   func testUnicodeScalarOffsetsSurviveReloadAndPreserveUnicode() throws {
     let seedText = "A🌙가e\u{301}👨‍👩‍👧‍👦Z"
     let seed = try ShuffleNoteSyncDocument(actor: ShuffleNoteSyncActor("actor-seed"), text: seedText)

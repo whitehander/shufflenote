@@ -6,6 +6,7 @@ import SwiftUI
 final class AppDelegate: NSObject, NSApplicationDelegate {
   private let store = NoteStore()
   private let preferences = AppPreferences.shared
+  private let mainEditorFlushHandler = MainEditorFlushHandler()
   private lazy var cloudSyncController = CloudSyncController(store: store, preferences: preferences)
   private var mainWindowController: MainWindowController?
   private var quickInputController: QuickInputController?
@@ -50,6 +51,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     false
   }
 
+  func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+    guard mainEditorFlushHandler.flush(), quickInputController?.flushForLifecycle() ?? true else {
+      mainWindowController?.show()
+      return .terminateCancel
+    }
+    return .terminateNow
+  }
+
   func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
     if !flag {
       showMainWindow()
@@ -66,7 +75,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
       store: store,
       preferences: preferences,
       cloudSyncController: cloudSyncController,
-      quickInputController: quickInputController
+      quickInputController: quickInputController,
+      editorFlushHandler: mainEditorFlushHandler
     )
 
     let window = NSWindow(
@@ -82,6 +92,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     window.contentView = NSHostingView(rootView: rootView)
     window.center()
     mainWindowController = MainWindowController(window: window)
+    mainWindowController?.flushBeforeHide = { [weak self] in
+      self?.mainEditorFlushHandler.flush() ?? true
+    }
     mainWindowController?.applyPreferredAppearance(preferences.preferredAppearance)
   }
 
@@ -151,6 +164,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)
       .sink { [weak self] _ in
         self?.cloudSyncController.applicationDidBecomeActive()
+      }
+      .store(in: &cancellables)
+
+    NotificationCenter.default.publisher(for: NSApplication.didResignActiveNotification)
+      .sink { [weak self] _ in
+        guard let self else { return }
+        _ = self.mainEditorFlushHandler.flush()
+        _ = self.quickInputController?.flushForLifecycle()
       }
       .store(in: &cancellables)
   }

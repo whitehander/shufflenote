@@ -1,4 +1,5 @@
 import Foundation
+import CSQLite
 import XCTest
 @testable import ShuffleNoteSyncCore
 
@@ -66,6 +67,75 @@ final class ShuffleNoteSyncRepositoryTests: XCTestCase {
     try reopened.acknowledge(remaining[0], serverSystemFields: Data([0x03]))
     XCTAssertTrue(try reopened.pendingOutbox(scope: cloud).isEmpty)
     XCTAssertEqual(try reopened.storedDocument(scope: cloud, id: "note").sentGeneration, 2)
+  }
+
+  func testMinimalEditNoOpPreservesGenerationOutboxAndJournal() throws {
+    let fixture = try DatabaseFixture()
+    let repository = try ShuffleNoteSyncRepository(databaseURL: fixture.url)
+    let initialText = "café 👨‍👩‍👧‍👦\r\n"
+    let created = try repository.createDocument(scope: cloud, id: "minimal-noop", text: initialText, context: "phone")
+    let originalOutbox = try XCTUnwrap(repository.pendingOutbox(scope: cloud).first)
+    let originalJournal = try repository.localEditJournal(scope: cloud, documentID: "minimal-noop")
+
+    let unchanged = try repository.editDocument(
+      scope: cloud,
+      id: "minimal-noop",
+      text: initialText,
+      context: "mac",
+      minimizingTextChanges: true
+    )
+
+    XCTAssertEqual(unchanged.localGeneration, created.localGeneration)
+    XCTAssertEqual(unchanged.automergeBytes, created.automergeBytes)
+    XCTAssertEqual(try repository.pendingOutbox(scope: cloud).map(\.generation), [originalOutbox.generation])
+    let unchangedOutbox = try XCTUnwrap(repository.pendingOutbox(scope: cloud).first)
+    XCTAssertEqual(unchangedOutbox.automergeBytes, originalOutbox.automergeBytes)
+    XCTAssertEqual(try repository.localEditJournal(scope: cloud, documentID: "minimal-noop"), originalJournal)
+  }
+
+  func testMinimalEditPreservesScalarDistinctCanonicalTextAndSingleMiddleChange() throws {
+    let fixture = try DatabaseFixture()
+    let repository = try ShuffleNoteSyncRepository(databaseURL: fixture.url)
+    let seed = "before café 👨‍👩‍👧‍👦 middle\r\n\n after"
+    _ = try repository.createDocument(scope: cloud, id: "minimal-middle", text: seed, context: "phone")
+
+    let replacement = "before cafe\u{301} 👨‍👩‍👧‍👦 changed\r\n\n after"
+    let edited = try repository.editDocument(
+      scope: cloud,
+      id: "minimal-middle",
+      text: replacement,
+      context: "mac",
+      minimizingTextChanges: true
+    )
+
+    XCTAssertEqual(Array(edited.text.unicodeScalars), Array(replacement.unicodeScalars))
+    XCTAssertEqual(edited.localGeneration, 2)
+    XCTAssertEqual(try repository.pendingOutbox(scope: cloud).map(\.generation), [2])
+    XCTAssertEqual(try repository.localEditJournal(scope: cloud, documentID: "minimal-middle").map(\.generation), [1, 2])
+  }
+
+  func testMinimalNoOpDoesNotHideMalformedStoredAutomergeBytes() throws {
+    let fixture = try DatabaseFixture()
+    let repository = try ShuffleNoteSyncRepository(databaseURL: fixture.url)
+    _ = try repository.createDocument(scope: cloud, id: "malformed-noop", text: "same text", context: "phone")
+
+    var database: OpaquePointer?
+    XCTAssertEqual(sqlite3_open(fixture.url.path, &database), SQLITE_OK)
+    defer { sqlite3_close(database) }
+    XCTAssertEqual(
+      sqlite3_exec(database, "UPDATE sn_sync_documents SET automerge=x'00010203' WHERE document_id='malformed-noop'", nil, nil, nil),
+      SQLITE_OK
+    )
+
+    XCTAssertThrowsError(try repository.editDocument(
+      scope: cloud,
+      id: "malformed-noop",
+      text: "same text",
+      context: "mac",
+      minimizingTextChanges: true
+    ))
+    XCTAssertEqual(try repository.pendingOutbox(scope: cloud).map(\.generation), [1])
+    XCTAssertEqual(try repository.localEditJournal(scope: cloud, documentID: "malformed-noop").map(\.generation), [1])
   }
 
   func testScopeIsolationAndLocalOnlyOutboxCannotLeakIntoCloud() throws {

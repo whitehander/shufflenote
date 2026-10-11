@@ -325,7 +325,13 @@ public final class ShuffleNoteSyncRepository: @unchecked Sendable {
   }
 
   @discardableResult
-  public func editDocument(scope: ShuffleNoteSyncScope, id: String, text: String, context: String) throws -> ShuffleNoteSyncStoredDocument {
+  public func editDocument(
+    scope: ShuffleNoteSyncScope,
+    id: String,
+    text: String,
+    context: String,
+    minimizingTextChanges: Bool = false
+  ) throws -> ShuffleNoteSyncStoredDocument {
     let actor = try stableActorID(context: context)
     return try locked {
       try transaction {
@@ -333,7 +339,16 @@ public final class ShuffleNoteSyncRepository: @unchecked Sendable {
         guard let current else { throw ShuffleNoteSyncRepositoryError.missingDocument }
         guard !current.isTombstone else { throw ShuffleNoteSyncRepositoryError.tombstoneIsPermanent }
         var document = try ShuffleNoteSyncDocument(actor: actor, savedBytes: current.automergeBytes)
-        try document.replaceText(with: text)
+        if minimizingTextChanges,
+           Array(current.text.unicodeScalars) == Array(text.unicodeScalars),
+           Array(try document.text.unicodeScalars) == Array(text.unicodeScalars) {
+          return current
+        }
+        if minimizingTextChanges {
+          try document.replaceTextMinimally(with: text)
+        } else {
+          try document.replaceText(with: text)
+        }
         return try writeLocalInTransaction(scope: scope, id: id, document: document, text: text, allowCreate: false)
       }
     }

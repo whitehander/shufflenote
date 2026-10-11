@@ -12,6 +12,10 @@ final class NoteStore: ObservableObject {
   private let databaseURL: URL
   private var syncRepository: ShuffleNoteSyncRepository?
   private var activeSyncScope: ShuffleNoteSyncScope?
+  private var localProjectionRecoveryPending = false
+  private lazy var pendingEditScheduler = MacEditBatchScheduler { [weak self] in
+    try self?.flushPendingSyncEdits()
+  }
   var baselineRecorderForTesting: ((ShuffleNoteSyncScope, String, String) throws -> Void)?
   private let localSyncScope = ShuffleNoteSyncScope.local(
     container: ShuffleNoteSyncCloudKitContract.containerIdentifier,
@@ -26,9 +30,12 @@ final class NoteStore: ObservableObject {
     migrateDatabase()
     do {
       syncRepository = try ShuffleNoteSyncRepository(databaseURL: self.databaseURL)
+      try flushPendingSyncEdits()
       try recoverLocalSyncProjection()
     } catch {
+      localProjectionRecoveryPending = true
       syncBridgeError = "SyncCore 로컬 복구 실패: \(error.localizedDescription)"
+      pendingEditScheduler.markDirty()
     }
     reload()
   }
@@ -56,6 +63,11 @@ final class NoteStore: ObservableObject {
     return createNote(content: "")
   }
 
+  func preserveDraftAsNewNote(content: String) -> Note? {
+    guard !content.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
+    return createNote(content: content)
+  }
+
   private func createNote(content: String) -> Note? {
     let now = currentTimestamp()
     let counts = createCounts(for: content)
@@ -71,85 +83,179 @@ final class NoteStore: ObservableObject {
       quickInputY: nil
     )
 
-    guard commitSyncDocument(id: note.id, content: note.content, allowCreate: true) else {
-      return nil
-    }
-
-    execute(
+    do {
+      _ = try executeChecked(
       """
-      INSERT OR REPLACE INTO notes
+      INSERT INTO notes
       (id, content, createdAt, updatedAt, likeScore, characterCount, wordCount)
       VALUES (?, ?, ?, ?, ?, ?, ?)
       """,
-      bindings: [
-        .text(note.id),
-        .text(note.content),
-        .int64(note.createdAt),
-        .int64(note.updatedAt),
-        .int(note.likeScore),
-        .int(note.characterCount),
-        .int(note.wordCount)
-      ]
-    )
+        bindings: [.text(note.id), .text(note.content), .int64(note.createdAt), .int64(note.updatedAt),
+                   .int(note.likeScore), .int(note.characterCount), .int(note.wordCount)]
+      )
+    } catch {
+      syncBridgeError = "로컬 메모 생성 실패: \(error.localizedDescription)"
+      return nil
+    }
+    guard commitSyncDocument(id: note.id, content: note.content, allowCreate: true) else { return nil }
     reload()
     notifyLocalNotesChanged()
     return note
   }
 
-  func updateNote(id: String, content: String) {
-    guard let existing = fetchNotes().first(where: { $0.id == id }) else {
-      return
-    }
-    guard existing.content != content else {
-      return
-    }
-
-    guard commitSyncDocument(id: id, content: content, allowCreate: false) else {
-      return
-    }
-
-    let counts = createCounts(for: content)
-    execute(
-      """
-      UPDATE notes
-      SET content = ?,
-          characterCount = ?,
-          wordCount = ?,
-          updatedAt = ?
-      WHERE id = ?
-      """,
-      bindings: [
-        .text(content),
-        .int(counts.characters),
-        .int(counts.words),
-        .int64(currentTimestamp()),
-        .text(id)
-      ]
-    )
-    reload()
-    notifyLocalNotesChanged()
+  @discardableResult
+  func updateNote(id: String, content: String) -> Bool {
+    guard let existing = fetchNote(id: id) else { return false }
+    return updateNote(id: id, content: content, expectedContent: existing.content)
   }
 
-  func deleteNote(id: String) {
-    guard commitSyncDeletion(id: id) else {
-      return
+  @discardableResult
+  func updateNote(id: String, content: String, expectedContent: String) -> Bool {
+    guard let existing = fetchNote(id: id) else {
+      syncBridgeError = "다른 편집창에서 원본 메모가 삭제되었습니다. 초안을 새 메모로 보존할 수 있습니다."
+      return false
     }
+    guard existing.content.utf8.elementsEqual(content.utf8) else {
+      guard existing.content.utf8.elementsEqual(expectedContent.utf8) else {
+        syncBridgeError = "다른 편집창에서 내용이 변경되었습니다."
+        return false
+      }
+      do {
+        let counts = createCounts(for: content)
+        let timestamp = currentTimestamp()
+        try withCheckedTransaction {
+          let changed = try executeChecked(
+            "UPDATE notes SET content=?, characterCount=?, wordCount=?, updatedAt=? WHERE id=? AND content=?",
+            bindings: [.text(content), .int(counts.characters), .int(counts.words), .int64(timestamp), .text(id), .text(expectedContent)]
+          )
+          guard changed == 1 else { throw NoteStoreDatabaseError.compareAndSwapFailed }
+
+          _ = try executeChecked(
+            """
+            INSERT INTO mac_pending_sync_edits(note_id, content, revision, edited_at)
+            VALUES (?, ?, 1, ?)
+            ON CONFLICT(note_id) DO UPDATE SET
+              content=excluded.content,
+              revision=mac_pending_sync_edits.revision+1,
+              edited_at=excluded.edited_at
+            """,
+            bindings: [.text(id), .text(content), .int64(timestamp)]
+          )
+        }
+        replaceCachedNote(existing.replacing(content: content, updatedAt: timestamp, counts: counts))
+        syncBridgeError = nil
+        pendingEditScheduler.markDirty()
+        notifyLocalNotesChanged()
+        return true
+      } catch {
+        syncBridgeError = "로컬 메모 저장 실패: \(error.localizedDescription)"
+        return false
+      }
+    }
+    return true
+  }
+
+  func fetchNote(id: String) -> Note? {
+    var statement: OpaquePointer?
+    let sql = """
+    SELECT id, content, createdAt, updatedAt, likeScore, characterCount, wordCount, quickInputX, quickInputY
+    FROM notes WHERE id=? LIMIT 1
+    """
+    guard sqlite3_prepare_v2(db, sql, -1, &statement, nil) == SQLITE_OK else { return nil }
+    defer { sqlite3_finalize(statement) }
+    sqlite3_bind_text(statement, 1, id, -1, sqliteTransient)
+    guard sqlite3_step(statement) == SQLITE_ROW else { return nil }
+    return note(from: statement)
+  }
+
+  func flushPendingSyncEdits() throws {
+    guard let syncRepository else {
+      if try pendingEdits().isEmpty { return }
+      throw NoteStoreSyncBridgeError.repositoryUnavailable(syncBridgeError ?? "SyncCore repository unavailable")
+    }
+    var failures: [String] = []
+    for pending in try pendingEdits() {
+      do {
+        guard let note = fetchNote(id: pending.id), note.content.utf8.elementsEqual(pending.content.utf8) else {
+          throw NoteStoreDatabaseError.pendingContentMismatch
+        }
+        let stored: ShuffleNoteSyncStoredDocument
+        do {
+          stored = try syncRepository.storedDocument(scope: localSyncScope, id: pending.id)
+          guard !stored.isTombstone else { throw ShuffleNoteSyncRepositoryError.tombstoneIsPermanent }
+          // Always decode and validate through the repository's minimal-edit path.
+          // A crash retry becomes a repository no-op without a new generation.
+          _ = try commitLocalSyncDocument(id: pending.id, content: pending.content, allowCreate: false)
+        } catch ShuffleNoteSyncRepositoryError.missingDocument {
+          _ = try commitLocalSyncDocument(id: pending.id, content: pending.content, allowCreate: true)
+        }
+        try deletePendingEdit(id: pending.id, revision: pending.revision)
+      } catch {
+        failures.append(pending.id)
+        syncBridgeError = "편집 동기화 반영 실패 (\(pending.id)): \(error.localizedDescription)"
+      }
+    }
+    guard failures.isEmpty else {
+      throw NoteStoreSyncBridgeError.pendingEditsFailed(failures)
+    }
+    if localProjectionRecoveryPending {
+      try recoverLocalSyncProjection()
+      reload()
+      localProjectionRecoveryPending = false
+    }
+    syncBridgeError = nil
+    pendingEditScheduler.cancelAndReset()
+  }
+
+  @discardableResult
+  func flushPendingEditBatch() -> Bool {
+    do {
+      try flushPendingSyncEdits()
+      return true
+    } catch {
+      syncBridgeError = "편집 동기화 반영 실패: \(error.localizedDescription)"
+      return false
+    }
+  }
+
+  @discardableResult
+  func deleteNote(id: String) -> Bool {
+    do {
+      try flushPendingSyncEdits()
+    } catch {
+      syncBridgeError = "편집을 동기화 대기열에 반영하지 못해 삭제를 취소했습니다: \(error.localizedDescription)"
+      return false
+    }
+    guard fetchNote(id: id) != nil else { return false }
 
     let deletedAt = currentTimestamp()
-    execute("DELETE FROM notes WHERE id = ?", bindings: [.text(id)])
-    execute(
-      """
-      INSERT INTO deleted_notes (id, deletedAt)
-      VALUES (?, ?)
-      ON CONFLICT(id) DO UPDATE SET deletedAt = excluded.deletedAt
-      """,
-      bindings: [
-        .text(id),
-        .int64(deletedAt)
-      ]
-    )
+    do {
+      try withCheckedTransaction {
+        let deletedRows = try executeChecked("DELETE FROM notes WHERE id=?", bindings: [.text(id)])
+        guard deletedRows == 1 else { throw NoteStoreDatabaseError.compareAndSwapFailed }
+        _ = try executeChecked(
+          """
+          INSERT INTO deleted_notes (id, deletedAt) VALUES (?, ?)
+          ON CONFLICT(id) DO UPDATE SET deletedAt=excluded.deletedAt
+          """,
+          bindings: [.text(id), .int64(deletedAt)]
+        )
+        _ = try executeChecked("DELETE FROM mac_pending_sync_edits WHERE note_id=?", bindings: [.text(id)])
+      }
+    } catch {
+      syncBridgeError = "로컬 메모 삭제 실패: \(error.localizedDescription)"
+      return false
+    }
+
+    // The checked SQLite transaction is the durable deletion intent. A failed
+    // CRDT tombstone stays recoverable through deleted_notes on the next drain.
+    if !commitSyncDeletion(id: id) {
+      localProjectionRecoveryPending = true
+      pendingEditScheduler.markDirty()
+    }
     reload()
     notifyLocalNotesChanged()
+    return true
   }
 
   func adjustLikeScore(id: String, delta: Int) {
@@ -276,6 +382,10 @@ final class NoteStore: ObservableObject {
   }
 
   func prepareForSync(scope: ShuffleNoteSyncScope) throws {
+    try flushPendingSyncEdits()
+    guard !localProjectionRecoveryPending else {
+      throw NoteStoreDatabaseError.recoveryPending
+    }
     guard let syncRepository else {
       throw NoteStoreSyncBridgeError.repositoryUnavailable(syncBridgeError ?? "SyncCore repository unavailable")
     }
@@ -341,6 +451,8 @@ final class NoteStore: ObservableObject {
     scope: ShuffleNoteSyncScope,
     localDocumentsAtSyncStart: [String: ShuffleNoteSyncStoredDocument]
   ) throws -> Set<String> {
+    try flushPendingSyncEdits()
+    guard !localProjectionRecoveryPending else { throw NoteStoreDatabaseError.recoveryPending }
     guard let syncRepository else {
       throw NoteStoreSyncBridgeError.repositoryUnavailable(syncBridgeError ?? "SyncCore repository unavailable")
     }
@@ -441,7 +553,8 @@ final class NoteStore: ObservableObject {
         scope: localSyncScope,
         id: accountDocument.id,
         text: accountDocument.text,
-        context: syncActorContext
+        context: syncActorContext,
+        minimizingTextChanges: true
       )
       try recordLocalSyncedBaseline(repository: syncRepository, id: accountDocument.id, sourcePayloadHash: accountHash)
       try syncRepository.resolveSeedConflicts(scope: localSyncScope, using: accountDocument, context: syncActorContext)
@@ -455,6 +568,10 @@ final class NoteStore: ObservableObject {
     scope: ShuffleNoteSyncScope,
     localDocumentsAtSyncStart: [String: ShuffleNoteSyncStoredDocument]
   ) throws {
+    try flushPendingSyncEdits()
+    guard !localProjectionRecoveryPending else {
+      throw NoteStoreDatabaseError.recoveryPending
+    }
     guard let syncRepository else {
       throw NoteStoreSyncBridgeError.repositoryUnavailable(syncBridgeError ?? "SyncCore repository unavailable")
     }
@@ -529,7 +646,7 @@ final class NoteStore: ObservableObject {
       return true
     } catch {
       syncBridgeError = "SyncCore 삭제 실패: \(error.localizedDescription)"
-      return true
+      return false
     }
   }
 
@@ -542,12 +659,12 @@ final class NoteStore: ObservableObject {
       do {
         return try syncRepository.createDocument(scope: localSyncScope, id: id, text: content, context: syncActorContext)
       } catch ShuffleNoteSyncRepositoryError.documentAlreadyExists {
-        return try syncRepository.editDocument(scope: localSyncScope, id: id, text: content, context: syncActorContext)
+        return try syncRepository.editDocument(scope: localSyncScope, id: id, text: content, context: syncActorContext, minimizingTextChanges: true)
       }
     }
 
     do {
-      return try syncRepository.editDocument(scope: localSyncScope, id: id, text: content, context: syncActorContext)
+      return try syncRepository.editDocument(scope: localSyncScope, id: id, text: content, context: syncActorContext, minimizingTextChanges: true)
     } catch ShuffleNoteSyncRepositoryError.missingDocument {
       return try syncRepository.createDocument(scope: localSyncScope, id: id, text: content, context: syncActorContext)
     }
@@ -612,7 +729,7 @@ final class NoteStore: ObservableObject {
       let accountHash = ShuffleNoteSyncSeedHash.sha256("live:\(current.text)")
       if document.seedSourceHash == accountHash {
         let updated = current.text == document.text ? current : try repository.editDocument(
-          scope: scope, id: document.id, text: document.text, context: context
+          scope: scope, id: document.id, text: document.text, context: context, minimizingTextChanges: true
         )
         try repository.resolveSeedConflicts(scope: scope, using: updated, context: context)
         return updated
@@ -777,6 +894,7 @@ final class NoteStore: ObservableObject {
   }
 
   private func bootstrapDatabase() {
+    sqlite3_busy_timeout(db, 5)
     exec(
       """
       PRAGMA journal_mode = WAL;
@@ -794,6 +912,12 @@ final class NoteStore: ObservableObject {
       CREATE TABLE IF NOT EXISTS deleted_notes (
         id TEXT PRIMARY KEY NOT NULL,
         deletedAt INTEGER NOT NULL
+      );
+      CREATE TABLE IF NOT EXISTS mac_pending_sync_edits (
+        note_id TEXT PRIMARY KEY NOT NULL,
+        content TEXT NOT NULL,
+        revision INTEGER NOT NULL,
+        edited_at INTEGER NOT NULL
       );
       """
     )
@@ -840,32 +964,103 @@ final class NoteStore: ObservableObject {
 
     var result: [Note] = []
     while sqlite3_step(statement) == SQLITE_ROW {
-      let id = columnText(statement, 0)
-      let content = columnText(statement, 1)
-      let createdAt = sqlite3_column_int64(statement, 2)
-      let updatedAt = sqlite3_column_int64(statement, 3)
-      let likeScore = Int(sqlite3_column_int(statement, 4))
-      let characterCount = Int(sqlite3_column_int(statement, 5))
-      let wordCount = Int(sqlite3_column_int(statement, 6))
-      let quickInputX = columnDouble(statement, 7)
-      let quickInputY = columnDouble(statement, 8)
-
-      result.append(
-        Note(
-          id: id,
-          content: content,
-          createdAt: createdAt,
-          updatedAt: updatedAt,
-          likeScore: likeScore,
-          characterCount: characterCount,
-          wordCount: wordCount,
-          quickInputX: quickInputX,
-          quickInputY: quickInputY
-        )
-      )
+      result.append(note(from: statement))
     }
 
     return result
+  }
+
+  private func note(from statement: OpaquePointer?) -> Note {
+    Note(
+      id: columnText(statement, 0), content: columnText(statement, 1),
+      createdAt: sqlite3_column_int64(statement, 2), updatedAt: sqlite3_column_int64(statement, 3),
+      likeScore: Int(sqlite3_column_int(statement, 4)), characterCount: Int(sqlite3_column_int(statement, 5)),
+      wordCount: Int(sqlite3_column_int(statement, 6)), quickInputX: columnDouble(statement, 7),
+      quickInputY: columnDouble(statement, 8)
+    )
+  }
+
+  private func replaceCachedNote(_ note: Note) {
+    guard let index = notes.firstIndex(where: { $0.id == note.id }) else { return }
+    notes[index] = note
+  }
+
+  private struct PendingEdit {
+    let id: String
+    let content: String
+    let revision: Int64
+  }
+
+  private func pendingEdits() throws -> [PendingEdit] {
+    var statement: OpaquePointer?
+    try prepare("SELECT note_id, content, revision FROM mac_pending_sync_edits ORDER BY edited_at, note_id", into: &statement)
+    defer { sqlite3_finalize(statement) }
+    var values: [PendingEdit] = []
+    while true {
+      let result = sqlite3_step(statement)
+      if result == SQLITE_DONE { break }
+      guard result == SQLITE_ROW else { throw databaseError("read pending edits") }
+      values.append(PendingEdit(id: columnText(statement, 0), content: columnText(statement, 1), revision: sqlite3_column_int64(statement, 2)))
+    }
+    return values
+  }
+
+  private func deletePendingEdit(id: String, revision: Int64) throws {
+    let changed = try executeChecked(
+      "DELETE FROM mac_pending_sync_edits WHERE note_id=? AND revision=?",
+      bindings: [.text(id), .int64(revision)]
+    )
+    guard changed == 1 else { throw NoteStoreDatabaseError.pendingRevisionChanged }
+  }
+
+  private func withCheckedTransaction(_ body: () throws -> Void) throws {
+    try executeSQLChecked("BEGIN IMMEDIATE")
+    do {
+      try body()
+      try executeSQLChecked("COMMIT")
+    } catch {
+      try? executeSQLChecked("ROLLBACK")
+      throw error
+    }
+  }
+
+  @discardableResult
+  private func executeChecked(_ sql: String, bindings: [SQLiteBinding]) throws -> Int {
+    var statement: OpaquePointer?
+    try prepare(sql, into: &statement)
+    defer { sqlite3_finalize(statement) }
+    for (offset, binding) in bindings.enumerated() {
+      let index = Int32(offset + 1)
+      let result: Int32
+      switch binding {
+      case .text(let value): result = sqlite3_bind_text(statement, index, value, -1, sqliteTransient)
+      case .int(let value): result = sqlite3_bind_int(statement, index, Int32(value))
+      case .int64(let value): result = sqlite3_bind_int64(statement, index, value)
+      case .double(let value): result = sqlite3_bind_double(statement, index, value)
+      }
+      guard result == SQLITE_OK else { throw databaseError("bind statement") }
+    }
+    guard sqlite3_step(statement) == SQLITE_DONE else { throw databaseError("execute statement") }
+    return Int(sqlite3_changes(db))
+  }
+
+  private func executeSQLChecked(_ sql: String) throws {
+    var errorMessage: UnsafeMutablePointer<CChar>?
+    guard sqlite3_exec(db, sql, nil, nil, &errorMessage) == SQLITE_OK else {
+      let message = errorMessage.map { String(cString: $0) } ?? lastErrorMessage
+      sqlite3_free(errorMessage)
+      throw NoteStoreDatabaseError.sqlite(message)
+    }
+  }
+
+  private func prepare(_ sql: String, into statement: inout OpaquePointer?) throws {
+    guard sqlite3_prepare_v2(db, sql, -1, &statement, nil) == SQLITE_OK else {
+      throw databaseError("prepare statement")
+    }
+  }
+
+  private func databaseError(_ operation: String) -> NoteStoreDatabaseError {
+    .sqlite("\(operation): \(lastErrorMessage)")
   }
 
   private func exec(_ sql: String) {
@@ -946,6 +1141,7 @@ final class NoteStore: ObservableObject {
 enum NoteStoreSyncBridgeError: LocalizedError {
   case repositoryUnavailable(String)
   case seedNeedsReview(String)
+  case pendingEditsFailed([String])
 
   var errorDescription: String? {
     switch self {
@@ -953,6 +1149,26 @@ enum NoteStoreSyncBridgeError: LocalizedError {
       message
     case .seedNeedsReview(let documentID):
       "메모 \(documentID)의 기존 동기화 내용과 이 기기의 원본이 달라 검토가 필요합니다. 두 원본은 보존했으며 자동으로 합치지 않았습니다."
+    case .pendingEditsFailed(let ids):
+      "일부 메모 편집을 동기화 반영하지 못했습니다: \(ids.joined(separator: ", "))"
+    }
+  }
+}
+
+private enum NoteStoreDatabaseError: LocalizedError {
+  case sqlite(String)
+  case compareAndSwapFailed
+  case pendingContentMismatch
+  case pendingRevisionChanged
+  case recoveryPending
+
+  var errorDescription: String? {
+    switch self {
+    case .sqlite(let message): message
+    case .compareAndSwapFailed: "메모가 다른 편집창에서 변경되었습니다."
+    case .pendingContentMismatch: "저장된 본문과 미반영 편집 내용이 다릅니다."
+    case .pendingRevisionChanged: "편집 대기열이 저장 중 변경되었습니다."
+    case .recoveryPending: "로컬 편집 복구가 완료되기 전에는 동기화를 적용할 수 없습니다."
     }
   }
 }

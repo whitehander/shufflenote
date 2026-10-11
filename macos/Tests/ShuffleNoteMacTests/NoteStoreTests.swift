@@ -91,7 +91,7 @@ final class NoteStoreTests: XCTestCase {
     XCTAssertEqual(notifications.value, 0)
   }
 
-  func testSameBodyUsesSwiftCanonicalStringComparisonButWhitespaceChangesPersist() throws {
+  func testBodyComparisonUsesExactUTF8WhileWhitespaceChangesPersist() throws {
     let databaseURL = makeDatabaseURL()
     let store = NoteStore(databaseURL: databaseURL)
     let note = try XCTUnwrap(store.addNote(content: "동기화 메모"))
@@ -101,8 +101,8 @@ final class NoteStoreTests: XCTestCase {
 
     store.updateNote(id: note.id, content: decomposed)
 
-    XCTAssertEqual(store.notes.first?.updatedAt, 5678)
-    XCTAssertEqual(store.notes.first?.content, "동기화 메모")
+    XCTAssertNotEqual(store.notes.first?.updatedAt, 5678)
+    XCTAssertEqual(Array(try XCTUnwrap(store.notes.first?.content).unicodeScalars), Array(decomposed.unicodeScalars))
 
     store.updateNote(id: note.id, content: "동기화 메모\n")
     XCTAssertEqual(store.notes.first?.content, "동기화 메모\n")

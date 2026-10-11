@@ -19,13 +19,15 @@ struct MainView: View {
   @ObservedObject var preferences: AppPreferences
   @ObservedObject var cloudSyncController: CloudSyncController
   let quickInputController: QuickInputController
+  let editorFlushHandler: MainEditorFlushHandler
 
   var body: some View {
     OrganizerView(
       store: store,
       preferences: preferences,
       cloudSyncController: cloudSyncController,
-      quickInputController: quickInputController
+      quickInputController: quickInputController,
+      editorFlushHandler: editorFlushHandler
     )
     .frame(maxWidth: .infinity, maxHeight: .infinity)
     .font(.system(size: 13))
@@ -38,6 +40,7 @@ struct OrganizerView: View {
   @ObservedObject var preferences: AppPreferences
   @ObservedObject var cloudSyncController: CloudSyncController
   let quickInputController: QuickInputController
+  let editorFlushHandler: MainEditorFlushHandler
 
   @State private var searchText = ""
   @State private var sortKey: NoteSortKey = .recent
@@ -50,6 +53,10 @@ struct OrganizerView: View {
   @State private var noteListWidth = DesktopLayout.noteListDefaultWidth
   @State private var noteListFocusNonce = 0
   @State private var editorFocusNonce = 0
+  @State private var editorSessionToken = UUID()
+  @State private var saveRetryTask: DispatchWorkItem?
+  @State private var saveRetryAttempt = 0
+  @State private var saveErrorMessage: String?
 
   private var filteredNotes: [Note] {
     let searched = searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
@@ -128,16 +135,19 @@ struct OrganizerView: View {
         deleteAction: deleteSelectedNote,
         preferences: preferences,
         onAdjustScore: { delta in
-          saveDraftNow()
+          guard saveDraftNow() else { return }
           guard let id = selectedNote?.id else { return }
           store.adjustLikeScore(id: id, delta: delta)
         }
       )
       .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
-    .onAppear(perform: selectInitialNote)
+    .onAppear {
+      editorFlushHandler.register { flushDraftForLifecycle() }
+      selectInitialNote()
+    }
     .onChange(of: draftContent) { _ in
-      guard draftContent != savedDraftContent else { return }
+      guard !draftContent.utf8.elementsEqual(savedDraftContent.utf8) else { return }
       scheduleAutosave()
     }
     .onChange(of: store.notes) { _ in
@@ -150,10 +160,8 @@ struct OrganizerView: View {
       reconcileListSelection()
     }
     .onDisappear {
-      saveDraftNow()
-      if preferences.iCloudSyncEnabled {
-        cloudSyncController.syncNow()
-      }
+      _ = flushDraftForLifecycle()
+      editorFlushHandler.unregister()
       autosaveTask?.cancel()
     }
     .onReceive(NotificationCenter.default.publisher(for: .openSettings)) { _ in
@@ -161,6 +169,17 @@ struct OrganizerView: View {
     }
     .onReceive(NotificationCenter.default.publisher(for: .createNewNote)) { _ in
       createBlankNoteAndFocusEditor()
+    }
+    .alert("편집 저장 충돌", isPresented: Binding(
+      get: { saveErrorMessage != nil },
+      set: { if !$0 { saveErrorMessage = nil } }
+    )) {
+      if saveErrorMessage?.contains("다른 편집창") == true {
+        Button("새 노트로 보존 후 최신 내용 불러오기") { preserveDraftAfterConflict() }
+      }
+      Button("닫기", role: .cancel) { saveErrorMessage = nil }
+    } message: {
+      Text(saveErrorMessage ?? "메모를 저장하지 못했습니다.")
     }
   }
 
@@ -179,8 +198,12 @@ struct OrganizerView: View {
       return
     }
     if savingCurrentDraft {
-      saveDraftNow()
+      guard saveDraftNow() else { return }
     }
+    editorSessionToken = UUID()
+    saveRetryTask?.cancel()
+    saveRetryTask = nil
+    saveRetryAttempt = 0
     selectedNoteID = note.id
     savedDraftContent = note.content
     draftContent = note.content
@@ -198,7 +221,7 @@ struct OrganizerView: View {
       return
     }
 
-    saveDraftNow()
+    guard saveDraftNow() else { return }
     guard let noteToOpen = store.notes.first(where: { $0.id == noteIDToOpen }) else {
       reconcileListSelection()
       noteListFocusNonce += 1
@@ -209,7 +232,7 @@ struct OrganizerView: View {
   }
 
   private func createBlankNote() {
-    saveDraftNow()
+    guard saveDraftNow() else { return }
     guard let note = store.createBlankNote() else {
       return
     }
@@ -236,17 +259,20 @@ struct OrganizerView: View {
       return
     }
 
-    let deletedNoteIDs = Set(notesToDelete.map(\.id))
-    let deletingSelectedNote = selectedNoteID.map(deletedNoteIDs.contains) ?? false
+    let requestedDeletedIDs = Set(notesToDelete.map(\.id))
+    let deletingSelectedNote = selectedNoteID.map(requestedDeletedIDs.contains) ?? false
     let replacement = replacementAfterDeleting(notesToDelete, from: filteredNotes)
     if deletingSelectedNote {
+      guard saveDraftNow() else { return }
       autosaveTask?.cancel()
       autosaveTask = nil
     }
 
-    for note in notesToDelete {
-      store.deleteNote(id: note.id)
+    var deletedNoteIDs = Set<String>()
+    for note in notesToDelete where store.deleteNote(id: note.id) {
+      deletedNoteIDs.insert(note.id)
     }
+    if deletingSelectedNote, !deletedNoteIDs.contains(selectedNoteID ?? "") { return }
 
     let actualDeletedIDs = listSelection.reconcileAfterDeletions(
       expectedDeletedIDs: deletedNoteIDs,
@@ -280,10 +306,11 @@ struct OrganizerView: View {
     let replacement = replacementAfterDeleting(note)
     let replacementID = replacement?.id
     if deletingSelectedNote {
+      guard saveDraftNow() else { return }
       autosaveTask?.cancel()
     }
 
-    store.deleteNote(id: note.id)
+    guard store.deleteNote(id: note.id) else { return }
 
     let deletionSucceeded = listSelection.reconcileAfterDeletion(
       deletedID: note.id,
@@ -355,40 +382,126 @@ struct OrganizerView: View {
   }
 
   private func scheduleAutosave() {
-    guard let note = selectedNote, note.content != draftContent else {
+    guard let note = selectedNote, !note.content.utf8.elementsEqual(draftContent.utf8) else {
       return
     }
-
-    autosaveTask?.cancel()
-    let noteID = note.id
-    let content = draftContent
-    let task = DispatchWorkItem {
-      savedDraftContent = content
-      store.updateNote(id: noteID, content: content)
-      autosaveTask = nil
-    }
-    autosaveTask = task
-    DispatchQueue.main.async(execute: task)
-  }
-
-  private func saveDraftNow() {
     autosaveTask?.cancel()
     autosaveTask = nil
-    guard let selectedNoteID,
-          let note = store.notes.first(where: { $0.id == selectedNoteID }) else {
-      savedDraftContent = draftContent
+    guard store.updateNote(id: note.id, content: draftContent, expectedContent: savedDraftContent) else {
+      handleDraftSaveFailure()
       return
     }
-    if note.content != draftContent {
-      store.updateNote(id: note.id, content: draftContent)
-    }
     savedDraftContent = draftContent
+    resetDraftSaveRetry()
+  }
+
+  @discardableResult
+  private func saveDraftNow() -> Bool {
+    autosaveTask?.cancel()
+    autosaveTask = nil
+    guard let selectedNoteID else {
+      return selectedNoteID == nil
+    }
+    guard let note = store.notes.first(where: { $0.id == selectedNoteID }) else {
+      saveErrorMessage = "다른 편집창에서 원본 메모가 삭제되었습니다. 초안을 새 메모로 보존할 수 있습니다."
+      return false
+    }
+    if !note.content.utf8.elementsEqual(draftContent.utf8) {
+      guard store.updateNote(id: note.id, content: draftContent, expectedContent: savedDraftContent) else {
+        handleDraftSaveFailure()
+        return false
+      }
+      savedDraftContent = draftContent
+    }
+    resetDraftSaveRetry()
+    guard store.flushPendingEditBatch() else {
+      saveErrorMessage = store.syncBridgeError ?? "편집 내용을 동기화 대기열에 반영하지 못했습니다."
+      return false
+    }
+    return true
+  }
+
+  private func flushDraftForLifecycle() -> Bool {
+    autosaveTask?.cancel()
+    autosaveTask = nil
+    guard let selectedNoteID else {
+      return selectedNoteID == nil
+    }
+    guard let note = store.notes.first(where: { $0.id == selectedNoteID }) else {
+      saveErrorMessage = "다른 편집창에서 원본 메모가 삭제되었습니다. 초안을 새 메모로 보존할 수 있습니다."
+      return false
+    }
+    if !note.content.utf8.elementsEqual(draftContent.utf8) {
+      guard store.updateNote(id: note.id, content: draftContent, expectedContent: savedDraftContent) else {
+        handleDraftSaveFailure()
+        return false
+      }
+      savedDraftContent = draftContent
+    }
+    resetDraftSaveRetry()
+    _ = store.flushPendingEditBatch()
+    return true
+  }
+
+  private func handleDraftSaveFailure() {
+    let message = store.syncBridgeError ?? "메모를 저장하지 못했습니다."
+    if message.contains("다른 편집창") {
+      saveErrorMessage = message
+      return
+    }
+    scheduleDraftSaveRetry()
+    saveErrorMessage = message
+  }
+
+  private func scheduleDraftSaveRetry() {
+    guard saveRetryTask == nil else { return }
+    let delays: [TimeInterval] = [0.25, 0.5, 1, 2]
+    let delay = delays[min(saveRetryAttempt, delays.count - 1)]
+    saveRetryAttempt += 1
+    let session = editorSessionToken
+    let work = DispatchWorkItem {
+      guard editorSessionToken == session else { return }
+      saveRetryTask = nil
+      scheduleAutosave()
+    }
+    saveRetryTask = work
+    DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: work)
+  }
+
+  private func resetDraftSaveRetry() {
+    saveRetryTask?.cancel()
+    saveRetryTask = nil
+    saveRetryAttempt = 0
+  }
+
+  private func preserveDraftAfterConflict() {
+    guard let originalID = selectedNoteID,
+          let preserved = store.preserveDraftAsNewNote(content: draftContent) else {
+      saveErrorMessage = "초안을 새 메모로 저장하지 못했습니다. 초안은 편집창에 남아 있습니다."
+      return
+    }
+    guard let latest = store.fetchNote(id: originalID) else {
+      listSelection.selectOnly(preserved.id)
+      selectNote(preserved, savingCurrentDraft: false)
+      return
+    }
+    listSelection.selectOnly(latest.id)
+    selectedNoteID = latest.id
+    editorSessionToken = UUID()
+    resetDraftSaveRetry()
+    savedDraftContent = latest.content
+    draftContent = latest.content
+    saveErrorMessage = nil
   }
 
   private func refreshSelectionAndDraftFromStoreIfSafe() {
     reconcileListSelection()
 
     if let selectedNoteID, !store.notes.contains(where: { $0.id == selectedNoteID }) {
+      guard draftContent.utf8.elementsEqual(savedDraftContent.utf8) else {
+        saveErrorMessage = "다른 편집창에서 내용이 변경되었거나 메모가 삭제되었습니다. 초안을 새 메모로 보존할 수 있습니다."
+        return
+      }
       autosaveTask?.cancel()
       autosaveTask = nil
       if let first = filteredNotes.first {
@@ -404,7 +517,9 @@ struct OrganizerView: View {
       return
     }
 
-    guard autosaveTask == nil, let note = selectedNote, note.content != draftContent else {
+    guard draftContent.utf8.elementsEqual(savedDraftContent.utf8),
+          autosaveTask == nil, let note = selectedNote,
+          !note.content.utf8.elementsEqual(draftContent.utf8) else {
       return
     }
     savedDraftContent = note.content

@@ -10,6 +10,15 @@ struct Note: Identifiable, Equatable {
   var wordCount: Int
   var quickInputX: Double?
   var quickInputY: Double?
+
+  func replacing(content: String, updatedAt: Int64, counts: TextCounts) -> Note {
+    var copy = self
+    copy.content = content
+    copy.updatedAt = updatedAt
+    copy.characterCount = counts.characters
+    copy.wordCount = counts.words
+    return copy
+  }
 }
 
 struct WindowPosition: Equatable {

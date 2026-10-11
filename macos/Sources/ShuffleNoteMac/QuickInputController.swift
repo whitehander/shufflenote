@@ -51,6 +51,7 @@ private enum QuickInputPositionScope {
 private struct QuickInputSaveResult {
   let didChange: Bool
   let note: Note?
+  let didSaveLocally: Bool
 }
 
 @MainActor
@@ -81,6 +82,10 @@ final class QuickInputController {
   private var positionScope: QuickInputPositionScope = .general
   private var preferredPosition: WindowPosition?
   private var retainEmptyActionNote = false
+  private var saveRetryWorkItem: DispatchWorkItem?
+  private var saveRetryAttempt = 0
+  private var saveSessionToken = UUID()
+  private var isPresentingSaveError = false
 
   init(store: NoteStore, preferences: AppPreferences, cloudSyncController: CloudSyncController) {
     self.store = store
@@ -90,6 +95,12 @@ final class QuickInputController {
     draft.$content
       .sink { [weak self] content in
         _ = self?.saveDraft(content: content)
+      }
+      .store(in: &cancellables)
+
+    store.$notes
+      .sink { [weak self] notes in
+        self?.refreshCleanDraft(from: notes)
       }
       .store(in: &cancellables)
   }
@@ -115,7 +126,9 @@ final class QuickInputController {
 
     persistPanelPosition()
     let saveResult = saveCurrentDraft()
-    let removedActionNote = finishEmptyActionNoteIfNeeded()
+    guard saveResult.didSaveLocally else { return }
+    guard finishEmptyActionNoteIfNeeded() != nil else { return }
+    resetSaveRetry(changeSession: true)
     editingNoteID = nil
     editingOriginalContent = nil
     createdQuickInputNoteID = nil
@@ -125,7 +138,6 @@ final class QuickInputController {
     draft.content = ""
     positionScope = .general
     preferredPosition = preferences.quickInputWindowPosition()
-    requestCloudSyncIfNeeded(saveResult.didChange || removedActionNote)
     presentAndFocus()
   }
 
@@ -133,9 +145,9 @@ final class QuickInputController {
     cancelDelayedSave()
     persistPanelPosition()
     let saveResult = saveCurrentDraft()
-    let removedActionNote = finishEmptyActionNoteIfNeeded()
+    guard saveResult.didSaveLocally else { return }
+    guard finishEmptyActionNoteIfNeeded() != nil else { return }
     prepareToEdit(note)
-    requestCloudSyncIfNeeded(saveResult.didChange || removedActionNote)
     presentAndFocus()
   }
 
@@ -154,12 +166,13 @@ final class QuickInputController {
     cancelDelayedSave()
     persistPanelPosition()
     let saveResult = saveCurrentDraft()
-    let removedActionNote = finishEmptyActionNoteIfNeeded()
+    guard saveResult.didSaveLocally else { return }
+    guard finishEmptyActionNoteIfNeeded() != nil else { return }
+    resetSaveRetry(changeSession: true)
     editingNoteID = nil
     editingOriginalContent = nil
     createdQuickInputNoteID = nil
     draft.content = ""
-    requestCloudSyncIfNeeded(saveResult.didChange || removedActionNote)
     panel?.orderOut(nil)
   }
 
@@ -170,12 +183,15 @@ final class QuickInputController {
   private func saveAndClear() -> QuickInputSaveResult {
     persistPanelPosition()
     let saveResult = saveCurrentDraft()
-    let removedActionNote = finishEmptyActionNoteIfNeeded()
+    guard saveResult.didSaveLocally else { return saveResult }
+    guard finishEmptyActionNoteIfNeeded() != nil else {
+      return QuickInputSaveResult(didChange: false, note: saveResult.note, didSaveLocally: false)
+    }
+    resetSaveRetry(changeSession: true)
     editingNoteID = nil
     editingOriginalContent = nil
     createdQuickInputNoteID = nil
     draft.content = ""
-    requestCloudSyncIfNeeded(saveResult.didChange || removedActionNote)
     return saveResult
   }
 
@@ -195,7 +211,8 @@ final class QuickInputController {
 
   private func saveNowAndHide() {
     cancelDelayedSave()
-    _ = saveAndClear()
+    let result = saveAndClear()
+    guard result.didSaveLocally else { return }
     panel?.orderOut(nil)
   }
 
@@ -213,6 +230,7 @@ final class QuickInputController {
 
   private func hideWithoutSaving() {
     cancelDelayedSave()
+    resetSaveRetry(changeSession: true)
     editingNoteID = nil
     editingOriginalContent = nil
     createdQuickInputNoteID = nil
@@ -244,55 +262,140 @@ final class QuickInputController {
       if content.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
          editingNoteID == createdQuickInputNoteID,
          !retainEmptyActionNote {
-        store.deleteNote(id: editingNoteID)
+        guard store.deleteNote(id: editingNoteID) else {
+          presentSaveFailure(store.syncBridgeError ?? "메모 삭제를 완료하지 못했습니다.")
+          return QuickInputSaveResult(didChange: false, note: store.notes.first { $0.id == editingNoteID }, didSaveLocally: false)
+        }
         self.editingNoteID = nil
         editingOriginalContent = nil
         createdQuickInputNoteID = nil
-        return QuickInputSaveResult(didChange: true, note: nil)
+        return QuickInputSaveResult(didChange: true, note: nil, didSaveLocally: true)
       }
 
-      guard content != editingOriginalContent else {
+      guard !content.utf8.elementsEqual((editingOriginalContent ?? "").utf8) else {
         return QuickInputSaveResult(
           didChange: false,
-          note: store.notes.first { $0.id == editingNoteID }
+          note: store.notes.first { $0.id == editingNoteID },
+          didSaveLocally: true
         )
       }
-      store.updateNote(id: editingNoteID, content: content)
+      guard store.updateNote(id: editingNoteID, content: content, expectedContent: editingOriginalContent ?? "") else {
+        if store.syncBridgeError?.contains("다른 편집창") == true {
+          presentSaveFailure(store.syncBridgeError ?? "다른 편집창에서 내용이 변경되었습니다.")
+        } else {
+          scheduleSaveRetry()
+        }
+        return QuickInputSaveResult(didChange: false, note: store.notes.first { $0.id == editingNoteID }, didSaveLocally: false)
+      }
       editingOriginalContent = content
+      resetSaveRetry()
       return QuickInputSaveResult(
         didChange: true,
-        note: store.notes.first { $0.id == editingNoteID }
+        note: store.notes.first { $0.id == editingNoteID },
+        didSaveLocally: true
       )
     }
 
     guard let note = store.addNote(content: content) else {
-      return QuickInputSaveResult(didChange: false, note: nil)
+      let isEmpty = content.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+      if !isEmpty { scheduleSaveRetry() }
+      return QuickInputSaveResult(didChange: false, note: nil, didSaveLocally: isEmpty)
     }
     let positionedNote = applyCurrentPanelPosition(to: note)
     editingNoteID = positionedNote.id
     editingOriginalContent = positionedNote.content
     createdQuickInputNoteID = positionedNote.id
+    resetSaveRetry()
     draft.canAdjustScore = true
-    return QuickInputSaveResult(didChange: true, note: positionedNote)
+    return QuickInputSaveResult(didChange: true, note: positionedNote, didSaveLocally: true)
   }
 
   private func prepareToEdit(_ note: Note) {
+    resetSaveRetry(changeSession: true)
     editingNoteID = note.id
     editingOriginalContent = note.content
     createdQuickInputNoteID = nil
     retainEmptyActionNote = false
     draft.documentKey = "note:\(note.id)"
     draft.canAdjustScore = true
-    if draft.content != note.content {
+    if !draft.content.utf8.elementsEqual(note.content.utf8) {
       draft.content = note.content
     }
     positionScope = .note(note.id)
     preferredPosition = note.quickInputPosition
   }
 
+  private func refreshCleanDraft(from notes: [Note]) {
+    guard let editingNoteID,
+          let original = editingOriginalContent,
+          draft.content.utf8.elementsEqual(original.utf8),
+          let latest = notes.first(where: { $0.id == editingNoteID }) else { return }
+    guard !latest.content.utf8.elementsEqual(original.utf8) else { return }
+    editingOriginalContent = latest.content
+    draft.content = latest.content
+  }
+
   private func cancelDelayedSave() {
     delayedSaveWorkItem?.cancel()
     delayedSaveWorkItem = nil
+  }
+
+  private func scheduleSaveRetry() {
+    guard saveRetryWorkItem == nil else { return }
+    let delays: [TimeInterval] = [0.25, 0.5, 1, 2]
+    let delay = delays[min(saveRetryAttempt, delays.count - 1)]
+    saveRetryAttempt += 1
+    let session = saveSessionToken
+    let work = DispatchWorkItem { [weak self] in
+      guard let self, self.saveSessionToken == session else { return }
+      self.saveRetryWorkItem = nil
+      _ = self.saveDraft(content: self.draft.content)
+    }
+    saveRetryWorkItem = work
+    DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: work)
+  }
+
+  private func resetSaveRetry(changeSession: Bool = false) {
+    saveRetryWorkItem?.cancel()
+    saveRetryWorkItem = nil
+    saveRetryAttempt = 0
+    if changeSession { saveSessionToken = UUID() }
+  }
+
+  func flushForLifecycle() -> Bool {
+    let result = saveCurrentDraft()
+    guard result.didSaveLocally else { return false }
+    _ = store.flushPendingEditBatch()
+    return true
+  }
+
+  private func presentSaveFailure(_ message: String) {
+    guard !isPresentingSaveError, let panel else { return }
+    isPresentingSaveError = true
+    let alert = NSAlert()
+    alert.messageText = "편집을 저장하지 못했습니다"
+    alert.informativeText = message
+    let isConflict = message.contains("다른 편집창")
+    if isConflict {
+      alert.addButton(withTitle: "새 노트로 보존 후 최신 내용 불러오기")
+      alert.addButton(withTitle: "닫기")
+    } else {
+      alert.addButton(withTitle: "확인")
+    }
+    alert.beginSheetModal(for: panel) { [weak self] response in
+      guard let self else { return }
+      self.isPresentingSaveError = false
+      guard isConflict, response == .alertFirstButtonReturn,
+            let originalID = self.editingNoteID,
+            let preserved = self.store.preserveDraftAsNewNote(content: self.draft.content) else { return }
+      let destination = self.store.fetchNote(id: originalID) ?? preserved
+      self.resetSaveRetry(changeSession: true)
+      self.editingNoteID = destination.id
+      self.editingOriginalContent = destination.content
+      self.createdQuickInputNoteID = nil
+      self.draft.content = destination.content
+      self.draft.documentKey = "note:\(destination.id)"
+    }
   }
 
   private func applyCurrentPanelPosition(to note: Note) -> Note {
@@ -312,19 +415,12 @@ final class QuickInputController {
     return store.notes.first { $0.id == note.id } ?? note
   }
 
-  private func requestCloudSyncIfNeeded(_ saved: Bool) {
-    guard saved, preferences.iCloudSyncEnabled else {
-      return
-    }
-    cloudSyncController.syncNow()
-  }
-
   private func adjustCurrentDraftLikeScore(delta: Int) {
     guard delta == 1 || delta == -1 else { return }
     let saveResult = saveCurrentDraft()
+    guard saveResult.didSaveLocally else { return }
     guard let id = editingNoteID, saveResult.note != nil else { return }
     store.adjustLikeScore(id: id, delta: delta)
-    requestCloudSyncIfNeeded(true)
   }
 
   private func beginActionClear() {
@@ -336,12 +432,12 @@ final class QuickInputController {
   }
 
   @discardableResult
-  private func finishEmptyActionNoteIfNeeded() -> Bool {
+  private func finishEmptyActionNoteIfNeeded() -> Bool? {
     var removed = false
     if retainEmptyActionNote,
        let id = createdQuickInputNoteID,
        draft.content.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-      store.deleteNote(id: id)
+      guard store.deleteNote(id: id) else { return nil }
       removed = true
     }
     retainEmptyActionNote = false

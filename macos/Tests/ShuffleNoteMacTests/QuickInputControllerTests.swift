@@ -1,5 +1,6 @@
 import AppKit
 import Carbon.HIToolbox
+import SQLite3
 import XCTest
 @testable import ShuffleNoteMac
 
@@ -33,6 +34,50 @@ final class QuickInputControllerTests: XCTestCase {
 
     quickInputDraft(from: controller).content = "첫 번째 빠른 입력"
     XCTAssertEqual(store.notes.map(\.content), ["첫 번째 빠른 입력"])
+  }
+
+  func testCleanQuickInputDraftRefreshesFromAnotherEditor() throws {
+    let store = makeStore()
+    let note = try XCTUnwrap(store.addNote(content: "초기 내용"))
+    let defaults = UserDefaults(suiteName: "QuickInputControllerTests-\(UUID().uuidString)")!
+    let preferences = AppPreferences(defaults: defaults)
+    let controller = QuickInputController(
+      store: store,
+      preferences: preferences,
+      cloudSyncController: CloudSyncController(store: store, preferences: preferences, clientFactory: { nil })
+    )
+
+    controller.show(note: note)
+    XCTAssertTrue(store.updateNote(id: note.id, content: "다른 창 저장", expectedContent: "초기 내용"))
+
+    XCTAssertEqual(quickInputDraft(from: controller).content, "다른 창 저장")
+  }
+
+  func testDirtyQuickInputDraftSurvivesAnotherEditorUpdate() throws {
+    let directory = FileManager.default.temporaryDirectory
+      .appendingPathComponent(UUID().uuidString, isDirectory: true)
+    let databaseURL = directory.appendingPathComponent("shufflenote-test.db")
+    let store = NoteStore(databaseURL: databaseURL)
+    let note = try XCTUnwrap(store.addNote(content: "초기 내용"))
+    let defaults = UserDefaults(suiteName: "QuickInputControllerTests-\(UUID().uuidString)")!
+    let preferences = AppPreferences(defaults: defaults)
+    let controller = QuickInputController(
+      store: store,
+      preferences: preferences,
+      cloudSyncController: CloudSyncController(store: store, preferences: preferences, clientFactory: { nil })
+    )
+
+    controller.show(note: note)
+    try executeSQL("""
+      CREATE TRIGGER fail_pending_insert BEFORE INSERT ON mac_pending_sync_edits
+      BEGIN SELECT RAISE(ABORT, 'fixture pending failure'); END;
+      """, in: databaseURL)
+    quickInputDraft(from: controller).content = "아직 저장 전 초안"
+    try executeSQL("DROP TRIGGER fail_pending_insert", in: databaseURL)
+    XCTAssertTrue(store.updateNote(id: note.id, content: "다른 창 저장", expectedContent: "초기 내용"))
+
+    XCTAssertEqual(quickInputDraft(from: controller).content, "아직 저장 전 초안")
+    XCTAssertEqual(store.fetchNote(id: note.id)?.content, "다른 창 저장")
   }
 
   func testClearingNewQuickInputRemovesItsNoteImmediately() {
@@ -229,6 +274,13 @@ final class QuickInputControllerTests: XCTestCase {
       .appendingPathComponent(UUID().uuidString, isDirectory: true)
     let databaseURL = directory.appendingPathComponent("shufflenote-test.db")
     return NoteStore(databaseURL: databaseURL)
+  }
+
+  private func executeSQL(_ sql: String, in url: URL) throws {
+    var db: OpaquePointer?
+    XCTAssertEqual(sqlite3_open(url.path, &db), SQLITE_OK)
+    defer { sqlite3_close(db) }
+    XCTAssertEqual(sqlite3_exec(db, sql, nil, nil, nil), SQLITE_OK)
   }
 
   private func quickInputDraft(from controller: QuickInputController) -> QuickInputDraft {
