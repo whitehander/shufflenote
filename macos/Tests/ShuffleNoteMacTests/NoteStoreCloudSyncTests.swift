@@ -4,33 +4,33 @@ import ShuffleNoteSyncCore
 
 @MainActor
 final class NoteStoreCloudSyncTests: XCTestCase {
-  func testDeletingNoteCreatesDeletedMarkerForCloudSync() throws {
+  func testDeletingNoteCreatesDeletedMarkerForCloudSync() async throws {
     let store = makeStore()
-    let note = try XCTUnwrap(store.addNote(content: "삭제할 노트"))
+    let note = try unwrap(await store.addNote(content: "삭제할 노트"))
 
-    store.deleteNote(id: note.id)
+    await store.deleteNote(id: note.id)
 
     XCTAssertEqual(store.deletedNoteMarkers().map(\.id), [note.id])
     XCTAssertTrue(store.notes.isEmpty)
   }
 
-  func testRemovingSyncedRemoteDeleteDoesNotCreateLocalDeletedMarker() throws {
+  func testRemovingSyncedRemoteDeleteDoesNotCreateLocalDeletedMarker() async throws {
     let store = makeStore()
-    let note = try XCTUnwrap(store.addNote(content: "원격에서 지울 노트"))
+    let note = try unwrap(await store.addNote(content: "원격에서 지울 노트"))
 
-    store.removeSyncedNotes(ids: [note.id])
+    try await store.removeSyncedNotesForTesting(ids: [note.id])
 
     XCTAssertTrue(store.notes.isEmpty)
     XCTAssertTrue(store.deletedNoteMarkers().isEmpty)
   }
 
-  func testReplacingSyncedNoteNormalizesKoreanAndKeepsQuickInputPosition() throws {
+  func testReplacingSyncedNoteNormalizesKoreanAndKeepsQuickInputPosition() async throws {
     let store = makeStore()
-    let note = try XCTUnwrap(store.addNote(content: "기존 노트"))
-    store.updateQuickInputPosition(id: note.id, position: WindowPosition(x: 120, y: 240))
+    let note = try unwrap(await store.addNote(content: "기존 노트"))
+    await store.updateQuickInputPosition(id: note.id, position: WindowPosition(x: 120, y: 240))
 
     let decomposedContent = "\u{1103}\u{1169}\u{11BC}\u{1100}\u{1175}화 노트"
-    store.replaceSyncedNotes([
+    try await store.replaceSyncedNotesForTesting([
       CloudNoteSnapshot(
         id: note.id,
         content: decomposedContent,
@@ -49,15 +49,15 @@ final class NoteStoreCloudSyncTests: XCTestCase {
     XCTAssertEqual(syncedNote.quickInputY, 240)
   }
 
-  func testReplacingSyncedNoteUsesRemoteContentWhenLocalNoteIsBlank() throws {
+  func testReplacingSyncedNoteUsesRemoteContentWhenLocalNoteIsBlank() async throws {
     let store = makeStore()
-    let note = try XCTUnwrap(store.addNote(content: "임시 노트"))
-    Thread.sleep(forTimeInterval: 0.01)
-    store.updateNote(id: note.id, content: "")
+    let note = try unwrap(await store.addNote(content: "임시 노트"))
+    try await Task.sleep(nanoseconds: 10_000_000)
+    await store.updateNote(id: note.id, content: "")
     let blankNote = try XCTUnwrap(store.notes.first)
     XCTAssertGreaterThan(blankNote.updatedAt, note.createdAt)
 
-    store.replaceSyncedNotes([
+    try await store.replaceSyncedNotesForTesting([
       CloudNoteSnapshot(
         id: note.id,
         content: "ollama launch codex",
@@ -73,30 +73,30 @@ final class NoteStoreCloudSyncTests: XCTestCase {
     XCTAssertEqual(syncedNote.content, "ollama launch codex")
   }
 
-  func testPrepareForSyncRecoversNotesProjectionFromExistingSyncCoreDocument() throws {
+  func testPrepareForSyncRecoversNotesProjectionFromExistingSyncCoreDocument() async throws {
     let directory = FileManager.default.temporaryDirectory
       .appendingPathComponent(UUID().uuidString, isDirectory: true)
     let databaseURL = directory.appendingPathComponent("shufflenote-test.db")
     let store = NoteStore(databaseURL: databaseURL)
     let scope = testScope(account: "ck-recovery")
-    let note = try XCTUnwrap(store.addNote(content: "stale notes projection"))
-    try store.prepareForSync(scope: scope)
-    let repository = try XCTUnwrap(store.syncRepositoryForCoordinator)
-    let local = try repository.storedDocument(scope: localScope(), id: note.id)
-    try repository.recordSyncedBaseline(
+    let repository = SyncRepositoryTestProxy(store: store)
+    let note = try unwrap(await store.addNote(content: "stale notes projection"))
+    try await store.prepareForSync(scope: scope)
+    let local = try await repository.storedDocument(scope: localScope(), id: note.id)
+    try await repository.recordSyncedBaseline(
       scope: localScope(),
       id: note.id,
       sourcePayloadHash: ShuffleNoteSyncSeedHash.sha256("live:\(local.text)")
     )
 
-    _ = try repository.editDocument(
+    _ = try await repository.editDocument(
       scope: scope,
       id: note.id,
       text: "canonical core projection",
       context: "test-core"
     )
     let persistedAt = note.updatedAt + 10_000_000
-    store.replaceSyncedNotes([
+    try await store.replaceSyncedNotesForTesting([
       CloudNoteSnapshot(
         id: note.id,
         content: "canonical core projection",
@@ -109,32 +109,34 @@ final class NoteStoreCloudSyncTests: XCTestCase {
     ])
 
     let restarted = NoteStore(databaseURL: databaseURL)
+    try await restarted.ensureReady()
+    repository.attach(to: restarted)
     XCTAssertEqual(restarted.notes.first?.content, "canonical core projection")
     XCTAssertEqual(restarted.notes.first?.updatedAt, persistedAt)
-    try restarted.prepareForSync(scope: scope)
+    try await restarted.prepareForSync(scope: scope)
     XCTAssertEqual(restarted.notes.first?.content, "canonical core projection")
     XCTAssertEqual(restarted.notes.first?.updatedAt, persistedAt)
   }
 
-  func testCleanLocalProjectionIsMirroredWithoutRepeatingEditsOrChangingTimestamp() throws {
+  func testCleanLocalProjectionIsMirroredWithoutRepeatingEditsOrChangingTimestamp() async throws {
     let directory = FileManager.default.temporaryDirectory
       .appendingPathComponent(UUID().uuidString, isDirectory: true)
     let databaseURL = directory.appendingPathComponent("shufflenote-test.db")
     let scope = testScope(account: "ck-stale-clean-local")
     let store = NoteStore(databaseURL: databaseURL)
-    let note = try XCTUnwrap(store.addNote(content: "123456789"))
-    try store.prepareForSync(scope: scope)
-    let repository = try XCTUnwrap(store.syncRepositoryForCoordinator)
-    let oldLocal = try repository.storedDocument(scope: localScope(), id: note.id)
-    try repository.recordSyncedBaseline(
+    let note = try unwrap(await store.addNote(content: "123456789"))
+    try await store.prepareForSync(scope: scope)
+    let repository = SyncRepositoryTestProxy(store: store)
+    let oldLocal = try await repository.storedDocument(scope: localScope(), id: note.id)
+    try await repository.recordSyncedBaseline(
       scope: localScope(),
       id: note.id,
       sourcePayloadHash: ShuffleNoteSyncSeedHash.sha256("live:\(oldLocal.text)")
     )
     let persistedAt = note.updatedAt + 10_000_000
-    _ = try repository.editDocument(scope: scope, id: note.id, text: String(repeating: "R", count: 73), context: "remote-fixture")
-    let accountDocument = try repository.storedDocument(scope: scope, id: note.id)
-    _ = try repository.admitSeed(
+    _ = try await repository.editDocument(scope: scope, id: note.id, text: String(repeating: "R", count: 73), context: "remote-fixture")
+    let accountDocument = try await repository.storedDocument(scope: scope, id: note.id)
+    _ = try await repository.admitSeed(
       scope: localScope(),
       id: note.id,
       automergeBytes: accountDocument.automergeBytes,
@@ -142,7 +144,7 @@ final class NoteStoreCloudSyncTests: XCTestCase {
       sourcePayloadHash: ShuffleNoteSyncSeedHash.sha256("live:\(accountDocument.text)"),
       context: "startup-conflict-fixture"
     )
-    store.replaceSyncedNotes([
+    try await store.replaceSyncedNotesForTesting([
       CloudNoteSnapshot(
         id: note.id,
         content: String(repeating: "R", count: 73),
@@ -155,75 +157,85 @@ final class NoteStoreCloudSyncTests: XCTestCase {
     ])
 
     let restarted = NoteStore(databaseURL: databaseURL)
+    try await restarted.ensureReady()
+    repository.attach(to: restarted)
     XCTAssertEqual(restarted.notes.first?.content, String(repeating: "R", count: 73))
     XCTAssertEqual(restarted.notes.first?.updatedAt, persistedAt)
-    XCTAssertTrue(try repository.seedPendingItems(scope: localScope(), documentID: note.id).contains { $0.state == .conflict })
+    checkTrue(try await repository.seedPendingItems(scope: localScope(), documentID: note.id).contains { $0.state == .conflict })
 
-    try restarted.prepareForSync(scope: scope)
-    let mirrored = try repository.storedDocument(scope: localScope(), id: note.id)
+    try await restarted.prepareForSync(scope: scope)
+    let mirrored = try await repository.storedDocument(scope: localScope(), id: note.id)
     XCTAssertEqual(mirrored.text, String(repeating: "R", count: 73))
-    XCTAssertFalse(try repository.seedPendingItems(scope: localScope(), documentID: note.id).contains { $0.state == .conflict })
-    XCTAssertFalse(try repository.recoveryItems(scope: localScope(), documentID: note.id).isEmpty)
+    checkFalse(try await repository.seedPendingItems(scope: localScope(), documentID: note.id).contains { $0.state == .conflict })
+    checkFalse(try await repository.recoveryItems(scope: localScope(), documentID: note.id).isEmpty)
     XCTAssertEqual(restarted.notes.first?.content, String(repeating: "R", count: 73))
     XCTAssertEqual(restarted.notes.first?.updatedAt, persistedAt)
     let generationAfterRepair = mirrored.localGeneration
-    let journalAfterRepair = try repository.localEditJournal(scope: localScope(), documentID: note.id).count
+    let journalAfterRepair = try await repository.localEditJournal(scope: localScope(), documentID: note.id).count
 
-    let applySnapshot = try restarted.captureLocalSyncDocuments()
-    try restarted.applySyncProjection(scope: scope, localDocumentsAtSyncStart: applySnapshot)
-    try restarted.prepareForSync(scope: scope)
-    let afterRepeatedPass = try repository.storedDocument(scope: localScope(), id: note.id)
+    let applySnapshot = try await restarted.captureLocalSyncDocumentsForTesting()
+    let syncPreparation = try await restarted.prepareForSync(scope: scope)
+    try await restarted.applySyncProjection(
+      scope: scope,
+      expectedAccountEpoch: syncPreparation.value.accountEpoch,
+      localDocumentsAtSyncStart: applySnapshot
+    )
+    try await restarted.prepareForSync(scope: scope)
+    let afterRepeatedPass = try await repository.storedDocument(scope: localScope(), id: note.id)
     XCTAssertEqual(afterRepeatedPass.text, String(repeating: "R", count: 73))
     XCTAssertEqual(afterRepeatedPass.localGeneration, generationAfterRepair)
-    XCTAssertEqual(try repository.localEditJournal(scope: localScope(), documentID: note.id).count, journalAfterRepair)
+    checkEqual(try await repository.localEditJournal(scope: localScope(), documentID: note.id).count, journalAfterRepair)
     XCTAssertEqual(restarted.notes.first?.updatedAt, persistedAt)
   }
 
-  func testBaselineFailureAfterSharedHistoryMirrorCanRetryWithoutLosingText() throws {
+  func testBaselineFailureAfterSharedHistoryMirrorCanRetryWithoutLosingText() async throws {
     let store = makeStore()
     let scope = testScope(account: "ck-baseline-failure")
-    let note = try XCTUnwrap(store.addNote(content: "old local"))
-    try store.prepareForSync(scope: scope)
-    let repository = try XCTUnwrap(store.syncRepositoryForCoordinator)
-    let local = try repository.storedDocument(scope: localScope(), id: note.id)
-    try repository.recordSyncedBaseline(
+    let note = try unwrap(await store.addNote(content: "old local"))
+    try await store.prepareForSync(scope: scope)
+    let repository = SyncRepositoryTestProxy(store: store)
+    let local = try await repository.storedDocument(scope: localScope(), id: note.id)
+    try await repository.recordSyncedBaseline(
       scope: localScope(),
       id: note.id,
       sourcePayloadHash: ShuffleNoteSyncSeedHash.sha256("live:\(local.text)")
     )
-    _ = try repository.editDocument(scope: scope, id: note.id, text: "first remote", context: "remote-fixture")
-    let snapshot = try store.captureLocalSyncDocuments()
-    store.baselineRecorderForTesting = { _, _, _ in throw BaselineFailure.injected }
+    _ = try await repository.editDocument(scope: scope, id: note.id, text: "first remote", context: "remote-fixture")
+    let snapshot = try await store.captureLocalSyncDocumentsForTesting()
+    try await store.setBaselineRecorderForTesting { _, _, _ in throw BaselineFailure.injected }
 
-    XCTAssertThrowsError(try store.mirrorAccountProjectionToLocalScope(scope: scope, localDocumentsAtSyncStart: snapshot))
-    XCTAssertEqual(try repository.storedDocument(scope: localScope(), id: note.id).text, "first remote")
-    XCTAssertTrue(try repository.localEditJournal(scope: localScope(), documentID: note.id).contains { $0.text == "old local" })
+    do {
+      _ = try await store.mirrorAccountProjectionToLocalScopeForTesting(scope: scope, localDocumentsAtSyncStart: snapshot)
+      XCTFail("Expected baseline recorder failure")
+    } catch { }
+    checkEqual(try await repository.storedDocument(scope: localScope(), id: note.id).text, "first remote")
+    checkTrue(try await repository.localEditJournal(scope: localScope(), documentID: note.id).contains { $0.text == "old local" })
 
-    _ = try repository.editDocument(scope: scope, id: note.id, text: "second remote", context: "remote-fixture")
-    store.baselineRecorderForTesting = nil
-    let retrySnapshot = try store.captureLocalSyncDocuments()
-    let retryAllowed = try store.mirrorAccountProjectionToLocalScope(scope: scope, localDocumentsAtSyncStart: retrySnapshot)
+    _ = try await repository.editDocument(scope: scope, id: note.id, text: "second remote", context: "remote-fixture")
+    try await store.setBaselineRecorderForTesting(nil)
+    let retrySnapshot = try await store.captureLocalSyncDocumentsForTesting()
+    let retryAllowed = try await store.mirrorAccountProjectionToLocalScopeForTesting(scope: scope, localDocumentsAtSyncStart: retrySnapshot)
     XCTAssertTrue(retryAllowed.contains(note.id))
-    XCTAssertEqual(try repository.storedDocument(scope: localScope(), id: note.id).text, "second remote")
-    XCTAssertEqual(try repository.storedDocument(scope: scope, id: note.id).text, "second remote")
-    XCTAssertTrue(try repository.localEditJournal(scope: localScope(), documentID: note.id).contains { $0.text == "first remote" })
+    checkEqual(try await repository.storedDocument(scope: localScope(), id: note.id).text, "second remote")
+    checkEqual(try await repository.storedDocument(scope: scope, id: note.id).text, "second remote")
+    checkTrue(try await repository.localEditJournal(scope: localScope(), documentID: note.id).contains { $0.text == "first remote" })
   }
 
-  func testStartupKeepsNotesWhenCleanLocalSeedIsStaleAndAccountIsUnknown() throws {
+  func testStartupKeepsNotesWhenCleanLocalSeedIsStaleAndAccountIsUnknown() async throws {
     let directory = FileManager.default.temporaryDirectory
       .appendingPathComponent(UUID().uuidString, isDirectory: true)
     let databaseURL = directory.appendingPathComponent("shufflenote-test.db")
     let store = NoteStore(databaseURL: databaseURL)
-    let note = try XCTUnwrap(store.addNote(content: "old local seed"))
-    let repository = try XCTUnwrap(store.syncRepositoryForCoordinator)
-    let local = try repository.storedDocument(scope: localScope(), id: note.id)
-    try repository.recordSyncedBaseline(
+    let note = try unwrap(await store.addNote(content: "old local seed"))
+    let repository = SyncRepositoryTestProxy(store: store)
+    let local = try await repository.storedDocument(scope: localScope(), id: note.id)
+    try await repository.recordSyncedBaseline(
       scope: localScope(),
       id: note.id,
       sourcePayloadHash: ShuffleNoteSyncSeedHash.sha256("live:\(local.text)")
     )
     let persistedAt = note.updatedAt + 10_000_000
-    store.replaceSyncedNotes([
+    try await store.replaceSyncedNotesForTesting([
       CloudNoteSnapshot(
         id: note.id,
         content: "persisted newer account projection",
@@ -236,63 +248,69 @@ final class NoteStoreCloudSyncTests: XCTestCase {
     ])
 
     let restarted = NoteStore(databaseURL: databaseURL)
+    try await restarted.ensureReady()
+    repository.attach(to: restarted)
 
     XCTAssertEqual(restarted.notes.first?.content, "persisted newer account projection")
     XCTAssertEqual(restarted.notes.first?.updatedAt, persistedAt)
-    XCTAssertEqual(try repository.storedDocument(scope: localScope(), id: note.id).text, "old local seed")
+    checkEqual(try await repository.storedDocument(scope: localScope(), id: note.id).text, "old local seed")
   }
-  func testPrepareForSyncRemovesNotesProjectionForExistingSyncCoreTombstone() throws {
+  func testPrepareForSyncRemovesNotesProjectionForExistingSyncCoreTombstone() async throws {
     let store = makeStore()
+    let repository = SyncRepositoryTestProxy(store: store)
     let scope = testScope(account: "ck-tombstone")
-    let note = try XCTUnwrap(store.addNote(content: "will be tombstoned"))
-    try store.prepareForSync(scope: scope)
+    let note = try unwrap(await store.addNote(content: "will be tombstoned"))
+    try await store.prepareForSync(scope: scope)
 
-    _ = try store.syncRepositoryForCoordinator?.deleteDocument(scope: scope, id: note.id)
+    _ = try await repository.deleteDocument(scope: scope, id: note.id)
 
-    try store.prepareForSync(scope: scope)
+    try await store.prepareForSync(scope: scope)
 
     XCTAssertTrue(store.notes.isEmpty)
   }
 
-  func testOfflineEditBeforeCloudScopeIsKnownCommitsLocalScopeThenSeedsCloudScope() throws {
+  func testOfflineEditBeforeCloudScopeIsKnownCommitsLocalScopeThenSeedsCloudScope() async throws {
     let store = makeStore()
+    let repository = SyncRepositoryTestProxy(store: store)
     let scope = testScope(account: "ck-offline-seed")
-    let note = try XCTUnwrap(store.addNote(content: "offline before account"))
-    store.updateNote(id: note.id, content: "offline edit before account")
+    let note = try unwrap(await store.addNote(content: "offline before account"))
+    await store.updateNote(id: note.id, content: "offline edit before account")
 
-    XCTAssertEqual(try store.syncRepositoryForCoordinator?.storedDocument(scope: localScope(), id: note.id).text, "offline before account")
-    try store.flushPendingSyncEdits()
+    checkEqual(try await repository.storedDocument(scope: localScope(), id: note.id).text, "offline before account")
+    try await store.flushPendingSyncEdits()
 
-    let localStored = try XCTUnwrap(store.syncRepositoryForCoordinator?.storedDocument(scope: localScope(), id: note.id))
+    let localStored = try await repository.storedDocument(scope: localScope(), id: note.id)
     XCTAssertEqual(localStored.text, "offline edit before account")
-    XCTAssertTrue(try XCTUnwrap(store.syncRepositoryForCoordinator?.pendingOutbox(scope: localScope()).isEmpty))
+    let localOutbox = try await repository.pendingOutbox(scope: localScope())
+    XCTAssertTrue(localOutbox.isEmpty)
 
-    try store.prepareForSync(scope: scope)
+    try await store.prepareForSync(scope: scope)
 
-    let cloudStored = try XCTUnwrap(store.syncRepositoryForCoordinator?.storedDocument(scope: scope, id: note.id))
+    let cloudStored = try await repository.storedDocument(scope: scope, id: note.id)
     XCTAssertEqual(cloudStored.text, "offline edit before account")
     XCTAssertEqual(store.notes.first?.content, "offline edit before account")
   }
 
-  func testOfflineRestartEditWithSharedHistoryReachesAccountScope() throws {
+  func testOfflineRestartEditWithSharedHistoryReachesAccountScope() async throws {
     let directory = FileManager.default.temporaryDirectory
       .appendingPathComponent(UUID().uuidString, isDirectory: true)
     let databaseURL = directory.appendingPathComponent("shufflenote-test.db")
     let scope = testScope(account: "ck-stale-offline")
 
     var store: NoteStore? = NoteStore(databaseURL: databaseURL)
-    let note = try XCTUnwrap(store?.addNote(content: "notes projection before crash"))
-    try store?.prepareForSync(scope: scope)
-    _ = try store?.syncRepositoryForCoordinator?.editDocument(
+    let repository = SyncRepositoryTestProxy(store: store!)
+    let note = try unwrap(await store?.addNote(content: "notes projection before crash"))
+    try await store?.prepareForSync(scope: scope)
+    _ = try await repository.editDocument(
       scope: localScope(),
       id: note.id,
       text: "sync core canonical before crash",
       context: "test-core"
     )
-    _ = try store?.syncRepositoryForCoordinator?.mergeDocument(
+    _ = try await repository.mergeDocument(
       scope: scope,
       id: note.id,
-      automergeBytes: try XCTUnwrap(store?.syncRepositoryForCoordinator?.storedDocument(scope: localScope(), id: note.id).automergeBytes),
+      automergeBytes: try await repository.storedDocument(scope: localScope(), id: note.id).automergeBytes,
       isTombstone: false,
       context: "test-core"
     )
@@ -300,64 +318,66 @@ final class NoteStoreCloudSyncTests: XCTestCase {
     store = nil
 
     let restarted = NoteStore(databaseURL: databaseURL)
+    try await restarted.ensureReady()
+    repository.attach(to: restarted)
     XCTAssertEqual(restarted.notes.first?.content, "sync core canonical before crash")
 
-    restarted.updateNote(id: note.id, content: "offline edit after restart")
-    XCTAssertEqual(try restarted.syncRepositoryForCoordinator?.storedDocument(scope: localScope(), id: note.id).text, "sync core canonical before crash")
-    try restarted.flushPendingSyncEdits()
-    let localAfterOfflineEdit = try XCTUnwrap(restarted.syncRepositoryForCoordinator?.storedDocument(scope: localScope(), id: note.id))
+    await restarted.updateNote(id: note.id, content: "offline edit after restart")
+    checkEqual(try await repository.storedDocument(scope: localScope(), id: note.id).text, "sync core canonical before crash")
+    try await restarted.flushPendingSyncEdits()
+    let localAfterOfflineEdit = try await repository.storedDocument(scope: localScope(), id: note.id)
     XCTAssertEqual(localAfterOfflineEdit.text, "offline edit after restart")
 
-    XCTAssertNoThrow(try restarted.prepareForSync(scope: scope))
+    try await restarted.prepareForSync(scope: scope)
 
-    let cloudAfterPrepare = try XCTUnwrap(restarted.syncRepositoryForCoordinator?.storedDocument(scope: scope, id: note.id))
+    let cloudAfterPrepare = try await repository.storedDocument(scope: scope, id: note.id)
     XCTAssertEqual(cloudAfterPrepare.text, "offline edit after restart")
     XCTAssertNil(restarted.syncBridgeError)
-    let localAfterPrepare = try XCTUnwrap(restarted.syncRepositoryForCoordinator?.storedDocument(scope: localScope(), id: note.id))
+    let localAfterPrepare = try await repository.storedDocument(scope: localScope(), id: note.id)
     XCTAssertEqual(localAfterPrepare.text, "offline edit after restart")
     XCTAssertEqual(restarted.notes.first?.content, "offline edit after restart")
   }
 
-  func testCloudSeedConflictDoesNotBlockLocalEditsDeletionOrOtherSyncPreparation() throws {
+  func testCloudSeedConflictDoesNotBlockLocalEditsDeletionOrOtherSyncPreparation() async throws {
     let store = makeStore()
+    let repository = SyncRepositoryTestProxy(store: store)
     let scope = testScope(account: "ck-local-save-on-conflict")
-    let note = try XCTUnwrap(store.addNote(content: "local starting point"))
-    let repository = try XCTUnwrap(store.syncRepositoryForCoordinator)
-    _ = try repository.createDocument(scope: scope, id: note.id, text: "existing cloud version", context: "remote-fixture")
-    try store.prepareForSync(scope: scope)
+    let note = try unwrap(await store.addNote(content: "local starting point"))
+    _ = try await repository.createDocument(scope: scope, id: note.id, text: "existing cloud version", context: "remote-fixture")
+    try await store.prepareForSync(scope: scope)
 
-    store.updateNote(id: note.id, content: "first local edit")
+    await store.updateNote(id: note.id, content: "first local edit")
     XCTAssertEqual(store.notes.first?.content, "first local edit")
-    XCTAssertEqual(try repository.storedDocument(scope: scope, id: note.id).text, "existing cloud version")
-    try store.prepareForSync(scope: scope)
-    let conflictCount = try repository.seedPendingItems(scope: scope, documentID: note.id).filter { $0.state == .conflict }.count
+    checkEqual(try await repository.storedDocument(scope: scope, id: note.id).text, "existing cloud version")
+    try await store.prepareForSync(scope: scope)
+    let conflictCount = try await repository.seedPendingItems(scope: scope, documentID: note.id).filter { $0.state == .conflict }.count
     XCTAssertGreaterThan(conflictCount, 0)
 
-    store.updateNote(id: note.id, content: "later local edit")
-    try store.prepareForSync(scope: scope)
+    await store.updateNote(id: note.id, content: "later local edit")
+    try await store.prepareForSync(scope: scope)
 
     XCTAssertEqual(store.notes.first?.content, "later local edit")
-    XCTAssertEqual(try repository.storedDocument(scope: scope, id: note.id).text, "existing cloud version")
-    let conflicts = try repository.seedPendingItems(scope: scope, documentID: note.id).filter { $0.state == .conflict }
+    checkEqual(try await repository.storedDocument(scope: scope, id: note.id).text, "existing cloud version")
+    let conflicts = try await repository.seedPendingItems(scope: scope, documentID: note.id).filter { $0.state == .conflict }
     XCTAssertEqual(conflicts.count, conflictCount + 1)
     XCTAssertEqual(Set(conflicts.map(\.text)), ["local starting point", "first local edit", "later local edit"])
 
-    store.deleteNote(id: note.id)
+    await store.deleteNote(id: note.id)
 
     XCTAssertTrue(store.notes.isEmpty)
     XCTAssertEqual(store.deletedNoteMarkers().map(\.id), [note.id])
-    XCTAssertEqual(try repository.storedDocument(scope: scope, id: note.id).text, "existing cloud version")
+    checkEqual(try await repository.storedDocument(scope: scope, id: note.id).text, "existing cloud version")
   }
 
-  func testPreviouslyConflictingSeedIsAdmittedOnceAccountTextMatchesIt() throws {
+  func testPreviouslyConflictingSeedIsAdmittedOnceAccountTextMatchesIt() async throws {
     let store = makeStore()
+    let repository = SyncRepositoryTestProxy(store: store)
     let scope = testScope(account: "ck-resolved-seed-conflict")
-    let note = try XCTUnwrap(store.addNote(content: "phone canonical text"))
-    let repository = try XCTUnwrap(store.syncRepositoryForCoordinator)
-    let local = try repository.storedDocument(scope: localScope(), id: note.id)
+    let note = try unwrap(await store.addNote(content: "phone canonical text"))
+    let local = try await repository.storedDocument(scope: localScope(), id: note.id)
 
-    _ = try repository.createDocument(scope: scope, id: note.id, text: "older cloud text", context: "remote-fixture")
-    let rejected = try repository.admitSeed(
+    _ = try await repository.createDocument(scope: scope, id: note.id, text: "older cloud text", context: "remote-fixture")
+    let rejected = try await repository.admitSeed(
       scope: scope,
       id: note.id,
       automergeBytes: local.automergeBytes,
@@ -367,65 +387,65 @@ final class NoteStoreCloudSyncTests: XCTestCase {
     )
     XCTAssertEqual(rejected.outcome, .conflict)
 
-    _ = try repository.editDocument(scope: scope, id: note.id, text: local.text, context: "phone")
-    try store.prepareForSync(scope: scope)
+    _ = try await repository.editDocument(scope: scope, id: note.id, text: local.text, context: "phone")
+    try await store.prepareForSync(scope: scope)
 
     XCTAssertNil(store.syncBridgeError)
-    XCTAssertEqual(try repository.storedDocument(scope: scope, id: note.id).text, "phone canonical text")
-    XCTAssertFalse(try repository.seedPendingItems(scope: scope, documentID: note.id).contains { $0.state == .conflict })
+    checkEqual(try await repository.storedDocument(scope: scope, id: note.id).text, "phone canonical text")
+    checkFalse(try await repository.seedPendingItems(scope: scope, documentID: note.id).contains { $0.state == .conflict })
   }
 
-  func testOrdinaryEditsAndPreviouslyHeldEditsMergeWithoutSeedConflicts() throws {
+  func testOrdinaryEditsAndPreviouslyHeldEditsMergeWithoutSeedConflicts() async throws {
     let store = makeStore()
+    let repository = SyncRepositoryTestProxy(store: store)
     let scope = testScope(account: "ck-edit-merge")
-    let note = try XCTUnwrap(store.addNote(content: "base"))
-    try store.prepareForSync(scope: scope)
-    let repository = try XCTUnwrap(store.syncRepositoryForCoordinator)
-    _ = try repository.editDocument(scope: localScope(), id: note.id, text: "offline edit", context: "macos-app")
-    let local = try repository.storedDocument(scope: localScope(), id: note.id)
-    let rejected = try repository.admitSeed(
+    let note = try unwrap(await store.addNote(content: "base"))
+    try await store.prepareForSync(scope: scope)
+    _ = try await repository.editDocument(scope: localScope(), id: note.id, text: "offline edit", context: "macos-app")
+    let local = try await repository.storedDocument(scope: localScope(), id: note.id)
+    let rejected = try await repository.admitSeed(
       scope: scope, id: note.id, automergeBytes: local.automergeBytes,
       isTombstone: false, sourcePayloadHash: ShuffleNoteSyncSeedHash.sha256("live:\(local.text)"), context: "macos-app"
     )
     XCTAssertEqual(rejected.outcome, .conflict)
-    XCTAssertTrue(try repository.pendingOutbox(scope: scope).isEmpty)
+    checkTrue(try await repository.pendingOutbox(scope: scope).isEmpty)
 
-    try store.prepareForSync(scope: scope)
+    try await store.prepareForSync(scope: scope)
     XCTAssertEqual(store.notes.first?.content, "offline edit")
-    XCTAssertEqual(try repository.storedDocument(scope: scope, id: note.id).text, "offline edit")
-    XCTAssertFalse(try repository.seedPendingItems(scope: scope).contains { $0.state == .conflict })
-    XCTAssertFalse(try repository.recoveryItems(scope: scope, documentID: note.id).isEmpty)
-    XCTAssertEqual(try repository.pendingOutbox(scope: scope).first?.text, "offline edit")
+    checkEqual(try await repository.storedDocument(scope: scope, id: note.id).text, "offline edit")
+    checkFalse(try await repository.seedPendingItems(scope: scope).contains { $0.state == .conflict })
+    checkFalse(try await repository.recoveryItems(scope: scope, documentID: note.id).isEmpty)
+    checkEqual(try await repository.pendingOutbox(scope: scope).first?.text, "offline edit")
 
-    store.updateNote(id: note.id, content: "later edit")
-    try store.prepareForSync(scope: scope)
-    XCTAssertEqual(try repository.storedDocument(scope: scope, id: note.id).text, "later edit")
+    await store.updateNote(id: note.id, content: "later edit")
+    try await store.prepareForSync(scope: scope)
+    checkEqual(try await repository.storedDocument(scope: scope, id: note.id).text, "later edit")
     XCTAssertNil(store.syncBridgeError)
-    store.deleteNote(id: note.id)
-    try store.prepareForSync(scope: scope)
-    XCTAssertTrue(try repository.storedDocument(scope: scope, id: note.id).isTombstone)
-    XCTAssertFalse(try repository.seedPendingItems(scope: scope).contains { $0.state == .conflict })
+    await store.deleteNote(id: note.id)
+    try await store.prepareForSync(scope: scope)
+    checkTrue(try await repository.storedDocument(scope: scope, id: note.id).isTombstone)
+    checkFalse(try await repository.seedPendingItems(scope: scope).contains { $0.state == .conflict })
   }
 
-  func testConcurrentSharedHistoryInsertionsSurviveReconciliation() throws {
+  func testConcurrentSharedHistoryInsertionsSurviveReconciliation() async throws {
     let store = makeStore()
+    let repository = SyncRepositoryTestProxy(store: store)
     let scope = testScope(account: "ck-concurrent")
-    let note = try XCTUnwrap(store.addNote(content: "base"))
-    try store.prepareForSync(scope: scope)
-    let repository = try XCTUnwrap(store.syncRepositoryForCoordinator)
-    let base = try repository.storedDocument(scope: scope, id: note.id)
+    let note = try unwrap(await store.addNote(content: "base"))
+    try await store.prepareForSync(scope: scope)
+    let base = try await repository.storedDocument(scope: scope, id: note.id)
     var remote = try ShuffleNoteSyncDocument(actor: ShuffleNoteSyncActor("phone"), savedBytes: base.automergeBytes)
     try remote.insert(" remote", at: 4)
-    _ = try repository.mergeDocument(scope: scope, id: note.id, automergeBytes: remote.save(), isTombstone: false, context: "phone")
-    store.updateNote(id: note.id, content: "base local")
-    try store.prepareForSync(scope: scope)
-    let text = try repository.storedDocument(scope: scope, id: note.id).text
+    _ = try await repository.mergeDocument(scope: scope, id: note.id, automergeBytes: remote.save(), isTombstone: false, context: "phone")
+    await store.updateNote(id: note.id, content: "base local")
+    try await store.prepareForSync(scope: scope)
+    let text = try await repository.storedDocument(scope: scope, id: note.id).text
     XCTAssertTrue(text.contains("local"))
     XCTAssertTrue(text.contains("remote"))
     XCTAssertEqual(store.notes.first?.content, text)
-    let generation = try repository.storedDocument(scope: scope, id: note.id).localGeneration
-    try store.prepareForSync(scope: scope)
-    XCTAssertEqual(try repository.storedDocument(scope: scope, id: note.id).localGeneration, generation)
+    let generation = try await repository.storedDocument(scope: scope, id: note.id).localGeneration
+    try await store.prepareForSync(scope: scope)
+    checkEqual(try await repository.storedDocument(scope: scope, id: note.id).localGeneration, generation)
     XCTAssertNil(store.syncBridgeError)
   }
 
@@ -453,4 +473,20 @@ final class NoteStoreCloudSyncTests: XCTestCase {
       zone: ShuffleNoteSyncCloudKitContract.zoneName
     )
   }
+}
+
+private func unwrap<T>(_ value: T?, file: StaticString = #filePath, line: UInt = #line) throws -> T {
+  try XCTUnwrap(value, file: file, line: line)
+}
+
+private func checkEqual<T: Equatable>(_ actual: T, _ expected: T, file: StaticString = #filePath, line: UInt = #line) {
+  XCTAssertEqual(actual, expected, file: file, line: line)
+}
+
+private func checkTrue(_ value: Bool, file: StaticString = #filePath, line: UInt = #line) {
+  XCTAssertTrue(value, file: file, line: line)
+}
+
+private func checkFalse(_ value: Bool, file: StaticString = #filePath, line: UInt = #line) {
+  XCTAssertFalse(value, file: file, line: line)
 }

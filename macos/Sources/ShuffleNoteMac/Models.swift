@@ -1,6 +1,6 @@
 import Foundation
 
-struct Note: Identifiable, Equatable {
+struct Note: Identifiable, Equatable, Sendable {
   let id: String
   var content: String
   var createdAt: Int64
@@ -21,12 +21,12 @@ struct Note: Identifiable, Equatable {
   }
 }
 
-struct WindowPosition: Equatable {
+struct WindowPosition: Equatable, Sendable {
   let x: Double
   let y: Double
 }
 
-struct TextCounts: Equatable {
+struct TextCounts: Equatable, Sendable {
   let characters: Int
   let words: Int
 }

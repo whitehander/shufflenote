@@ -9,6 +9,7 @@ final class QuickInputDraft: ObservableObject {
   @Published var focusNonce = 0
   @Published var documentKey = UUID().uuidString
   @Published var canAdjustScore = false
+  @Published var isTransitioning = false
 
   func focus() {
     focusNonce += 1
@@ -78,14 +79,14 @@ final class QuickInputController {
   private var cancellables: Set<AnyCancellable> = []
   private var editingNoteID: String?
   private var editingOriginalContent: String?
+  private var draftSessionID: DraftSessionID?
   private var createdQuickInputNoteID: String?
   private var positionScope: QuickInputPositionScope = .general
   private var preferredPosition: WindowPosition?
   private var retainEmptyActionNote = false
-  private var saveRetryWorkItem: DispatchWorkItem?
-  private var saveRetryAttempt = 0
-  private var saveSessionToken = UUID()
   private var isPresentingSaveError = false
+  private var transitionToken = UUID()
+  var lifecycleBlocked: () -> Bool = { false }
 
   init(store: NoteStore, preferences: AppPreferences, cloudSyncController: CloudSyncController) {
     self.store = store
@@ -94,7 +95,16 @@ final class QuickInputController {
 
     draft.$content
       .sink { [weak self] content in
-        _ = self?.saveDraft(content: content)
+        guard let self else { return }
+        if self.draftSessionID == nil { self.draftSessionID = self.store.session(for: nil) }
+        if let id = self.draftSessionID {
+          self.store.updateDraft(content, sessionID: id)
+          self.store.setDraftDeleteIfEmpty(
+            self.createdQuickInputNoteID != nil && !self.retainEmptyActionNote
+              && content.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+            sessionID: id
+          )
+        }
       }
       .store(in: &cancellables)
 
@@ -110,6 +120,7 @@ final class QuickInputController {
   }
 
   func toggle() {
+    guard !lifecycleBlocked() else { return }
     if isVisible {
       closeFromShortcut()
     } else {
@@ -118,37 +129,45 @@ final class QuickInputController {
   }
 
   func showAndFocus() {
-    if delayedSaveWorkItem != nil {
+    guard !lifecycleBlocked() else { return }
+    transitionToken = UUID()
+    let token = transitionToken
+    Task { @MainActor in
+      draft.isTransitioning = true
+      defer { if self.transitionToken == token { self.draft.isTransitioning = false } }
       cancelDelayedSave()
+      guard await flushCurrentDraft(), await finishEmptyActionNoteIfNeeded() != nil else { return }
+      guard self.transitionToken == token, !self.lifecycleBlocked() else { return }
+      persistPanelPosition()
+      resetDraftSession()
+      editingNoteID = nil
+      editingOriginalContent = nil
+      createdQuickInputNoteID = nil
+      retainEmptyActionNote = false
+      draft.documentKey = UUID().uuidString
+      draft.canAdjustScore = false
+      draft.content = ""
+      positionScope = .general
+      preferredPosition = preferences.quickInputWindowPosition()
       presentAndFocus()
-      return
     }
-
-    persistPanelPosition()
-    let saveResult = saveCurrentDraft()
-    guard saveResult.didSaveLocally else { return }
-    guard finishEmptyActionNoteIfNeeded() != nil else { return }
-    resetSaveRetry(changeSession: true)
-    editingNoteID = nil
-    editingOriginalContent = nil
-    createdQuickInputNoteID = nil
-    retainEmptyActionNote = false
-    draft.documentKey = UUID().uuidString
-    draft.canAdjustScore = false
-    draft.content = ""
-    positionScope = .general
-    preferredPosition = preferences.quickInputWindowPosition()
-    presentAndFocus()
   }
 
   func show(note: Note) {
-    cancelDelayedSave()
-    persistPanelPosition()
-    let saveResult = saveCurrentDraft()
-    guard saveResult.didSaveLocally else { return }
-    guard finishEmptyActionNoteIfNeeded() != nil else { return }
-    prepareToEdit(note)
-    presentAndFocus()
+    guard !lifecycleBlocked() else { return }
+    transitionToken = UUID()
+    let token = transitionToken
+    Task { @MainActor in
+      draft.isTransitioning = true
+      defer { if self.transitionToken == token { self.draft.isTransitioning = false } }
+      cancelDelayedSave()
+      guard await flushCurrentDraft(), await finishEmptyActionNoteIfNeeded() != nil else { return }
+      guard self.transitionToken == token, !self.lifecycleBlocked() else { return }
+      persistPanelPosition()
+      resetDraftSession()
+      prepareToEdit(note)
+      presentAndFocus()
+    }
   }
 
   private func presentAndFocus() {
@@ -163,31 +182,37 @@ final class QuickInputController {
   }
 
   func hide() {
-    cancelDelayedSave()
-    persistPanelPosition()
-    let saveResult = saveCurrentDraft()
-    guard saveResult.didSaveLocally else { return }
-    guard finishEmptyActionNoteIfNeeded() != nil else { return }
-    resetSaveRetry(changeSession: true)
-    editingNoteID = nil
-    editingOriginalContent = nil
-    createdQuickInputNoteID = nil
-    draft.content = ""
-    panel?.orderOut(nil)
+    guard !lifecycleBlocked() else { return }
+    transitionToken = UUID()
+    let token = transitionToken
+    Task { @MainActor in
+      draft.isTransitioning = true
+      defer { if self.transitionToken == token { self.draft.isTransitioning = false } }
+      cancelDelayedSave()
+      guard await flushCurrentDraft(), await finishEmptyActionNoteIfNeeded() != nil else { return }
+      guard self.transitionToken == token, !self.lifecycleBlocked() else { return }
+      persistPanelPosition()
+      resetDraftSession()
+      editingNoteID = nil
+      editingOriginalContent = nil
+      createdQuickInputNoteID = nil
+      draft.content = ""
+      panel?.orderOut(nil)
+    }
   }
 
   func closeUsingPreference() {
     closeFromShortcut()
   }
 
-  private func saveAndClear() -> QuickInputSaveResult {
+  private func saveAndClear() async -> QuickInputSaveResult {
     persistPanelPosition()
-    let saveResult = saveCurrentDraft()
+    let saveResult = await saveCurrentDraft()
     guard saveResult.didSaveLocally else { return saveResult }
-    guard finishEmptyActionNoteIfNeeded() != nil else {
+    guard await finishEmptyActionNoteIfNeeded() != nil else {
       return QuickInputSaveResult(didChange: false, note: saveResult.note, didSaveLocally: false)
     }
-    resetSaveRetry(changeSession: true)
+    resetDraftSession()
     editingNoteID = nil
     editingOriginalContent = nil
     createdQuickInputNoteID = nil
@@ -210,27 +235,21 @@ final class QuickInputController {
   }
 
   private func saveNowAndHide() {
-    cancelDelayedSave()
-    let result = saveAndClear()
-    guard result.didSaveLocally else { return }
-    panel?.orderOut(nil)
+    Task { @MainActor in
+      cancelDelayedSave()
+      let result = await saveAndClear()
+      guard result.didSaveLocally else { return }
+      panel?.orderOut(nil)
+    }
   }
 
   private func scheduleDelayedSaveAndHide() {
-    persistPanelPosition()
-    panel?.orderOut(nil)
-    let delay = max(0.5, preferences.quickReopenDelaySeconds)
-    let workItem = DispatchWorkItem { [weak self] in
-      self?.delayedSaveWorkItem = nil
-      _ = self?.saveAndClear()
-    }
-    delayedSaveWorkItem = workItem
-    DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: workItem)
+    saveNowAndHide()
   }
 
   private func hideWithoutSaving() {
     cancelDelayedSave()
-    resetSaveRetry(changeSession: true)
+    resetDraftSession()
     editingNoteID = nil
     editingOriginalContent = nil
     createdQuickInputNoteID = nil
@@ -253,67 +272,46 @@ final class QuickInputController {
     saveNowAndHide()
   }
 
-  private func saveCurrentDraft() -> QuickInputSaveResult {
-    saveDraft(content: draft.content)
+  private func saveCurrentDraft() async -> QuickInputSaveResult {
+    let originalContent = editingOriginalContent ?? ""
+    let hadContent = !draft.content.utf8.elementsEqual(originalContent.utf8)
+    let didSave = await flushCurrentDraft()
+    let note = editingNoteID.flatMap(store.fetchNote(id:))
+    return QuickInputSaveResult(didChange: hadContent && didSave, note: note, didSaveLocally: didSave)
+  }
+
+  private func flushCurrentDraft() async -> Bool {
+    guard let draftSessionID else { return true }
+    guard await store.flushDraft(draftSessionID),
+          let session = store.autosaveController.sessions[draftSessionID] else {
+      presentSaveFailure(store.syncBridgeError ?? "메모 저장에 실패했습니다.")
+      return false
+    }
+    guard session.conflict == .none else {
+      presentSaveFailure(session.conflict == .deleted ? "다른 편집창에서 메모가 삭제되었습니다." : "다른 편집창에서 내용이 변경되었습니다.")
+      return false
+    }
+    editingOriginalContent = session.baseContent
+    if editingNoteID == nil, let note = store.fetchNote(id: session.noteID) {
+      editingNoteID = note.id
+      editingOriginalContent = note.content
+      createdQuickInputNoteID = note.id
+      draft.canAdjustScore = true
+    }
+    return true
   }
 
   private func saveDraft(content: String) -> QuickInputSaveResult {
-    if let editingNoteID {
-      if content.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
-         editingNoteID == createdQuickInputNoteID,
-         !retainEmptyActionNote {
-        guard store.deleteNote(id: editingNoteID) else {
-          presentSaveFailure(store.syncBridgeError ?? "메모 삭제를 완료하지 못했습니다.")
-          return QuickInputSaveResult(didChange: false, note: store.notes.first { $0.id == editingNoteID }, didSaveLocally: false)
-        }
-        self.editingNoteID = nil
-        editingOriginalContent = nil
-        createdQuickInputNoteID = nil
-        return QuickInputSaveResult(didChange: true, note: nil, didSaveLocally: true)
-      }
-
-      guard !content.utf8.elementsEqual((editingOriginalContent ?? "").utf8) else {
-        return QuickInputSaveResult(
-          didChange: false,
-          note: store.notes.first { $0.id == editingNoteID },
-          didSaveLocally: true
-        )
-      }
-      guard store.updateNote(id: editingNoteID, content: content, expectedContent: editingOriginalContent ?? "") else {
-        if store.syncBridgeError?.contains("다른 편집창") == true {
-          presentSaveFailure(store.syncBridgeError ?? "다른 편집창에서 내용이 변경되었습니다.")
-        } else {
-          scheduleSaveRetry()
-        }
-        return QuickInputSaveResult(didChange: false, note: store.notes.first { $0.id == editingNoteID }, didSaveLocally: false)
-      }
-      editingOriginalContent = content
-      resetSaveRetry()
-      return QuickInputSaveResult(
-        didChange: true,
-        note: store.notes.first { $0.id == editingNoteID },
-        didSaveLocally: true
-      )
-    }
-
-    guard let note = store.addNote(content: content) else {
-      let isEmpty = content.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-      if !isEmpty { scheduleSaveRetry() }
-      return QuickInputSaveResult(didChange: false, note: nil, didSaveLocally: isEmpty)
-    }
-    let positionedNote = applyCurrentPanelPosition(to: note)
-    editingNoteID = positionedNote.id
-    editingOriginalContent = positionedNote.content
-    createdQuickInputNoteID = positionedNote.id
-    resetSaveRetry()
-    draft.canAdjustScore = true
-    return QuickInputSaveResult(didChange: true, note: positionedNote, didSaveLocally: true)
+    if draftSessionID == nil { draftSessionID = store.session(for: nil) }
+    if let draftSessionID { store.updateDraft(content, sessionID: draftSessionID) }
+    return QuickInputSaveResult(didChange: true, note: editingNoteID.flatMap(store.fetchNote(id:)), didSaveLocally: true)
   }
 
   private func prepareToEdit(_ note: Note) {
-    resetSaveRetry(changeSession: true)
+    if let draftSessionID { store.unregisterDraft(draftSessionID) }
     editingNoteID = note.id
     editingOriginalContent = note.content
+    draftSessionID = store.session(for: note)
     createdQuickInputNoteID = nil
     retainEmptyActionNote = false
     draft.documentKey = "note:\(note.id)"
@@ -326,6 +324,35 @@ final class QuickInputController {
   }
 
   private func refreshCleanDraft(from notes: [Note]) {
+    // A timer save can promote a provisional session without passing through
+    // flushCurrentDraft(). Observe that ACK publication here so later empty
+    // input is treated as an empty saved QuickInput note and can be deleted.
+    if let draftSessionID,
+       editingNoteID == nil,
+       let session = store.autosaveController.sessions[draftSessionID],
+       session.kind == .existing,
+       let saved = notes.first(where: { $0.id == session.noteID }) {
+      editingNoteID = saved.id
+      editingOriginalContent = saved.content
+      createdQuickInputNoteID = saved.id
+      draft.canAdjustScore = true
+      store.setDraftDeleteIfEmpty(
+        !retainEmptyActionNote && draft.content.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+        sessionID: draftSessionID
+      )
+    }
+
+    if let createdQuickInputNoteID,
+       draft.content.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+       !notes.contains(where: { $0.id == createdQuickInputNoteID }) {
+      resetDraftSession()
+      editingNoteID = nil
+      editingOriginalContent = nil
+      self.createdQuickInputNoteID = nil
+      draft.documentKey = UUID().uuidString
+      draft.canAdjustScore = false
+      return
+    }
     guard let editingNoteID,
           let original = editingOriginalContent,
           draft.content.utf8.elementsEqual(original.utf8),
@@ -340,33 +367,22 @@ final class QuickInputController {
     delayedSaveWorkItem = nil
   }
 
-  private func scheduleSaveRetry() {
-    guard saveRetryWorkItem == nil else { return }
-    let delays: [TimeInterval] = [0.25, 0.5, 1, 2]
-    let delay = delays[min(saveRetryAttempt, delays.count - 1)]
-    saveRetryAttempt += 1
-    let session = saveSessionToken
-    let work = DispatchWorkItem { [weak self] in
-      guard let self, self.saveSessionToken == session else { return }
-      self.saveRetryWorkItem = nil
-      _ = self.saveDraft(content: self.draft.content)
-    }
-    saveRetryWorkItem = work
-    DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: work)
+  private func resetDraftSession() {
+    if let draftSessionID { store.unregisterDraft(draftSessionID) }
+    draftSessionID = nil
   }
 
-  private func resetSaveRetry(changeSession: Bool = false) {
-    saveRetryWorkItem?.cancel()
-    saveRetryWorkItem = nil
-    saveRetryAttempt = 0
-    if changeSession { saveSessionToken = UUID() }
+  func flushForLifecycle() async -> Bool {
+    transitionToken = UUID()
+    let token = transitionToken
+    draft.isTransitioning = true
+    defer { if transitionToken == token { draft.isTransitioning = lifecycleBlocked() } }
+    return await flushCurrentDraft()
   }
 
-  func flushForLifecycle() -> Bool {
-    let result = saveCurrentDraft()
-    guard result.didSaveLocally else { return false }
-    _ = store.flushPendingEditBatch()
-    return true
+  func setLifecyclePending(_ pending: Bool) {
+    draft.isTransitioning = pending
+    if pending { transitionToken = UUID() }
   }
 
   private func presentSaveFailure(_ message: String) {
@@ -386,41 +402,28 @@ final class QuickInputController {
       guard let self else { return }
       self.isPresentingSaveError = false
       guard isConflict, response == .alertFirstButtonReturn,
-            let originalID = self.editingNoteID,
-            let preserved = self.store.preserveDraftAsNewNote(content: self.draft.content) else { return }
-      let destination = self.store.fetchNote(id: originalID) ?? preserved
-      self.resetSaveRetry(changeSession: true)
-      self.editingNoteID = destination.id
-      self.editingOriginalContent = destination.content
-      self.createdQuickInputNoteID = nil
-      self.draft.content = destination.content
-      self.draft.documentKey = "note:\(destination.id)"
+            let originalID = self.editingNoteID else { return }
+      Task { @MainActor in
+        guard let preserved = await self.store.preserveDraftAsNewNote(content: self.draft.content) else { return }
+        let destination = self.store.fetchNote(id: originalID) ?? preserved
+        self.resetDraftSession()
+        self.editingNoteID = destination.id
+        self.editingOriginalContent = destination.content
+        self.createdQuickInputNoteID = nil
+        self.draft.content = destination.content
+        self.draft.documentKey = "note:\(destination.id)"
+        self.draftSessionID = self.store.session(for: destination)
+      }
     }
-  }
-
-  private func applyCurrentPanelPosition(to note: Note) -> Note {
-    let position: WindowPosition
-    if let panel, panel.isVisible {
-      position = WindowPosition(
-        x: Double(panel.frame.origin.x),
-        y: Double(panel.frame.origin.y)
-      )
-    } else if let preferredPosition {
-      position = preferredPosition
-    } else {
-      return note
-    }
-
-    store.updateQuickInputPosition(id: note.id, position: position)
-    return store.notes.first { $0.id == note.id } ?? note
   }
 
   private func adjustCurrentDraftLikeScore(delta: Int) {
     guard delta == 1 || delta == -1 else { return }
-    let saveResult = saveCurrentDraft()
-    guard saveResult.didSaveLocally else { return }
-    guard let id = editingNoteID, saveResult.note != nil else { return }
-    store.adjustLikeScore(id: id, delta: delta)
+    Task { @MainActor in
+      let saveResult = await saveCurrentDraft()
+      guard saveResult.didSaveLocally, let id = editingNoteID, saveResult.note != nil else { return }
+      await store.adjustLikeScore(id: id, delta: delta)
+    }
   }
 
   private func beginActionClear() {
@@ -432,12 +435,12 @@ final class QuickInputController {
   }
 
   @discardableResult
-  private func finishEmptyActionNoteIfNeeded() -> Bool? {
+  private func finishEmptyActionNoteIfNeeded() async -> Bool? {
     var removed = false
     if retainEmptyActionNote,
        let id = createdQuickInputNoteID,
        draft.content.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-      guard store.deleteNote(id: id) else { return nil }
+      guard await store.deleteNote(id: id) else { return nil }
       removed = true
     }
     retainEmptyActionNote = false
@@ -521,8 +524,9 @@ final class QuickInputController {
     case .general:
       preferences.setQuickInputWindowPosition(position)
     case .note(let noteID):
-      store.updateQuickInputPosition(id: noteID, position: position)
+      Task { await store.updateQuickInputPosition(id: noteID, position: position) }
     }
+    if let draftSessionID, editingNoteID == nil { store.updateDraftPosition(position, sessionID: draftSessionID) }
   }
 
   private func validOrigin(for position: WindowPosition, panel: NSPanel) -> NSPoint? {

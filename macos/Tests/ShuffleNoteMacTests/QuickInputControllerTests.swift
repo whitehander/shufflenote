@@ -6,281 +6,255 @@ import XCTest
 
 @MainActor
 final class QuickInputControllerTests: XCTestCase {
-  func testFirstQuickInputTextCreatesAndUpdatesNoteImmediately() {
-    let store = makeStore()
-    let defaultsName = "QuickInputControllerTests-\(UUID().uuidString)"
-    let defaults = UserDefaults(suiteName: defaultsName)!
-    defer {
-      defaults.removePersistentDomain(forName: defaultsName)
+  func testFirstInputStaysProvisionalUntilAutosaveTickAcknowledgesIt() async throws {
+    let (store, databaseURL) = makeStore()
+    try await store.ensureReady()
+    let harness = makeController(store: store)
+    harness.controller.showAndFocus()
+    await waitUntil { harness.controller.isVisible && !quickInputDraft(from: harness.controller).isTransitioning }
+
+    let draft = quickInputDraft(from: harness.controller)
+    draft.content = "첫 입력은 메모리 세션에만 남습니다"
+    draft.content = "10초 저장 tick에서 승인될 본문"
+
+    let sessionID = try XCTUnwrap(draftSessionID(from: harness.controller))
+    let sessionBeforeTick = try XCTUnwrap(store.autosaveController.sessions[sessionID])
+    XCTAssertFalse(draft.canAdjustScore)
+    XCTAssertEqual(sessionBeforeTick.kind, .provisional)
+    XCTAssertEqual(sessionBeforeTick.draftContent, "10초 저장 tick에서 승인될 본문")
+    XCTAssertTrue(sessionBeforeTick.isDirty)
+    XCTAssertTrue(store.notes.isEmpty)
+    let rowsBeforeTick = try await noteRowCount(in: databaseURL)
+    XCTAssertEqual(rowsBeforeTick, 0, "QuickInput must not INSERT on the first keystroke")
+
+    store.autosaveController.tick()
+    await waitUntil {
+      store.fetchNote(id: sessionBeforeTick.noteID)?.content == "10초 저장 tick에서 승인될 본문"
+        && store.autosaveController.sessions[sessionID]?.kind == .existing
+        && store.autosaveController.sessions[sessionID]?.isDirty == false
+        && draft.canAdjustScore
     }
 
-    let preferences = AppPreferences(defaults: defaults)
-    let cloudSyncController = CloudSyncController(
-      store: store,
-      preferences: preferences,
-      clientFactory: { nil }
-    )
-    let controller = QuickInputController(
-      store: store,
-      preferences: preferences,
-      cloudSyncController: cloudSyncController
-    )
-
-    controller.showAndFocus()
-    XCTAssertTrue(store.notes.isEmpty)
-
-    quickInputDraft(from: controller).content = "첫"
-    XCTAssertEqual(store.notes.map(\.content), ["첫"])
-
-    quickInputDraft(from: controller).content = "첫 번째 빠른 입력"
-    XCTAssertEqual(store.notes.map(\.content), ["첫 번째 빠른 입력"])
+    let rowsAfterAck = try await noteRowCount(in: databaseURL)
+    XCTAssertEqual(rowsAfterAck, 1)
   }
 
-  func testCleanQuickInputDraftRefreshesFromAnotherEditor() throws {
-    let store = makeStore()
-    let note = try XCTUnwrap(store.addNote(content: "초기 내용"))
-    let defaults = UserDefaults(suiteName: "QuickInputControllerTests-\(UUID().uuidString)")!
-    let preferences = AppPreferences(defaults: defaults)
-    let controller = QuickInputController(
-      store: store,
-      preferences: preferences,
-      cloudSyncController: CloudSyncController(store: store, preferences: preferences, clientFactory: { nil })
-    )
+  func testLifecycleGateDisablesAndReenablesNativeQuickInputEditing() async throws {
+    let (store, _) = makeStore()
+    try await store.ensureReady()
+    let harness = makeController(store: store)
+    harness.controller.showAndFocus()
+    await waitUntil { harness.controller.isVisible && !quickInputDraft(from: harness.controller).isTransitioning }
+    let panel = quickInputPanel(from: harness.controller)
+    defer { panel.orderOut(nil) }
+    let textView = try XCTUnwrap(findTextView(in: panel.contentView))
+    XCTAssertTrue(textView.isEditable)
 
-    controller.show(note: note)
-    XCTAssertTrue(store.updateNote(id: note.id, content: "다른 창 저장", expectedContent: "초기 내용"))
-
-    XCTAssertEqual(quickInputDraft(from: controller).content, "다른 창 저장")
+    harness.controller.setLifecyclePending(true)
+    await waitUntil { !textView.isEditable }
+    harness.controller.setLifecyclePending(false)
+    await waitUntil { textView.isEditable }
   }
 
-  func testDirtyQuickInputDraftSurvivesAnotherEditorUpdate() throws {
-    let directory = FileManager.default.temporaryDirectory
-      .appendingPathComponent(UUID().uuidString, isDirectory: true)
-    let databaseURL = directory.appendingPathComponent("shufflenote-test.db")
-    let store = NoteStore(databaseURL: databaseURL)
-    let note = try XCTUnwrap(store.addNote(content: "초기 내용"))
-    let defaults = UserDefaults(suiteName: "QuickInputControllerTests-\(UUID().uuidString)")!
-    let preferences = AppPreferences(defaults: defaults)
-    let controller = QuickInputController(
-      store: store,
-      preferences: preferences,
-      cloudSyncController: CloudSyncController(store: store, preferences: preferences, clientFactory: { nil })
-    )
+  func testCleanQuickInputDraftRefreshesFromAnotherEditor() async throws {
+    let (store, _) = makeStore()
+    try await store.ensureReady()
+    let created = await store.addNote(content: "초기 내용")
+    let note = try XCTUnwrap(created)
+    let harness = makeController(store: store)
 
-    controller.show(note: note)
-    try executeSQL("""
-      CREATE TRIGGER fail_pending_insert BEFORE INSERT ON mac_pending_sync_edits
-      BEGIN SELECT RAISE(ABORT, 'fixture pending failure'); END;
-      """, in: databaseURL)
-    quickInputDraft(from: controller).content = "아직 저장 전 초안"
-    try executeSQL("DROP TRIGGER fail_pending_insert", in: databaseURL)
-    XCTAssertTrue(store.updateNote(id: note.id, content: "다른 창 저장", expectedContent: "초기 내용"))
+    harness.controller.show(note: note)
+    await waitUntil { quickInputDraft(from: harness.controller).content == "초기 내용" }
+    let updated = await store.updateNote(id: note.id, content: "다른 창 저장", expectedContent: "초기 내용")
+    XCTAssertTrue(updated)
 
-    XCTAssertEqual(quickInputDraft(from: controller).content, "아직 저장 전 초안")
+    await waitUntil { quickInputDraft(from: harness.controller).content == "다른 창 저장" }
     XCTAssertEqual(store.fetchNote(id: note.id)?.content, "다른 창 저장")
   }
 
-  func testClearingNewQuickInputRemovesItsNoteImmediately() {
-    let store = makeStore()
-    let defaultsName = "QuickInputControllerTests-\(UUID().uuidString)"
-    let defaults = UserDefaults(suiteName: defaultsName)!
-    defer {
-      defaults.removePersistentDomain(forName: defaultsName)
-    }
+  func testDirtyQuickInputDraftSurvivesAnotherEditorChange() async throws {
+    let (store, _) = makeStore()
+    try await store.ensureReady()
+    let created = await store.addNote(content: "초기 내용")
+    let note = try XCTUnwrap(created)
+    let harness = makeController(store: store)
+    harness.controller.show(note: note)
+    await waitUntil { quickInputDraft(from: harness.controller).content == "초기 내용" }
 
-    let preferences = AppPreferences(defaults: defaults)
-    let cloudSyncController = CloudSyncController(
-      store: store,
-      preferences: preferences,
-      clientFactory: { nil }
-    )
-    let controller = QuickInputController(
-      store: store,
-      preferences: preferences,
-      cloudSyncController: cloudSyncController
-    )
+    quickInputDraft(from: harness.controller).content = "아직 저장 전 QuickInput 초안"
+    let updated = await store.updateNote(id: note.id, content: "다른 창 저장", expectedContent: "초기 내용")
+    XCTAssertTrue(updated)
 
-    controller.showAndFocus()
-    quickInputDraft(from: controller).content = "임시 입력"
-    XCTAssertEqual(store.notes.map(\.content), ["임시 입력"])
+    let sessionID = try XCTUnwrap(draftSessionID(from: harness.controller))
+    XCTAssertEqual(store.autosaveController.sessions[sessionID]?.conflict, .changed)
+    XCTAssertEqual(quickInputDraft(from: harness.controller).content, "아직 저장 전 QuickInput 초안")
+    XCTAssertEqual(store.fetchNote(id: note.id)?.content, "다른 창 저장")
+  }
 
-    quickInputDraft(from: controller).content = ""
+  func testDirtyQuickInputDraftSurvivesAnotherEditorDeletingNote() async throws {
+    let (store, _) = makeStore()
+    try await store.ensureReady()
+    let created = await store.addNote(content: "삭제 전 내용")
+    let note = try XCTUnwrap(created)
+    let harness = makeController(store: store)
+    harness.controller.show(note: note)
+    await waitUntil { quickInputDraft(from: harness.controller).content == "삭제 전 내용" }
+
+    quickInputDraft(from: harness.controller).content = "삭제되어도 보존할 QuickInput 초안"
+    let deleted = await store.deleteNote(id: note.id)
+    XCTAssertTrue(deleted)
+
+    let sessionID = try XCTUnwrap(draftSessionID(from: harness.controller))
+    XCTAssertEqual(store.autosaveController.sessions[sessionID]?.conflict, .deleted)
+    XCTAssertEqual(quickInputDraft(from: harness.controller).content, "삭제되어도 보존할 QuickInput 초안")
+    XCTAssertNil(store.fetchNote(id: note.id))
+  }
+
+  func testEmptyProvisionalDraftAndCloudSyncDoNotCreateBlankNote() async throws {
+    let (store, databaseURL) = makeStore()
+    try await store.ensureReady()
+    let harness = makeController(store: store)
+    harness.controller.showAndFocus()
+    await waitUntil { harness.controller.isVisible && !quickInputDraft(from: harness.controller).isTransitioning }
+
+    let sessionID = try XCTUnwrap(draftSessionID(from: harness.controller))
+    XCTAssertEqual(store.autosaveController.sessions[sessionID]?.kind, .provisional)
+    XCTAssertTrue(store.autosaveController.sessions[sessionID]?.isDirty == false)
+    let didFlush = await store.flushDraft(sessionID)
+    XCTAssertTrue(didFlush, "Local acknowledgement of an empty provisional draft should succeed")
+    harness.cloudSyncController.syncNow()
+
+    let rows = try await noteRowCount(in: databaseURL)
+    XCTAssertEqual(rows, 0)
     XCTAssertTrue(store.notes.isEmpty)
   }
 
-  func testShortcutResumesDraftWhileDelayedSaveIsPending() {
-    let store = makeStore()
-    let defaultsName = "QuickInputControllerTests-\(UUID().uuidString)"
-    let defaults = UserDefaults(suiteName: defaultsName)!
-    defer {
-      defaults.removePersistentDomain(forName: defaultsName)
-    }
+  func testClearingSavedQuickInputDeletesItOnNextAutosaveTick() async throws {
+    let (store, databaseURL) = makeStore()
+    try await store.ensureReady()
+    let harness = makeController(store: store)
+    harness.controller.showAndFocus()
+    await waitUntil { harness.controller.isVisible && !quickInputDraft(from: harness.controller).isTransitioning }
+    quickInputDraft(from: harness.controller).content = "저장한 뒤 지울 임시 메모"
 
-    let preferences = AppPreferences(defaults: defaults)
-    preferences.quickCloseMode = .delayed
-    preferences.quickReopenDelaySeconds = 1
-    let cloudSyncController = CloudSyncController(
-      store: store,
-      preferences: preferences,
-      clientFactory: { nil }
-    )
-    let controller = QuickInputController(
-      store: store,
-      preferences: preferences,
-      cloudSyncController: cloudSyncController
-    )
-
-    controller.showAndFocus()
-    let origin = quickInputPanel(from: controller).frame.origin
-    quickInputDraft(from: controller).content = "Reopen by shortcut"
-    controller.toggle()
-
-    XCTAssertFalse(controller.isVisible)
-    XCTAssertEqual(store.notes.map(\.content), ["Reopen by shortcut"])
-    XCTAssertEqual(quickInputDraft(from: controller).content, "Reopen by shortcut")
-
-    controller.toggle()
-
-    XCTAssertTrue(controller.isVisible)
-    XCTAssertEqual(quickInputDraft(from: controller).content, "Reopen by shortcut")
-    RunLoop.main.run(until: Date().addingTimeInterval(0.7))
-    XCTAssertEqual(store.notes.map(\.content), ["Reopen by shortcut"])
-
-    controller.toggle()
-
-    XCTAssertFalse(controller.isVisible)
-    RunLoop.main.run(until: Date().addingTimeInterval(1.1))
+    let sessionID = try XCTUnwrap(draftSessionID(from: harness.controller))
+    store.autosaveController.tick()
+    await waitUntil { store.autosaveController.sessions[sessionID]?.kind == .existing }
     XCTAssertEqual(store.notes.count, 1)
-    guard let savedNote = store.notes.first else {
-      XCTFail("Expected quick input to save one note")
-      return
+
+    quickInputDraft(from: harness.controller).content = ""
+    store.autosaveController.tick()
+    await waitUntil {
+      store.notes.isEmpty
+        && (store.autosaveController.sessions[sessionID]?.isDirty == false
+          || store.autosaveController.sessions[sessionID] == nil)
     }
-    XCTAssertEqual(savedNote.content, "Reopen by shortcut")
-    XCTAssertEqual(savedNote.quickInputX ?? .nan, Double(origin.x), accuracy: 0.5)
-    XCTAssertEqual(savedNote.quickInputY ?? .nan, Double(origin.y), accuracy: 0.5)
-    XCTAssertEqual(quickInputDraft(from: controller).content, "")
+
+    let rows = try await noteRowCount(in: databaseURL)
+    XCTAssertEqual(rows, 0)
   }
 
-  func testOpeningQuickInputAndRequestingCloudSyncDoesNotCreateBlankNote() {
-    let store = makeStore()
-    let defaultsName = "QuickInputControllerTests-\(UUID().uuidString)"
-    let defaults = UserDefaults(suiteName: defaultsName)!
-    defer {
-      defaults.removePersistentDomain(forName: defaultsName)
-    }
+  func testClosingFlushesLocalAckThenReopeningStartsBlank() async throws {
+    let (store, databaseURL) = makeStore()
+    try await store.ensureReady()
+    let harness = makeController(store: store)
+    harness.controller.showAndFocus()
+    await waitUntil { harness.controller.isVisible && !quickInputDraft(from: harness.controller).isTransitioning }
+    let origin = quickInputPanel(from: harness.controller).frame.origin
+    quickInputDraft(from: harness.controller).content = "닫을 때 local ACK로 보존"
 
-    let preferences = AppPreferences(defaults: defaults)
-    let cloudSyncController = CloudSyncController(
-      store: store,
-      preferences: preferences,
-      clientFactory: { nil }
-    )
-    let controller = QuickInputController(
-      store: store,
-      preferences: preferences,
-      cloudSyncController: cloudSyncController
-    )
-    controller.showAndFocus()
+    harness.controller.toggle()
+    await waitUntil { !harness.controller.isVisible && quickInputDraft(from: harness.controller).content.isEmpty }
 
-    cloudSyncController.syncNow()
+    let saved = try XCTUnwrap(store.notes.first)
+    XCTAssertEqual(saved.content, "닫을 때 local ACK로 보존")
+    XCTAssertEqual(saved.quickInputX ?? .nan, Double(origin.x), accuracy: 0.5)
+    XCTAssertEqual(saved.quickInputY ?? .nan, Double(origin.y), accuracy: 0.5)
+    let rowsAfterClose = try await noteRowCount(in: databaseURL)
+    XCTAssertEqual(rowsAfterClose, 1)
 
-    XCTAssertTrue(store.notes.isEmpty)
+    harness.controller.toggle()
+    await waitUntil { harness.controller.isVisible && !quickInputDraft(from: harness.controller).isTransitioning }
+    XCTAssertEqual(quickInputDraft(from: harness.controller).content, "")
+    XCTAssertEqual(store.notes.map(\.content), ["닫을 때 local ACK로 보존"])
   }
 
-  func testScheduledDelayedSaveLeavesQuickInputHiddenAndBlankForNextOpen() {
-    let store = makeStore()
-    let defaultsName = "QuickInputControllerTests-\(UUID().uuidString)"
-    let defaults = UserDefaults(suiteName: defaultsName)!
-    defer {
-      defaults.removePersistentDomain(forName: defaultsName)
-    }
-
-    let preferences = AppPreferences(defaults: defaults)
-    preferences.quickCloseMode = .delayed
-    preferences.quickReopenDelaySeconds = 0.5
-    let cloudSyncController = CloudSyncController(
-      store: store,
-      preferences: preferences,
-      clientFactory: { nil }
-    )
-    let controller = QuickInputController(
-      store: store,
-      preferences: preferences,
-      cloudSyncController: cloudSyncController
-    )
-
-    controller.showAndFocus()
-    RunLoop.main.run(until: Date().addingTimeInterval(0.1))
-    quickInputDraft(from: controller).content = "Wait for scheduled blank input"
-    controller.toggle()
-
-    XCTAssertFalse(controller.isVisible)
-
-    RunLoop.main.run(until: Date().addingTimeInterval(0.7))
-
-    XCTAssertFalse(controller.isVisible)
-    XCTAssertEqual(store.notes.first?.content, "Wait for scheduled blank input")
-    XCTAssertEqual(quickInputDraft(from: controller).content, "")
-    controller.toggle()
-
-    let panel = quickInputPanel(from: controller)
-    let textView = quickInputTextView(in: panel)
-    XCTAssertTrue(controller.isVisible)
-    XCTAssertTrue(panel.firstResponder === textView)
-  }
-
-  func testCommandEnterSavesImmediatelyAndBypassesDelayedSave() throws {
-    let store = makeStore()
-    let defaultsName = "QuickInputControllerTests-\(UUID().uuidString)"
-    let defaults = UserDefaults(suiteName: defaultsName)!
-    defer {
-      defaults.removePersistentDomain(forName: defaultsName)
-    }
-
-    let preferences = AppPreferences(defaults: defaults)
-    preferences.quickCloseMode = .delayed
-    preferences.quickReopenDelaySeconds = 60
-    let cloudSyncController = CloudSyncController(
-      store: store,
-      preferences: preferences,
-      clientFactory: { nil }
-    )
-    let controller = QuickInputController(
-      store: store,
-      preferences: preferences,
-      cloudSyncController: cloudSyncController
-    )
-
-    controller.showAndFocus()
-    RunLoop.main.run(until: Date().addingTimeInterval(0.1))
-    quickInputDraft(from: controller).content = "Keyboard submit bypasses delay"
-    let panel = quickInputPanel(from: controller)
+  func testCommandEnterFlushesLocallyAndClearsBeforeNextOpen() async throws {
+    let (store, _) = makeStore()
+    try await store.ensureReady()
+    let harness = makeController(store: store, closeMode: .delayed, reopenDelay: 60)
+    harness.controller.showAndFocus()
+    await waitUntil { harness.controller.isVisible && !quickInputDraft(from: harness.controller).isTransitioning }
+    quickInputDraft(from: harness.controller).content = "Command Enter local ACK"
+    let panel = quickInputPanel(from: harness.controller)
     let event = try XCTUnwrap(commandEnterEvent(windowNumber: panel.windowNumber))
-    let handled = panel.performKeyEquivalent(with: event)
 
-    XCTAssertTrue(handled)
-    XCTAssertFalse(controller.isVisible)
-    XCTAssertEqual(store.notes.map(\.content), ["Keyboard submit bypasses delay"])
-    XCTAssertEqual(quickInputDraft(from: controller).content, "")
+    XCTAssertTrue(panel.performKeyEquivalent(with: event))
+    await waitUntil { !harness.controller.isVisible && quickInputDraft(from: harness.controller).content.isEmpty }
+    XCTAssertEqual(store.notes.map(\.content), ["Command Enter local ACK"])
 
-    controller.toggle()
-
-    XCTAssertTrue(controller.isVisible)
-    XCTAssertEqual(quickInputDraft(from: controller).content, "")
+    harness.controller.toggle()
+    await waitUntil { harness.controller.isVisible && !quickInputDraft(from: harness.controller).isTransitioning }
+    XCTAssertEqual(quickInputDraft(from: harness.controller).content, "")
   }
 
-  private func makeStore() -> NoteStore {
+  private struct ControllerHarness {
+    let controller: QuickInputController
+    let cloudSyncController: CloudSyncController
+  }
+
+  private func makeController(
+    store: NoteStore,
+    closeMode: QuickCloseMode = .immediate,
+    reopenDelay: TimeInterval = 1
+  ) -> ControllerHarness {
+    let defaultsName = "QuickInputControllerTests-\(UUID().uuidString)"
+    let defaults = UserDefaults(suiteName: defaultsName)!
+    let preferences = AppPreferences(defaults: defaults)
+    preferences.quickCloseMode = closeMode
+    preferences.quickReopenDelaySeconds = reopenDelay
+    let cloudSyncController = CloudSyncController(
+      store: store,
+      preferences: preferences,
+      clientFactory: { nil }
+    )
+    let controller = QuickInputController(
+      store: store,
+      preferences: preferences,
+      cloudSyncController: cloudSyncController
+    )
+    return ControllerHarness(controller: controller, cloudSyncController: cloudSyncController)
+  }
+
+  private func makeStore() -> (NoteStore, URL) {
     let directory = FileManager.default.temporaryDirectory
       .appendingPathComponent(UUID().uuidString, isDirectory: true)
     let databaseURL = directory.appendingPathComponent("shufflenote-test.db")
-    return NoteStore(databaseURL: databaseURL)
+    return (NoteStore(databaseURL: databaseURL), databaseURL)
   }
 
-  private func executeSQL(_ sql: String, in url: URL) throws {
-    var db: OpaquePointer?
-    XCTAssertEqual(sqlite3_open(url.path, &db), SQLITE_OK)
-    defer { sqlite3_close(db) }
-    XCTAssertEqual(sqlite3_exec(db, sql, nil, nil, nil), SQLITE_OK)
+  private func noteRowCount(in url: URL) async throws -> Int {
+    try await Task.detached {
+      var db: OpaquePointer?
+      guard sqlite3_open_v2(url.path, &db, SQLITE_OPEN_READONLY, nil) == SQLITE_OK, let db else {
+        throw NSError(domain: "QuickInputControllerTests.SQLite", code: 1)
+      }
+      defer { sqlite3_close(db) }
+      var statement: OpaquePointer?
+      guard sqlite3_prepare_v2(db, "SELECT COUNT(*) FROM notes", -1, &statement, nil) == SQLITE_OK,
+            let statement else {
+        throw NSError(domain: "QuickInputControllerTests.SQLite", code: 2)
+      }
+      defer { sqlite3_finalize(statement) }
+      guard sqlite3_step(statement) == SQLITE_ROW else {
+        throw NSError(domain: "QuickInputControllerTests.SQLite", code: 3)
+      }
+      return Int(sqlite3_column_int64(statement, 0))
+    }.value
+  }
+
+  private func draftSessionID(from controller: QuickInputController) -> DraftSessionID? {
+    Mirror(reflecting: controller).children.first(where: { $0.label == "draftSessionID" })?.value as? DraftSessionID
   }
 
   private func quickInputDraft(from controller: QuickInputController) -> QuickInputDraft {
@@ -296,18 +270,18 @@ final class QuickInputControllerTests: XCTestCase {
     let mirror = Mirror(reflecting: controller)
     guard let panel = mirror.children.first(where: { $0.label == "panel" })?.value as? QuickInputPanel else {
       XCTFail("Expected QuickInputController to keep a QuickInputPanel")
-      return QuickInputPanel(
-        contentRect: .zero,
-        styleMask: [],
-        backing: .buffered,
-        defer: false
-      )
+      return QuickInputPanel(contentRect: .zero, styleMask: [], backing: .buffered, defer: false)
     }
     return panel
   }
 
-  private func quickInputTextView(in panel: QuickInputPanel) -> CurrentLineTextView? {
-    findTextView(in: panel.contentView)
+  private func findTextView(in view: NSView?) -> CurrentLineTextView? {
+    guard let view else { return nil }
+    if let textView = view as? CurrentLineTextView { return textView }
+    for subview in view.subviews {
+      if let textView = findTextView(in: subview) { return textView }
+    }
+    return nil
   }
 
   private func commandEnterEvent(windowNumber: Int) -> NSEvent? {
@@ -325,18 +299,16 @@ final class QuickInputControllerTests: XCTestCase {
     )
   }
 
-  private func findTextView(in view: NSView?) -> CurrentLineTextView? {
-    guard let view else {
-      return nil
+  private func waitUntil(
+    timeout: TimeInterval = 3,
+    condition: @MainActor () -> Bool,
+    file: StaticString = #filePath,
+    line: UInt = #line
+  ) async {
+    let deadline = ProcessInfo.processInfo.systemUptime + timeout
+    while !condition(), ProcessInfo.processInfo.systemUptime < deadline {
+      try? await Task.sleep(for: .milliseconds(10))
     }
-    if let textView = view as? CurrentLineTextView {
-      return textView
-    }
-    for subview in view.subviews {
-      if let textView = findTextView(in: subview) {
-        return textView
-      }
-    }
-    return nil
+    XCTAssertTrue(condition(), "Condition was not met before timeout", file: file, line: line)
   }
 }

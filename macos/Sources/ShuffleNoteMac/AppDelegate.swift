@@ -12,6 +12,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
   private var quickInputController: QuickInputController?
   private var hotKeyManager: HotKeyManager?
   private var cancellables: Set<AnyCancellable> = []
+  private var terminationPending = false
+  private var terminationReplied = false
 
   func applicationDidFinishLaunching(_ notification: Notification) {
     NSApp.setActivationPolicy(.regular)
@@ -23,14 +25,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
       cloudSyncController: cloudSyncController
     )
     self.quickInputController = quickInputController
+    quickInputController.lifecycleBlocked = { [weak self] in self?.terminationPending == true }
 
     createMainWindow(quickInputController: quickInputController)
 
     hotKeyManager = HotKeyManager { [weak self] action in
       switch action {
       case .showMainWindow:
+        guard self?.terminationPending != true else { return }
         self?.toggleMainWindow()
       case .toggleQuickInput:
+        guard self?.terminationPending != true else { return }
         self?.quickInputController?.toggle()
       }
     }
@@ -52,14 +57,38 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
   }
 
   func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
-    guard mainEditorFlushHandler.flush(), quickInputController?.flushForLifecycle() ?? true else {
-      mainWindowController?.show()
-      return .terminateCancel
+    guard !terminationPending else { return .terminateLater }
+    terminationPending = true
+    terminationReplied = false
+    mainEditorFlushHandler.setLifecyclePending(true)
+    quickInputController?.setLifecyclePending(true)
+    Task { @MainActor [weak self] in
+      guard let self else { return }
+      let mainSaved = await self.mainEditorFlushHandler.flush()
+      let quickSaved = await self.quickInputController?.flushForLifecycle() ?? true
+      guard !self.terminationReplied else { return }
+      self.terminationReplied = true
+      if !mainSaved || !quickSaved {
+        self.terminationPending = false
+        self.quickInputController?.setLifecyclePending(false)
+        self.mainEditorFlushHandler.setLifecyclePending(false)
+        self.mainWindowController?.show()
+      }
+      NSApp.reply(toApplicationShouldTerminate: mainSaved && quickSaved)
     }
-    return .terminateNow
+    return .terminateLater
+  }
+
+  func applicationDidResignActive(_ notification: Notification) {
+    Task { @MainActor [weak self] in
+      guard let self else { return }
+      _ = await self.mainEditorFlushHandler.flush()
+      _ = await self.quickInputController?.flushForLifecycle()
+    }
   }
 
   func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+    guard !terminationPending else { return false }
     if !flag {
       showMainWindow()
     }
@@ -93,12 +122,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     window.center()
     mainWindowController = MainWindowController(window: window)
     mainWindowController?.flushBeforeHide = { [weak self] in
-      self?.mainEditorFlushHandler.flush() ?? true
+      await self?.mainEditorFlushHandler.flush() ?? true
     }
     mainWindowController?.applyPreferredAppearance(preferences.preferredAppearance)
   }
 
   private func showMainWindow() {
+    guard !terminationPending else { return }
     mainWindowController?.show()
   }
 
@@ -111,15 +141,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
   }
 
   @objc private func openQuickInput() {
+    guard !terminationPending else { return }
     quickInputController?.showAndFocus()
   }
 
   @objc private func createNewNote() {
+    guard !terminationPending else { return }
     showMainWindow()
     NotificationCenter.default.post(name: .createNewNote, object: nil)
   }
 
   @objc private func showSettings() {
+    guard !terminationPending else { return }
     showMainWindow()
     NotificationCenter.default.post(name: .openSettings, object: nil)
   }
@@ -167,13 +200,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
       }
       .store(in: &cancellables)
 
-    NotificationCenter.default.publisher(for: NSApplication.didResignActiveNotification)
-      .sink { [weak self] _ in
-        guard let self else { return }
-        _ = self.mainEditorFlushHandler.flush()
-        _ = self.quickInputController?.flushForLifecycle()
-      }
-      .store(in: &cancellables)
   }
 
   private func applyLoginItemPreference() {

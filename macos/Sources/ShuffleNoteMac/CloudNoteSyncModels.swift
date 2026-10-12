@@ -1,11 +1,11 @@
 import Foundation
 
-struct DeletedNoteMarker: Equatable, Identifiable {
+struct DeletedNoteMarker: Equatable, Identifiable, Sendable {
   let id: String
   let deletedAt: Int64
 }
 
-struct CloudNoteSnapshot: Equatable, Identifiable {
+struct CloudNoteSnapshot: Equatable, Identifiable, Sendable {
   let id: String
   let content: String
   let createdAt: Int64

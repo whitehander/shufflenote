@@ -120,6 +120,7 @@ struct CurrentLineTextEditor: NSViewRepresentable {
       width: scrollView.contentSize.width,
       height: CGFloat.greatestFiniteMagnitude
     )
+    textView.isEditable = context.environment.isEnabled
 
     scrollView.documentView = textView
     context.coordinator.textView = textView
@@ -138,6 +139,7 @@ struct CurrentLineTextEditor: NSViewRepresentable {
 
     textView.onCommandEnter = onCommandEnter
     textView.onFind = { [weak actionController] in actionController?.execute(.find) }
+    textView.isEditable = context.environment.isEnabled
     if context.coordinator.documentKey != documentKey {
       context.coordinator.documentKey = documentKey
       textView.undoManager?.removeAllActions()

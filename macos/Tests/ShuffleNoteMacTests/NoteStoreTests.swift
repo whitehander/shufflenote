@@ -5,68 +5,82 @@ import ShuffleNoteSyncCore
 
 @MainActor
 final class NoteStoreTests: XCTestCase {
-  func testCreateBlankNoteReusesExistingBlankNote() throws {
+  func testCreateBlankNoteReusesExistingBlankNote() async throws {
     let store = makeStore()
+    try await store.ensureReady()
 
-    let first = try XCTUnwrap(store.createBlankNote())
-    let second = try XCTUnwrap(store.createBlankNote())
+    let firstCreated = await store.createBlankNote()
+    let first = try XCTUnwrap(firstCreated)
+    let secondCreated = await store.createBlankNote()
+    let second = try XCTUnwrap(secondCreated)
 
     XCTAssertEqual(second.id, first.id)
     XCTAssertEqual(store.notes.count, 1)
   }
 
-  func testCreateBlankNoteCreatesOneAfterBlankNoteHasContent() throws {
+  func testCreateBlankNoteCreatesOneAfterBlankNoteHasContent() async throws {
     let store = makeStore()
-    let filledNote = try XCTUnwrap(store.createBlankNote())
-    store.updateNote(id: filledNote.id, content: "내용 있는 노트")
+    try await store.ensureReady()
+    let created = await store.createBlankNote()
+    let filledNote = try XCTUnwrap(created)
+    _ = await store.updateNote(id: filledNote.id, content: "내용 있는 노트")
 
-    let blankNote = try XCTUnwrap(store.createBlankNote())
+    let blankCreated = await store.createBlankNote()
+    let blankNote = try XCTUnwrap(blankCreated)
 
     XCTAssertNotEqual(blankNote.id, filledNote.id)
     XCTAssertEqual(store.notes.count, 2)
     XCTAssertEqual(blankNote.content, "")
   }
 
-  func testCreateBlankNoteTreatsWhitespaceOnlyContentAsBlank() throws {
+  func testCreateBlankNoteTreatsWhitespaceOnlyContentAsBlank() async throws {
     let store = makeStore()
-    let whitespaceNote = try XCTUnwrap(store.createBlankNote())
-    store.updateNote(id: whitespaceNote.id, content: "   \n  ")
+    try await store.ensureReady()
+    let created = await store.createBlankNote()
+    let whitespaceNote = try XCTUnwrap(created)
+    _ = await store.updateNote(id: whitespaceNote.id, content: "   \n  ")
 
-    let blankNote = try XCTUnwrap(store.createBlankNote())
+    let blankCreated = await store.createBlankNote()
+    let blankNote = try XCTUnwrap(blankCreated)
 
     XCTAssertEqual(blankNote.id, whitespaceNote.id)
     XCTAssertEqual(store.notes.count, 1)
   }
 
-  func testAdjustLikeScorePreservesBodyAndPersistsNegativeScore() throws {
+  func testAdjustLikeScorePreservesBodyAndPersistsNegativeScore() async throws {
     let databaseURL = FileManager.default.temporaryDirectory
       .appendingPathComponent(UUID().uuidString, isDirectory: true)
       .appendingPathComponent("shufflenote-test.db")
     let store = NoteStore(databaseURL: databaseURL)
-    let note = try XCTUnwrap(store.createBlankNote())
-    store.updateNote(id: note.id, content: "본문 유지")
+    try await store.ensureReady()
+    let created = await store.createBlankNote()
+    let note = try XCTUnwrap(created)
+    _ = await store.updateNote(id: note.id, content: "본문 유지")
 
-    store.adjustLikeScore(id: note.id, delta: -1)
+    await store.adjustLikeScore(id: note.id, delta: -1)
 
     let adjusted = try XCTUnwrap(store.notes.first { $0.id == note.id })
     XCTAssertEqual(adjusted.likeScore, -1)
     XCTAssertEqual(adjusted.content, "본문 유지")
     let reloaded = NoteStore(databaseURL: databaseURL)
+    try await reloaded.ensureReady()
     XCTAssertEqual(reloaded.notes.first { $0.id == note.id }?.likeScore, -1)
     XCTAssertEqual(reloaded.notes.first { $0.id == note.id }?.content, "본문 유지")
   }
 
-  func testUpdatingWithSameBodyPreservesAllStoredStateAndEmitsNoChangeNotification() throws {
+  func testUpdatingWithSameBodyPreservesAllStoredStateAndEmitsNoChangeNotification() async throws {
     let databaseURL = makeDatabaseURL()
     let store = NoteStore(databaseURL: databaseURL)
-    let note = try XCTUnwrap(store.createBlankNote())
-    store.updateNote(id: note.id, content: "본문 유지\n줄바꿈")
-    store.adjustLikeScore(id: note.id, delta: 3)
+    try await store.ensureReady()
+    let created = await store.createBlankNote()
+    let note = try XCTUnwrap(created)
+    _ = await store.updateNote(id: note.id, content: "본문 유지\n줄바꿈")
+    await store.adjustLikeScore(id: note.id, delta: 3)
     setUpdatedAt(1234, databaseURL: databaseURL, id: note.id)
-    store.reload()
+    await store.reload()
 
     let before = try XCTUnwrap(store.notes.first)
-    let repository = try XCTUnwrap(store.syncRepositoryForCoordinator)
+    let repository = try ShuffleNoteSyncRepository(databaseURL: databaseURL)
     let localScope = testLocalScope()
     let syncBefore = try repository.storedDocument(scope: localScope, id: note.id)
     let journalBefore = try repository.localEditJournal(scope: localScope, documentID: note.id)
@@ -79,7 +93,7 @@ final class NoteStoreTests: XCTestCase {
     ) { _ in notifications.increment() }
     defer { NotificationCenter.default.removeObserver(token) }
 
-    store.updateNote(id: note.id, content: before.content)
+    _ = await store.updateNote(id: note.id, content: before.content)
 
     let after = try XCTUnwrap(store.notes.first)
     let syncAfter = try repository.storedDocument(scope: localScope, id: note.id)
@@ -91,35 +105,40 @@ final class NoteStoreTests: XCTestCase {
     XCTAssertEqual(notifications.value, 0)
   }
 
-  func testBodyComparisonUsesExactUTF8WhileWhitespaceChangesPersist() throws {
+  func testBodyComparisonUsesExactUTF8WhileWhitespaceChangesPersist() async throws {
     let databaseURL = makeDatabaseURL()
     let store = NoteStore(databaseURL: databaseURL)
-    let note = try XCTUnwrap(store.addNote(content: "동기화 메모"))
+    try await store.ensureReady()
+    let created = await store.addNote(content: "동기화 메모")
+    let note = try XCTUnwrap(created)
     let decomposed = "\u{1103}\u{1169}\u{11BC}\u{1100}\u{1175}화 메모"
     setUpdatedAt(5678, databaseURL: databaseURL, id: note.id)
-    store.reload()
+    await store.reload()
 
-    store.updateNote(id: note.id, content: decomposed)
+    _ = await store.updateNote(id: note.id, content: decomposed)
 
     XCTAssertNotEqual(store.notes.first?.updatedAt, 5678)
     XCTAssertEqual(Array(try XCTUnwrap(store.notes.first?.content).unicodeScalars), Array(decomposed.unicodeScalars))
 
-    store.updateNote(id: note.id, content: "동기화 메모\n")
+    _ = await store.updateNote(id: note.id, content: "동기화 메모\n")
     XCTAssertEqual(store.notes.first?.content, "동기화 메모\n")
     XCTAssertNotEqual(store.notes.first?.updatedAt, 5678)
-    store.updateNote(id: note.id, content: "")
+    _ = await store.updateNote(id: note.id, content: "")
     XCTAssertEqual(store.notes.first?.content, "")
-    store.updateNote(id: note.id, content: "동기화 메모\n")
+    _ = await store.updateNote(id: note.id, content: "동기화 메모\n")
     XCTAssertEqual(store.notes.first?.content, "동기화 메모\n")
   }
 
-  func testUpdatingMissingNoteDoesNotCreateSyncDocument() throws {
-    let store = makeStore()
+  func testUpdatingMissingNoteDoesNotCreateSyncDocument() async throws {
+    let databaseURL = makeDatabaseURL()
+    let store = NoteStore(databaseURL: databaseURL)
+    try await store.ensureReady()
 
-    store.updateNote(id: "missing-note", content: "should not exist")
+    _ = await store.updateNote(id: "missing-note", content: "should not exist")
 
     XCTAssertTrue(store.notes.isEmpty)
-    XCTAssertThrowsError(try store.syncRepositoryForCoordinator?.storedDocument(scope: testLocalScope(), id: "missing-note"))
+    XCTAssertThrowsError(try ShuffleNoteSyncRepository(databaseURL: databaseURL)
+      .storedDocument(scope: testLocalScope(), id: "missing-note"))
   }
 
   private func makeStore() -> NoteStore {
