@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { getCurrentPosition, reverseGeocodeShort, UNKNOWN_LOCATION_TOKEN, LOCATION_FAILED_TOKEN } from '@/services/location';
 import type { Coordinates } from '@/services/location';
 import { useAutoSave } from '@/hooks/useAutoSave';
@@ -34,6 +34,7 @@ interface ScoreRequest {
   readonly documentReset: { readonly documentKey: string; readonly resetVersion: number; readonly sequence: number };
 }
 
+const EDIT_SAVE_DELAY_MS = 750;
 const EMPTY_COUNTS: NoteCounts = { characters: 0, words: 0 };
 let draftSessionSequence = 0;
 const createDraftSessionKey = () => `draft:${Date.now()}:${++draftSessionSequence}`;
@@ -53,6 +54,7 @@ export const useWritingDraft = ({
   const { t, language } = useTranslation();
   const loadedEditingNoteIdRef = useRef<string | null | undefined>(undefined);
   const draftSessionKeyRef = useRef(createDraftSessionKey());
+  const pendingEditSave = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const latestDraftRef = useRef<DraftSnapshot>({
     content: '',
     counts: EMPTY_COUNTS,
@@ -60,7 +62,8 @@ export const useWritingDraft = ({
     notes: [],
   });
 
-  const [content, setContent] = useState('');
+  const [{ content, counts }, setDraftText] = useState({ content: '', counts: EMPTY_COUNTS });
+  const [resetText, setResetText] = useState('');
   const [persistedNoteId, setPersistedNoteId] = useState<string | null>(null);
   const [coords, setCoords] = useState<Coordinates | undefined>();
   const [currentCoords, setCurrentCoords] = useState<Coordinates | undefined>();
@@ -69,15 +72,18 @@ export const useWritingDraft = ({
   const resetVersionRef = useRef(0);
   const [hasUncommittedInput, setHasUncommittedInput] = useState(false);
 
-  const counts = useMemo(() => createCounts(content), [content]);
   const canDeleteDraft = Boolean(content.trim()) || persistedNoteId != null || editingNoteId != null;
 
   const persistDraft = useCallback(
     (draft: DraftSnapshot, shouldTrackNewNote = true) => {
+      clearTimeout(pendingEditSave.current);
+      pendingEditSave.current = undefined;
       const result = persistWritingDraft(draft, { addNote, updateNote });
       const latestNotes = useNotesStore.getState().notes;
       const baseNote = result.persistedNoteId
-        ? latestNotes.find((note) => note.id === result.persistedNoteId) ?? draft.baseNote ?? null
+        ? result.didPersist
+          ? latestNotes.find((note) => note.id === result.persistedNoteId) ?? null
+          : draft.baseNote ?? null
         : null;
       latestDraftRef.current = { ...draft, persistedNoteId: result.persistedNoteId, notes: latestNotes, baseNote };
 
@@ -93,17 +99,15 @@ export const useWritingDraft = ({
     return persistDraft({ ...latestDraftRef.current, notes: useNotesStore.getState().notes });
   }, [persistDraft]);
 
-  const handlePersist = useCallback(async () => persistLatestDraft(), [persistLatestDraft]);
-
   const { restart } = useAutoSave({
     interval: preferences.autoSaveInterval,
     enabled: true,
-    onSave: async () => {
-      await handlePersist();
-    },
+    onSave: () => { persistLatestDraft(); },
   });
 
   const clearDraft = useCallback(() => {
+    clearTimeout(pendingEditSave.current);
+    pendingEditSave.current = undefined;
     resetVersionRef.current += 1;
     draftSessionKeyRef.current = createDraftSessionKey();
     loadedEditingNoteIdRef.current = null;
@@ -116,7 +120,8 @@ export const useWritingDraft = ({
       baseNote: null,
     };
     setPersistedNoteId(null);
-    setContent('');
+    setDraftText({ content: '', counts: EMPTY_COUNTS });
+    setResetText('');
     setCoords(currentCoords);
     onEditingNoteCleared();
   }, [currentCoords, onEditingNoteCleared]);
@@ -150,10 +155,12 @@ export const useWritingDraft = ({
   useEffect(() => {
     if (editingNoteId == null) {
       if (loadedEditingNoteIdRef.current !== null) {
+        if (loadedEditingNoteIdRef.current !== undefined) persistLatestDraft();
         loadedEditingNoteIdRef.current = null;
         latestDraftRef.current = { content: '', counts: EMPTY_COUNTS, coords, persistedNoteId: null, notes, baseNote: null };
         setPersistedNoteId(null);
-        setContent('');
+        setDraftText({ content: '', counts: EMPTY_COUNTS });
+        setResetText('');
       }
       return;
     }
@@ -167,6 +174,7 @@ export const useWritingDraft = ({
       return;
     }
 
+    if (loadedEditingNoteIdRef.current !== undefined) persistLatestDraft();
     loadedEditingNoteIdRef.current = editingNoteId;
     const noteCoords = createNoteCoords(note);
     latestDraftRef.current = {
@@ -178,14 +186,11 @@ export const useWritingDraft = ({
       baseNote: note,
     };
     setPersistedNoteId(note.id);
-    setContent(note.content);
+    setDraftText({ content: note.content, counts: latestDraftRef.current.counts });
+    setResetText(note.content);
     setCoords(noteCoords);
     restart();
-  }, [coords, editingNoteId, notes, persistedNoteId, restart]);
-
-  useEffect(() => {
-    latestDraftRef.current = { ...latestDraftRef.current, content, counts, coords, persistedNoteId, notes };
-  }, [content, counts, coords, notes, persistedNoteId]);
+  }, [coords, editingNoteId, notes, persistLatestDraft, restart]);
 
   useEffect(() => {
     if (!persistedNoteId || loadedEditingNoteIdRef.current !== persistedNoteId) {
@@ -212,7 +217,9 @@ export const useWritingDraft = ({
       notes,
       baseNote: remoteNote,
     };
-    setContent(remoteNote.content);
+    resetVersionRef.current += 1;
+    setDraftText({ content: remoteNote.content, counts: latestDraftRef.current.counts });
+    setResetText(remoteNote.content);
     setCoords(noteCoords);
   }, [hasUncommittedInput, notes, persistedNoteId]);
 
@@ -223,21 +230,24 @@ export const useWritingDraft = ({
   useEffect(() => () => onDeleteAvailabilityChange(false), [onDeleteAvailabilityChange]);
   useEffect(
     () => () => {
-      persistDraft(latestDraftRef.current, false);
+      persistDraft({ ...latestDraftRef.current, notes: useNotesStore.getState().notes }, false);
     },
     [persistDraft],
   );
 
   useEffect(() => {
     if (!preferences.isLocationEnabled) {
+      latestDraftRef.current = { ...latestDraftRef.current, coords: undefined };
       setCoords(undefined);
       setCurrentCoords(undefined);
       setLocationLabel(t('writing.location.none'));
       return;
     }
 
+    let cancelled = false;
     void (async () => {
       const position = await getCurrentPosition();
+      if (cancelled) return;
       if (!position) {
         setLocationLabel(t('writing.location.loading'));
         return;
@@ -251,7 +261,7 @@ export const useWritingDraft = ({
       latestDraftRef.current = { ...latestDraftRef.current, coords: position };
       setCoords(position);
       const label = await reverseGeocodeShort(position);
-      if (!shouldApplyCurrentLocationLabel(latestDraftRef.current.coords, position)) {
+      if (cancelled || !shouldApplyCurrentLocationLabel(latestDraftRef.current.coords, position)) {
         return;
       }
 
@@ -263,17 +273,25 @@ export const useWritingDraft = ({
         setLocationLabel(label);
       }
     })();
+    return () => { cancelled = true; };
   }, [preferences.isLocationEnabled, t, language]);
 
   const handleChangeText = useCallback(
     (text: string, _editChange?: EditorTextChange) => {
-      const nextDraft = { ...latestDraftRef.current, content: text, counts: createCounts(text) };
-      latestDraftRef.current = { ...nextDraft, notes: useNotesStore.getState().notes };
-      setContent(text);
-      persistDraft(nextDraft);
-      restart();
+      if (text === latestDraftRef.current.content) return;
+
+      const draftText = { content: text, counts: createCounts(text) };
+      latestDraftRef.current = { ...latestDraftRef.current, ...draftText };
+      setDraftText(draftText);
+      // Keep saving during continuous typing as well as after short edits.
+      if (pendingEditSave.current === undefined) {
+        pendingEditSave.current = setTimeout(() => {
+          pendingEditSave.current = undefined;
+          persistLatestDraft();
+        }, EDIT_SAVE_DELAY_MS);
+      }
     },
-    [persistDraft, restart],
+    [persistLatestDraft],
   );
 
   const handleLocationConfirm = useCallback(
@@ -326,12 +344,14 @@ export const useWritingDraft = ({
     coords,
     currentCoords,
     handleChangeText,
+    persistLatestDraft,
     handleLocationConfirm,
     handleAdjustLikeScore,
     handleEditingState,
     canAdjustScore: Boolean(latestDraftRef.current.persistedNoteId || content.trim()),
     documentKey,
     resetVersion: resetVersionRef.current,
+    resetText,
     isLocationPickerVisible,
     locationLabel,
     setLocationPickerVisible,

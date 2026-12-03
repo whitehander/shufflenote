@@ -66,13 +66,13 @@ export const WritingScreen = ({
   }, []);
 
   const transitionStateRef = useRef({
-    content: draft.content,
+    persistLatestDraft: draft.persistLatestDraft,
     handleChangeText: draft.handleChangeText,
     documentKey: draft.documentKey,
     resetVersion: draft.resetVersion,
   });
   transitionStateRef.current = {
-    content: draft.content,
+    persistLatestDraft: draft.persistLatestDraft,
     handleChangeText: draft.handleChangeText,
     documentKey: draft.documentKey,
     resetVersion: draft.resetVersion,
@@ -82,13 +82,15 @@ export const WritingScreen = ({
     if (!registerPrepareWritingTransition) return;
     registerPrepareWritingTransition(async () => {
       const snapshot = await nativeEditorRef.current?.prepareForTransition();
-      if (!snapshot) return;
       const current = transitionStateRef.current;
-      if (
-        snapshot.documentReset.documentKey !== current.documentKey ||
-        snapshot.documentReset.resetVersion !== current.resetVersion
-      ) return;
-      if (snapshot.text !== current.content) current.handleChangeText(snapshot.text);
+      if (snapshot) {
+        if (
+          snapshot.documentReset.documentKey !== current.documentKey ||
+          snapshot.documentReset.resetVersion !== current.resetVersion
+        ) return;
+        current.handleChangeText(snapshot.text);
+      }
+      current.persistLatestDraft();
     });
     return () => registerPrepareWritingTransition(null);
   }, [registerPrepareWritingTransition]);
@@ -116,6 +118,17 @@ export const WritingScreen = ({
     [shouldHandleKeyboardDismissSwipe],
   );
 
+  const editorActionLabels = useMemo(() => ({
+    ...Object.fromEntries(editorActionOrder.map((id) => [id, t(`writing.editorActions.${id}`)])),
+    ...Object.fromEntries(
+      ['copyFeedback', 'cutFeedback', 'deleteFeedback', 'shareFeedback', 'shareEmptyFeedback', 'plusOneFeedback', 'minusOneFeedback', 'findFeedback', 'undoFeedback', 'redoFeedback']
+        .map((id) => [id, t(`writing.editorActions.${id}`)]),
+    ),
+    done: t('common.done'),
+  }), [editorActionOrder, t]);
+  const { documentKey, resetVersion, resetText } = draft;
+  const documentReset = useMemo(() => ({ documentKey, resetVersion, text: resetText }), [documentKey, resetVersion, resetText]);
+
   return (
     <KeyboardAvoidingView
       behavior={Platform.OS === 'ios' ? 'padding' : undefined}
@@ -129,14 +142,7 @@ export const WritingScreen = ({
         isKeyboardVisible={isKeyboardVisible}
         counterText={t('writing.counter', { characters: draft.counts.characters, words: draft.counts.words })}
         editorActionOrder={editorActionOrder}
-        editorActionLabels={{
-          ...Object.fromEntries(editorActionOrder.map((id) => [id, t(`writing.editorActions.${id}`)])),
-          ...Object.fromEntries(
-            ['copyFeedback', 'cutFeedback', 'deleteFeedback', 'shareFeedback', 'shareEmptyFeedback', 'plusOneFeedback', 'minusOneFeedback', 'findFeedback', 'undoFeedback', 'redoFeedback']
-              .map((id) => [id, t(`writing.editorActions.${id}`)]),
-          ),
-          done: t('common.done'),
-        }}
+        editorActionLabels={editorActionLabels}
         inputAccessoryViewID={WRITING_INPUT_ACCESSORY_ID}
         locationAccessibilityLabel={t('writing.location.choose')}
         locationLabel={draft.locationLabel}
@@ -146,7 +152,7 @@ export const WritingScreen = ({
         panResponder={panResponder}
         placeholder={t('writing.placeholder')}
         nativeEditorRef={nativeEditorRef}
-        documentReset={{ documentKey: draft.documentKey, resetVersion: draft.resetVersion, text: draft.content }}
+        documentReset={documentReset}
         scoreBusy={scoreBusy}
         canAdjustScore={draft.canAdjustScore}
         scoreRequestCompletion={scoreRequestCompletion}
@@ -161,13 +167,14 @@ export const WritingScreen = ({
         }}
       />
       {Platform.OS !== 'ios' && <WritingInputAccessory colors={colors} t={t} />}
-      <LocationPickerModal
-        committedCoords={draft.coords}
-        currentCoords={draft.currentCoords}
-        onCancel={() => draft.setLocationPickerVisible(false)}
-        onConfirm={draft.handleLocationConfirm}
-        visible={draft.isLocationPickerVisible}
-      />
+      {draft.isLocationPickerVisible && (
+        <LocationPickerModal
+          committedCoords={draft.coords}
+          currentCoords={draft.currentCoords}
+          onCancel={() => draft.setLocationPickerVisible(false)}
+          onConfirm={draft.handleLocationConfirm}
+        />
+      )}
     </KeyboardAvoidingView>
   );
 };

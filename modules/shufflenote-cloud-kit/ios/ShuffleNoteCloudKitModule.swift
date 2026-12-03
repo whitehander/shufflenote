@@ -22,7 +22,7 @@ public class ShuffleNoteCloudKitModule: Module {
         object: nil,
         queue: .main
       ) { notification in
-        let reason = notification.userInfo?["reason"] as? String ?? "foreground"
+        let reason = notification.userInfo?["reason"] as? String ?? "remoteNotification"
         self?.sendEvent("onRemoteChange", ["reason": reason])
       }
     }
@@ -32,14 +32,6 @@ public class ShuffleNoteCloudKitModule: Module {
         NotificationCenter.default.removeObserver(observer)
       }
       self?.observer = nil
-    }
-
-    OnAppBecomesActive {
-      NotificationCenter.default.post(
-        name: .shuffleNoteCloudKitRemoteChange,
-        object: nil,
-        userInfo: ["reason": "foreground"]
-      )
     }
 
     AsyncFunction("checkAccountStatus") { () -> String in
@@ -149,25 +141,22 @@ private func ensureCloudSyncMigrationApproved() throws {
 }
 
 public class ShuffleNoteCloudKitAppDelegateSubscriber: ExpoAppDelegateSubscriber {
-  public func applicationDidBecomeActive(_ application: UIApplication) {
-    NotificationCenter.default.post(
-      name: .shuffleNoteCloudKitRemoteChange,
-      object: nil,
-      userInfo: ["reason": "foreground"]
-    )
-  }
-
   public func application(
     _ application: UIApplication,
     didReceiveRemoteNotification userInfo: [AnyHashable: Any],
     fetchCompletionHandler completionHandler: @escaping (UIBackgroundFetchResult) -> Void
   ) {
-    NotificationCenter.default.post(
-      name: .shuffleNoteCloudKitRemoteChange,
-      object: nil,
-      userInfo: ["reason": "remoteNotification"]
-    )
-    completionHandler(.noData)
+    DispatchQueue.main.async {
+      // The AppState refresh reconciles hints received while the app is inactive.
+      if application.applicationState == .active {
+        NotificationCenter.default.post(
+          name: .shuffleNoteCloudKitRemoteChange,
+          object: nil,
+          userInfo: ["reason": "remoteNotification"]
+        )
+      }
+      completionHandler(.noData)
+    }
   }
 }
 

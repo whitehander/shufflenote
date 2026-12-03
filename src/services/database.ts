@@ -29,6 +29,7 @@ type StoredPreferencesRow = Omit<UserPreferences, 'isLocationEnabled' | 'autoNew
 };
 
 let db: SQLite.SQLiteDatabase | null = null;
+let databaseBootstrapped = false;
 let syncCoreConfigured = false;
 const SYNC_PENDING_NOTES_TABLE = 'sync_pending_notes';
 const utf8ByteLength = (value: string) => {
@@ -48,7 +49,15 @@ export const getDatabase = () => {
 };
 
 export const bootstrapDatabase = () => {
-  const database = getDatabase();
+  if (!databaseBootstrapped) {
+    initializeLocalDatabase(getDatabase());
+    databaseBootstrapped = true;
+  }
+
+  configureSyncCoreDatabase();
+};
+
+const initializeLocalDatabase = (database: SQLite.SQLiteDatabase) => {
   database.execSync(`
     PRAGMA journal_mode = WAL;
     CREATE TABLE IF NOT EXISTS ${TABLES.notes} (
@@ -95,60 +104,65 @@ export const bootstrapDatabase = () => {
     SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM ${TABLES.preferences} WHERE id = 1);
   `);
 
-  const alterStatements = [
-    `ALTER TABLE ${TABLES.preferences} ADD COLUMN autoNewNoteEnabled INTEGER DEFAULT ${DEFAULT_AUTO_NEW_NOTE_ENABLED ? 1 : 0}`,
-    `ALTER TABLE ${TABLES.preferences} ADD COLUMN autoNewNoteDelaySeconds INTEGER DEFAULT ${DEFAULT_AUTO_NEW_NOTE_DELAY_SECONDS}`,
-    `ALTER TABLE ${TABLES.preferences} ADD COLUMN writingBackgroundColor TEXT DEFAULT '${DEFAULT_WRITING_BACKGROUND_COLOR}'`,
-    `ALTER TABLE ${TABLES.preferences} ADD COLUMN writingBackgroundColorDark TEXT DEFAULT '${DEFAULT_WRITING_BACKGROUND_COLOR_DARK}'`,
-    `ALTER TABLE ${TABLES.preferences} ADD COLUMN themePreference TEXT DEFAULT '${DEFAULT_THEME_PREFERENCE}'`,
-    `ALTER TABLE ${TABLES.preferences} ADD COLUMN dateFormat TEXT DEFAULT '${DEFAULT_DATE_FORMAT}'`,
-    `ALTER TABLE ${TABLES.preferences} ADD COLUMN language TEXT DEFAULT '${DEFAULT_LANGUAGE}'`,
-    `ALTER TABLE ${TABLES.preferences} ADD COLUMN appStoreScreenshotRoute TEXT DEFAULT NULL`,
-    `ALTER TABLE ${TABLES.preferences} ADD COLUMN iCloudSyncEnabled INTEGER DEFAULT ${DEFAULT_ICLOUD_SYNC_ENABLED ? 1 : 0}`,
-    `ALTER TABLE ${TABLES.preferences} ADD COLUMN editorActionOrder TEXT DEFAULT NULL`,
-    `ALTER TABLE ${TABLES.notes} ADD COLUMN updatedAt INTEGER DEFAULT 0`,
+  const existingPreferences = new Set(database.getAllSync<{ name: string }>(
+    `PRAGMA table_info(${TABLES.preferences})`,
+  ).map((column) => column.name));
+  const existingNotes = new Set(database.getAllSync<{ name: string }>(
+    `PRAGMA table_info(${TABLES.notes})`,
+  ).map((column) => column.name));
+  const preferenceMigrations = [
+    ['autoNewNoteEnabled', `INTEGER DEFAULT ${DEFAULT_AUTO_NEW_NOTE_ENABLED ? 1 : 0}`],
+    ['autoNewNoteDelaySeconds', `INTEGER DEFAULT ${DEFAULT_AUTO_NEW_NOTE_DELAY_SECONDS}`],
+    ['writingBackgroundColor', `TEXT DEFAULT '${DEFAULT_WRITING_BACKGROUND_COLOR}'`],
+    ['writingBackgroundColorDark', `TEXT DEFAULT '${DEFAULT_WRITING_BACKGROUND_COLOR_DARK}'`],
+    ['themePreference', `TEXT DEFAULT '${DEFAULT_THEME_PREFERENCE}'`],
+    ['dateFormat', `TEXT DEFAULT '${DEFAULT_DATE_FORMAT}'`],
+    ['language', `TEXT DEFAULT '${DEFAULT_LANGUAGE}'`],
+    ['appStoreScreenshotRoute', `TEXT DEFAULT NULL`],
+    ['iCloudSyncEnabled', `INTEGER DEFAULT ${DEFAULT_ICLOUD_SYNC_ENABLED ? 1 : 0}`],
+    ['editorActionOrder', `TEXT DEFAULT NULL`],
   ];
-
-  for (const statement of alterStatements) {
-    try {
-     database.execSync(statement);
-    } catch (error) {
-      // Column already exists; ignore
+  database.withTransactionSync(() => {
+    for (const [name, definition] of preferenceMigrations) {
+      if (!existingPreferences.has(name)) {
+        database.execSync(`ALTER TABLE ${TABLES.preferences} ADD COLUMN ${name} ${definition}`);
+      }
     }
-  }
+    if (!existingNotes.has('updatedAt')) {
+      database.execSync(`ALTER TABLE ${TABLES.notes} ADD COLUMN updatedAt INTEGER DEFAULT 0`);
+    }
 
-  database.runSync(
-    `UPDATE ${TABLES.notes}
-     SET updatedAt = createdAt
-     WHERE updatedAt IS NULL OR updatedAt = 0`,
-  );
+    database.runSync(
+      `UPDATE ${TABLES.notes}
+       SET updatedAt = createdAt
+       WHERE updatedAt IS NULL OR updatedAt = 0`,
+    );
 
-  database.runSync(
-    `UPDATE ${TABLES.preferences}
-     SET autoNewNoteEnabled = COALESCE(autoNewNoteEnabled, ?),
-         autoNewNoteDelaySeconds = COALESCE(autoNewNoteDelaySeconds, ?),
-         writingBackgroundColor = COALESCE(writingBackgroundColor, ?),
-         writingBackgroundColorDark = COALESCE(writingBackgroundColorDark, ?),
-         themePreference = COALESCE(themePreference, ?),
-         dateFormat = COALESCE(dateFormat, ?),
-         language = COALESCE(language, ?),
-         appStoreScreenshotRoute = COALESCE(appStoreScreenshotRoute, ?),
-         iCloudSyncEnabled = COALESCE(iCloudSyncEnabled, ?),
-         editorActionOrder = COALESCE(editorActionOrder, ?)
-     WHERE id = 1`,
-    DEFAULT_AUTO_NEW_NOTE_ENABLED ? 1 : 0,
-    DEFAULT_AUTO_NEW_NOTE_DELAY_SECONDS,
-    DEFAULT_WRITING_BACKGROUND_COLOR,
-    DEFAULT_WRITING_BACKGROUND_COLOR_DARK,
-    DEFAULT_THEME_PREFERENCE,
-    DEFAULT_DATE_FORMAT,
-    DEFAULT_LANGUAGE,
-    DEFAULT_APP_STORE_SCREENSHOT_ROUTE,
-    DEFAULT_ICLOUD_SYNC_ENABLED ? 1 : 0,
-    JSON.stringify(DEFAULT_EDITOR_ACTION_ORDER),
-  );
-
-  configureSyncCoreDatabase();
+    database.runSync(
+      `UPDATE ${TABLES.preferences}
+       SET autoNewNoteEnabled = COALESCE(autoNewNoteEnabled, ?),
+           autoNewNoteDelaySeconds = COALESCE(autoNewNoteDelaySeconds, ?),
+           writingBackgroundColor = COALESCE(writingBackgroundColor, ?),
+           writingBackgroundColorDark = COALESCE(writingBackgroundColorDark, ?),
+           themePreference = COALESCE(themePreference, ?),
+           dateFormat = COALESCE(dateFormat, ?),
+           language = COALESCE(language, ?),
+           appStoreScreenshotRoute = COALESCE(appStoreScreenshotRoute, ?),
+           iCloudSyncEnabled = COALESCE(iCloudSyncEnabled, ?),
+           editorActionOrder = COALESCE(editorActionOrder, ?)
+       WHERE id = 1`,
+      DEFAULT_AUTO_NEW_NOTE_ENABLED ? 1 : 0,
+      DEFAULT_AUTO_NEW_NOTE_DELAY_SECONDS,
+      DEFAULT_WRITING_BACKGROUND_COLOR,
+      DEFAULT_WRITING_BACKGROUND_COLOR_DARK,
+      DEFAULT_THEME_PREFERENCE,
+      DEFAULT_DATE_FORMAT,
+      DEFAULT_LANGUAGE,
+      DEFAULT_APP_STORE_SCREENSHOT_ROUTE,
+      DEFAULT_ICLOUD_SYNC_ENABLED ? 1 : 0,
+      JSON.stringify(DEFAULT_EDITOR_ACTION_ORDER),
+    );
+  });
 };
 
 export const useDatabaseBootstrap = () => {
@@ -308,41 +322,47 @@ export const clearSyncedDeletedNotes = (ids: string[]) => {
   bootstrapDatabase();
   const database = getDatabase();
 
-  for (const id of ids) {
-    database.runSync(`DELETE FROM ${TABLES.deletedNotes} WHERE id = ?`, id);
-  }
+  database.withTransactionSync(() => {
+    for (const id of ids) {
+      database.runSync(`DELETE FROM ${TABLES.deletedNotes} WHERE id = ?`, id);
+    }
+  });
 };
 
 export const replaceSyncedNotes = (notes: Note[]) => {
+  if (notes.length === 0) return;
+
   bootstrapDatabase();
   const database = getDatabase();
 
-  for (const note of notes) {
-    database.runSync(
-      `INSERT INTO ${TABLES.notes}
-       (id, content, createdAt, updatedAt, likeScore, latitude, longitude, characterCount, wordCount)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-       ON CONFLICT(id) DO UPDATE SET
-         content = excluded.content,
-         createdAt = excluded.createdAt,
-         updatedAt = excluded.updatedAt,
-         likeScore = excluded.likeScore,
-         latitude = excluded.latitude,
-         longitude = excluded.longitude,
-         characterCount = excluded.characterCount,
-         wordCount = excluded.wordCount
-       WHERE excluded.updatedAt >= ${TABLES.notes}.updatedAt`,
-      note.id,
-      note.content,
-      note.createdAt,
-      note.updatedAt,
-      note.likeScore,
-      note.latitude ?? null,
-      note.longitude ?? null,
-      note.characterCount,
-      note.wordCount,
-    );
-  }
+  database.withTransactionSync(() => {
+    for (const note of notes) {
+      database.runSync(
+        `INSERT INTO ${TABLES.notes}
+         (id, content, createdAt, updatedAt, likeScore, latitude, longitude, characterCount, wordCount)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+         ON CONFLICT(id) DO UPDATE SET
+           content = excluded.content,
+           createdAt = excluded.createdAt,
+           updatedAt = excluded.updatedAt,
+           likeScore = excluded.likeScore,
+           latitude = excluded.latitude,
+           longitude = excluded.longitude,
+           characterCount = excluded.characterCount,
+           wordCount = excluded.wordCount
+         WHERE excluded.updatedAt >= ${TABLES.notes}.updatedAt`,
+        note.id,
+        note.content,
+        note.createdAt,
+        note.updatedAt,
+        note.likeScore,
+        note.latitude ?? null,
+        note.longitude ?? null,
+        note.characterCount,
+        note.wordCount,
+      );
+    }
+  });
 };
 
 export const removeSyncedNotes = (ids: string[]) => {
@@ -353,9 +373,11 @@ export const removeSyncedNotes = (ids: string[]) => {
   bootstrapDatabase();
   const database = getDatabase();
 
-  for (const id of ids) {
-    database.runSync(`DELETE FROM ${TABLES.notes} WHERE id = ?`, id);
-  }
+  database.withTransactionSync(() => {
+    for (const id of ids) {
+      database.runSync(`DELETE FROM ${TABLES.notes} WHERE id = ?`, id);
+    }
+  });
 };
 
 export const fetchPreferences = (): UserPreferences => {

@@ -14,7 +14,6 @@ import {
 } from '@/features/writing/locationPickerState';
 
 interface LocationPickerModalProps {
-  readonly visible: boolean;
   readonly committedCoords?: Coordinates;
   readonly currentCoords?: Coordinates;
   readonly onCancel: () => void;
@@ -28,7 +27,6 @@ const formatLocationLabel = ({ latitude, longitude }: Coordinates): string => {
 };
 
 export const LocationPickerModal = ({
-  visible,
   committedCoords,
   currentCoords,
   onCancel,
@@ -37,6 +35,7 @@ export const LocationPickerModal = ({
   const { colors, mode } = useTheme();
   const { t } = useTranslation();
   const mapRef = useRef<MapView | null>(null);
+  const isMounted = useRef(false);
   const initialState = useMemo(
     () => createLocationPickerState({ committedCoords, currentCoords }),
     [committedCoords, currentCoords],
@@ -45,11 +44,14 @@ export const LocationPickerModal = ({
   const [isLocating, setIsLocating] = useState(false);
 
   useEffect(() => {
-    if (visible) {
-      setPickerState(initialState);
-      mapRef.current?.animateToRegion(initialState.region, 250);
-    }
-  }, [initialState, visible]);
+    setPickerState(initialState);
+    mapRef.current?.animateToRegion(initialState.region, 250);
+  }, [initialState]);
+
+  useEffect(() => {
+    isMounted.current = true;
+    return () => { isMounted.current = false; };
+  }, []);
 
   const applySelection = useCallback((nextState: LocationPickerState) => {
     setPickerState(nextState);
@@ -66,6 +68,7 @@ export const LocationPickerModal = ({
   const handleUseCurrentLocation = useCallback(async () => {
     setIsLocating(true);
     const position = await getCurrentPosition();
+    if (!isMounted.current) return;
     setIsLocating(false);
     if (position) {
       applySelection(selectCurrentLocation(pickerState, position));
@@ -75,6 +78,7 @@ export const LocationPickerModal = ({
   const handleConfirm = useCallback(async () => {
     const selectedCoords = confirmLocationSelection(pickerState);
     const resolvedLabel = await reverseGeocodeShort(selectedCoords);
+    if (!isMounted.current) return;
     if (resolvedLabel === UNKNOWN_LOCATION_TOKEN || resolvedLabel === LOCATION_FAILED_TOKEN) {
       onConfirm(selectedCoords, formatLocationLabel(selectedCoords));
       return;
@@ -83,7 +87,7 @@ export const LocationPickerModal = ({
   }, [onConfirm, pickerState]);
 
   return (
-    <Modal animationType="slide" presentationStyle="pageSheet" visible={visible} onRequestClose={onCancel}>
+    <Modal animationType="slide" presentationStyle="pageSheet" visible onRequestClose={onCancel}>
       <View style={[styles.container, { backgroundColor: colors.background }]}>
         <View style={[styles.header, { borderBottomColor: colors.border }]}>
           <Pressable accessibilityRole="button" onPress={onCancel} style={styles.headerButton}>

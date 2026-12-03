@@ -70,6 +70,7 @@ enum ShuffleNoteSyncCoreBridge {
       throw NSError(domain: "ShuffleNoteSyncCoreBridge", code: 4, userInfo: [NSLocalizedDescriptionKey: "Could not open app database for local projection recovery"])
     }
     defer { sqlite3_close(db) }
+    sqlite3_busy_timeout(db, 500)
 
     let now = Int64(Date().timeIntervalSince1970 * 1_000)
     let existingRows = try legacyNoteRows(db)
@@ -198,7 +199,7 @@ enum ShuffleNoteSyncCoreBridge {
     let repository = try repository(databaseName: databaseName)
     let context = "ios-local-\(note.id)"
     if (try? repository.storedDocument(scope: localScope, id: note.id)) != nil {
-      _ = try repository.editDocument(scope: localScope, id: note.id, text: note.content, context: context)
+      _ = try repository.editDocument(scope: localScope, id: note.id, text: note.content, context: context, minimizingTextChanges: true)
     } else {
       _ = try repository.createDocument(scope: localScope, id: note.id, text: note.content, context: context)
     }
@@ -310,7 +311,8 @@ enum ShuffleNoteSyncCoreBridge {
             scope: accountScope,
             id: document.id,
             text: document.text,
-            context: "ios-account-edit-\(document.id)"
+            context: "ios-account-edit-\(document.id)",
+            minimizingTextChanges: true
           )
         }
       }
@@ -439,7 +441,8 @@ enum ShuffleNoteSyncCoreBridge {
           scope: localScope,
           id: document.id,
           text: document.text,
-          context: "ios-account-mirror-\(document.id)"
+          context: "ios-account-mirror-\(document.id)",
+          minimizingTextChanges: true
         )
       }
       try repository.recordSyncedBaseline(
@@ -498,8 +501,8 @@ enum ShuffleNoteSyncCoreBridge {
 
     var rows: [String: LegacyNoteRow] = [:]
     while sqlite3_step(statement) == SQLITE_ROW {
-      let id = String(cString: sqlite3_column_text(statement, 0))
-      let content = String(cString: sqlite3_column_text(statement, 1))
+      let id = try nonNullText(statement, 0)
+      let content = try nonNullText(statement, 1)
       let latitude = sqlite3_column_type(statement, 5) == SQLITE_NULL ? nil : sqlite3_column_double(statement, 5)
       let longitude = sqlite3_column_type(statement, 6) == SQLITE_NULL ? nil : sqlite3_column_double(statement, 6)
       rows[id] = .init(
@@ -557,7 +560,7 @@ enum ShuffleNoteSyncCoreBridge {
 
     var rows: [String: Int64] = [:]
     while sqlite3_step(statement) == SQLITE_ROW {
-      rows[String(cString: sqlite3_column_text(statement, 0))] = sqlite3_column_int64(statement, 1)
+      rows[try nonNullText(statement, 0)] = sqlite3_column_int64(statement, 1)
     }
     return rows
   }
@@ -603,7 +606,7 @@ enum ShuffleNoteSyncCoreBridge {
     var changes: [LegacyPendingSyncChange] = []
     while sqlite3_step(statement) == SQLITE_ROW {
       changes.append(.init(
-        id: String(cString: sqlite3_column_text(statement, 0)),
+        id: try nonNullText(statement, 0),
         isDeleted: sqlite3_column_int64(statement, 1) != 0
       ))
     }
@@ -612,7 +615,7 @@ enum ShuffleNoteSyncCoreBridge {
 
   private static func upsertLocalDocument(repository: ShuffleNoteSyncRepository, id: String, text: String) throws {
     do {
-      _ = try repository.editDocument(scope: localScope, id: id, text: text, context: "ios-pending-local-\(id)")
+      _ = try repository.editDocument(scope: localScope, id: id, text: text, context: "ios-pending-local-\(id)", minimizingTextChanges: true)
     } catch ShuffleNoteSyncRepositoryError.missingDocument {
       _ = try repository.createDocument(scope: localScope, id: id, text: text, context: "ios-pending-local-\(id)")
     }
@@ -680,7 +683,7 @@ enum ShuffleNoteSyncCoreBridge {
 
   private static func nonNullText(_ statement: OpaquePointer, _ index: Int32) throws -> String {
     guard sqlite3_column_type(statement, index) != SQLITE_NULL, let text = sqlite3_column_text(statement, index) else {
-      throw NSError(domain: "ShuffleNoteSyncCoreBridge", code: 8, userInfo: [NSLocalizedDescriptionKey: "Unexpected null text in legacy SQLite inventory"])
+      throw NSError(domain: "ShuffleNoteSyncCoreBridge", code: 8, userInfo: [NSLocalizedDescriptionKey: "Unexpected null text in legacy SQLite row"])
     }
     return String(cString: text)
   }

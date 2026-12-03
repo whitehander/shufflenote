@@ -28,8 +28,10 @@ export const NoteContentText = ({
   firstLineStyle,
   restStyle,
 }: NoteContentTextProps) => {
-  const displayContent = content.trim().length > 0 ? content : fallback;
-  const blocks = parseMarkdownPreviewBlocks(displayContent);
+  const displayContent = /\S/.test(content) ? content : fallback;
+  // Include one extra row so native truncation can still show an ellipsis.
+  const limit = numberOfLines && numberOfLines > 0 ? numberOfLines + 1 : undefined;
+  const blocks = Array.from(parseMarkdownPreviewBlocks(displayContent, limit));
 
   return (
     <Text style={style} numberOfLines={numberOfLines}>
@@ -57,17 +59,26 @@ export const NoteContentText = ({
 };
 
 export const getMarkdownPlainTextPreview = (content: string, fallback = '') => {
-  const displayContent = content.trim().length > 0 ? content : fallback;
-  return parseMarkdownPreviewBlocks(displayContent)
-    .map((block) => `${renderBlockPrefixText(block)}${stripInlineMarkdown(block.text)}`)
-    .find((line) => line.trim().length > 0) ?? fallback;
+  const displayContent = /\S/.test(content) ? content : fallback;
+  for (const block of parseMarkdownPreviewBlocks(displayContent)) {
+    const line = `${renderBlockPrefixText(block)}${stripInlineMarkdown(block.text)}`;
+    if (/\S/.test(line)) return line;
+  }
+  return fallback;
 };
 
-const parseMarkdownPreviewBlocks = (content: string): MarkdownPreviewBlock[] => {
-  const lines = content.split('\n');
-  const blocks = lines.map(parseMarkdownPreviewLine);
-  return blocks.length > 0 ? blocks : [{ type: 'paragraph', text: '' }];
-};
+function* parseMarkdownPreviewBlocks(content: string, limit = Infinity) {
+  let start = 0;
+  for (let count = 0; count < limit; count += 1) {
+    const end = content.indexOf('\n', start);
+    if (end === -1) {
+      yield parseMarkdownPreviewLine(content.slice(start));
+      return;
+    }
+    yield parseMarkdownPreviewLine(content.slice(start, end));
+    start = end + 1;
+  }
+}
 
 const parseMarkdownPreviewLine = (raw: string): MarkdownPreviewBlock => {
   const todoMatch = raw.match(/^[-*]\s+\[([ xX])\]\s?(.*)$/);

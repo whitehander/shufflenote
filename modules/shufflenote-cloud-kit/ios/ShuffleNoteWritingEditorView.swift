@@ -190,10 +190,15 @@ public final class ShuffleNoteWritingEditorView: ExpoView, UITextViewDelegate {
   }
 
   public func setActionOrder(_ values: [String]) {
+    guard values != actionOrder else { return }
     actionOrder = values
     rebuildActions()
   }
-  public func setActionLabels(_ values: [String: String]) { actionLabels = values; rebuildActions() }
+  public func setActionLabels(_ values: [String: String]) {
+    guard values != actionLabels else { return }
+    actionLabels = values
+    rebuildActions()
+  }
 
   public func setTextColor(_ color: UIColor) { textView.textColor = color }
   public func setEditorBackgroundColor(_ color: UIColor) { backgroundColor = color; textView.backgroundColor = color }
@@ -250,21 +255,25 @@ public final class ShuffleNoteWritingEditorView: ExpoView, UITextViewDelegate {
   }
 
   public func textView(_ textView: UITextView, shouldChangeTextIn range: NSRange, replacementText text: String) -> Bool {
-    guard text == "\n", range.length == 0 else { return true }
-    let lineRange = (textView.text as NSString).lineRange(for: NSRange(location: range.location, length: 0))
-    let lineStart = lineRange.location
-    let line = (textView.text as NSString).substring(with: NSRange(location: lineStart, length: range.location - lineStart))
-    if line == "- " {
+    let storage = textView.textStorage
+    guard text == "\n", textView.markedTextRange == nil, range.length == 0, range.location <= storage.length else {
+      return true
+    }
+    let source = storage.mutableString
+    let lineStart = source.lineRange(for: range).location
+    let prefixLength = range.location - lineStart
+    guard prefixLength >= 2, source.substring(with: NSRange(location: lineStart, length: 2)) == "- " else {
+      return true
+    }
+    if prefixLength == 2 {
       textView.textStorage.replaceCharacters(in: NSRange(location: lineStart, length: 2), with: "")
       textView.selectedRange = NSRange(location: lineStart, length: 0)
-      return false
-    }
-    if line.hasPrefix("- ") {
+    } else {
       textView.textStorage.replaceCharacters(in: range, with: "\n- ")
       textView.selectedRange = NSRange(location: range.location + 3, length: 0)
-      return false
     }
-    return true
+    textViewDidChange(textView)
+    return false
   }
 
   public func textViewDidChangeSelection(_ textView: UITextView) { emitEditingState(); emitActionState() }

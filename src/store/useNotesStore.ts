@@ -1,3 +1,4 @@
+import { AppState, Platform } from 'react-native';
 import { create } from 'zustand';
 import { nanoid } from 'nanoid/non-secure';
 import {
@@ -72,6 +73,16 @@ interface NotesState {
 
 let activeCloudSync: Promise<CloudSyncResult | null> | null = null;
 let pendingCloudSync = false;
+let cloudEditSyncTimer: ReturnType<typeof setTimeout> | undefined;
+const canRunCloudSync = () => Platform.OS !== 'ios' || AppState.currentState === 'active';
+
+const requestCloudSyncForEdit = () => {
+  if (!canRunCloudSync() || cloudEditSyncTimer !== undefined) return;
+  cloudEditSyncTimer = setTimeout(() => {
+    cloudEditSyncTimer = undefined;
+    void useNotesStore.getState().syncWithCloud();
+  }, 2_000);
+};
 
 export const useNotesStore = create<NotesState>((set, get) => ({
   notes: [],
@@ -122,7 +133,7 @@ export const useNotesStore = create<NotesState>((set, get) => ({
     insertNote(note);
     set({ notes: [note, ...get().notes] });
     if (get().preferences.iCloudSyncEnabled) {
-      void get().syncWithCloud();
+      requestCloudSyncForEdit();
     }
     return note.id;
   },
@@ -161,7 +172,7 @@ export const useNotesStore = create<NotesState>((set, get) => ({
       ),
     });
     if (get().preferences.iCloudSyncEnabled) {
-      void get().syncWithCloud();
+      requestCloudSyncForEdit();
     }
   },
   setLikeScore: (id, delta) => {
@@ -198,7 +209,9 @@ export const useNotesStore = create<NotesState>((set, get) => ({
     return get().syncWithCloud();
   },
   syncWithCloud: async () => {
-    if (!get().preferences.iCloudSyncEnabled) {
+    clearTimeout(cloudEditSyncTimer);
+    cloudEditSyncTimer = undefined;
+    if (!get().preferences.iCloudSyncEnabled || !canRunCloudSync()) {
       pendingCloudSync = false;
       return null;
     }
@@ -225,6 +238,10 @@ export const useNotesStore = create<NotesState>((set, get) => ({
           const deletedNotes = fetchDeletedNotes();
           const notesAtSyncStart = get().notes;
           const result = await ICloudDriveService.syncNotes(notesAtSyncStart, deletedNotes);
+          if (!canRunCloudSync()) {
+            set((state) => ({ cloudSync: { ...state.cloudSync, syncing: false } }));
+            return null;
+          }
           const latestDeletedNotes = fetchDeletedNotes();
           const latestLocalNotes = fetchNotes();
           const retainedDeletedNoteIDSet = new Set(
@@ -271,7 +288,7 @@ export const useNotesStore = create<NotesState>((set, get) => ({
           }));
           return null;
         }
-      } while (pendingCloudSync && get().preferences.iCloudSyncEnabled);
+      } while (pendingCloudSync && get().preferences.iCloudSyncEnabled && canRunCloudSync());
 
       return lastResult;
     })().finally(() => {
