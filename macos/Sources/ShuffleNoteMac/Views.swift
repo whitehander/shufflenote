@@ -723,11 +723,7 @@ struct NoteListRow: View {
   }
 
   private var textLines: [String] {
-    note.content
-      .components(separatedBy: .newlines)
-      .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
-      .map(markdownListPreviewLine)
-      .filter { !$0.isEmpty }
+    previewLines(note.content, limit: 3)
   }
 
   var body: some View {
@@ -785,6 +781,22 @@ func markdownListPreviewLine(_ line: String) -> String {
   }
 
   return line
+}
+
+func previewLines(_ content: String, limit: Int) -> [String] {
+  guard limit > 0 else { return [] }
+  let source = content as NSString
+  var lines: [String] = []
+  var location = 0
+  while location < source.length, lines.count < limit {
+    let lineRange = source.lineRange(for: NSRange(location: location, length: 0))
+    let line = source.substring(with: lineRange)
+      .trimmingCharacters(in: .whitespacesAndNewlines)
+    let preview = markdownListPreviewLine(line)
+    if !preview.isEmpty { lines.append(preview) }
+    location = NSMaxRange(lineRange)
+  }
+  return lines
 }
 
 struct PaneResizeHandle: View {

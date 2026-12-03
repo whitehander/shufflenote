@@ -131,7 +131,11 @@ final class EditorActionController: ObservableObject {
   private func updateFindResults() {
     guard let textView else { return }
     let text = textView.string as NSString
-    guard !findQuery.isEmpty else { findRanges = []; findIndex = 0; return }
+    guard !findQuery.isEmpty else {
+      if !findRanges.isEmpty { findRanges = [] }
+      if findIndex != 0 { findIndex = 0 }
+      return
+    }
     var ranges: [NSRange] = []
     var cursor = 0
     while cursor < text.length {
@@ -140,8 +144,9 @@ final class EditorActionController: ObservableObject {
       ranges.append(range)
       cursor = NSMaxRange(range)
     }
-    findRanges = ranges
-    findIndex = min(findIndex, max(0, ranges.count - 1))
+    if findRanges != ranges { findRanges = ranges }
+    let nextIndex = min(findIndex, max(0, ranges.count - 1))
+    if findIndex != nextIndex { findIndex = nextIndex }
     if let range = ranges[safe: findIndex] {
       textView.setSelectedRange(range)
       textView.scrollRangeToVisible(range)
@@ -149,8 +154,10 @@ final class EditorActionController: ObservableObject {
   }
 
   private func refreshState() {
-    canUndo = textView?.undoManager?.canUndo ?? false
-    canRedo = textView?.undoManager?.canRedo ?? false
+    let nextCanUndo = textView?.undoManager?.canUndo ?? false
+    let nextCanRedo = textView?.undoManager?.canRedo ?? false
+    if canUndo != nextCanUndo { canUndo = nextCanUndo }
+    if canRedo != nextCanRedo { canRedo = nextCanRedo }
     updateFindResults()
   }
 

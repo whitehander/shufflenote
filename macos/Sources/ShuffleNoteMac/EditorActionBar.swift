@@ -46,7 +46,7 @@ struct EditorActionBar: View {
 
   private func isDisabled(_ action: EditorActionID) -> Bool {
     switch action {
-    case .copy, .cut, .delete, .share: return controller.textView?.string.isEmpty ?? true
+    case .copy, .cut, .delete, .share: return (controller.textView?.textStorage?.length ?? 0) == 0
     case .plusOne, .minusOne: return !controller.canAdjustScore || controller.onScore == nil
     case .undo: return !controller.canUndo
     case .redo: return !controller.canRedo

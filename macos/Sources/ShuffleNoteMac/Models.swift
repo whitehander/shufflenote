@@ -79,9 +79,13 @@ enum QuickCloseMode: String, CaseIterable, Identifiable {
 }
 
 func createCounts(for content: String) -> TextCounts {
-  let words = content
-    .split(whereSeparator: { $0.isWhitespace || $0.isNewline })
-    .count
+  var words = 0
+  var isInsideWord = false
+  for character in content {
+    let isWhitespace = character.isWhitespace || character.isNewline
+    if !isWhitespace && !isInsideWord { words += 1 }
+    isInsideWord = !isWhitespace
+  }
 
   return TextCounts(
     characters: content.count,
@@ -99,8 +103,14 @@ func formatSyncTimestamp(_ date: Date) -> String {
 }
 
 private func formatDateTime(_ date: Date) -> String {
-  let formatter = DateFormatter()
-  formatter.locale = Locale(identifier: "ko_KR")
-  formatter.dateFormat = "yyyy. M. d. HH:mm"
-  return formatter.string(from: date)
+  DateTimeFormatter.shared.string(from: date)
+}
+
+private enum DateTimeFormatter {
+  static let shared: DateFormatter = {
+    let formatter = DateFormatter()
+    formatter.locale = Locale(identifier: "ko_KR")
+    formatter.dateFormat = "yyyy. M. d. HH:mm"
+    return formatter
+  }()
 }

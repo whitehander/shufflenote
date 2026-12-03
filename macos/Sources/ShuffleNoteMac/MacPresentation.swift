@@ -94,11 +94,7 @@ struct ScratchBoardPresentation: Equatable {
   }
 
   private static func title(for note: Note) -> String {
-    let title = note.content
-      .components(separatedBy: .newlines)
-      .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
-      .map(markdownListPreviewLine)
-      .first { !$0.isEmpty }
+    let title = previewLines(note.content, limit: 1).first
 
     return title ?? "제목없음"
   }

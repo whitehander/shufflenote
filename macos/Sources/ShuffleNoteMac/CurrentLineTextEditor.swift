@@ -56,21 +56,11 @@ enum MarkdownListEditingTransform {
 
   private static func lineRange(in text: NSString, at location: Int) -> NSRange {
     let clampedLocation = min(max(0, location), text.length)
-    let lineStart: Int
-    if clampedLocation == 0 {
-      lineStart = 0
-    } else {
-      let prefix = text.substring(to: clampedLocation) as NSString
-      let previousNewline = prefix.range(of: "\n", options: .backwards)
-      lineStart = previousNewline.location == NSNotFound
-        ? 0
-        : previousNewline.location + previousNewline.length
-    }
-
-    let suffixRange = NSRange(location: clampedLocation, length: text.length - clampedLocation)
-    let nextNewline = text.range(of: "\n", options: [], range: suffixRange)
-    let lineEnd = nextNewline.location == NSNotFound ? text.length : nextNewline.location
-    return NSRange(location: lineStart, length: lineEnd - lineStart)
+    var start = 0
+    var end = 0
+    var contentsEnd = 0
+    text.getLineStart(&start, end: &end, contentsEnd: &contentsEnd, for: NSRange(location: clampedLocation, length: 0))
+    return NSRange(location: start, length: contentsEnd - start)
   }
 }
 
@@ -209,15 +199,14 @@ struct CurrentLineTextEditor: NSViewRepresentable {
         return
       }
       parent.text = textView.string
-      parent.actionController?.objectWillChange.send()
-      textView.needsDisplay = true
+      textView.invalidateCurrentLineHighlight()
     }
 
     func textViewDidChangeSelection(_ notification: Notification) {
       guard let textView = notification.object as? CurrentLineTextView else {
         return
       }
-      textView.needsDisplay = true
+      textView.invalidateCurrentLineHighlight()
     }
   }
 
@@ -235,6 +224,15 @@ final class CurrentLineTextView: NSTextView, @preconcurrency NSLayoutManagerDele
   private var isApplyingFixedLineStyle = false
   private var configuredFontSize: CGFloat?
   private var fixedLineHeight: CGFloat = 24
+  private var lastCurrentLineRect: NSRect?
+
+  func invalidateCurrentLineHighlight() {
+    guard let layoutManager else { needsDisplay = true; return }
+    let nextRect = currentLineHighlightRect(layoutManager: layoutManager)
+    let dirtyRect = lastCurrentLineRect.map { $0.union(nextRect) } ?? nextRect
+    lastCurrentLineRect = nextRect
+    setNeedsDisplay(dirtyRect)
+  }
 
   override func keyDown(with event: NSEvent) {
     guard !handleCommandEnter(event) else {
@@ -295,7 +293,7 @@ final class CurrentLineTextView: NSTextView, @preconcurrency NSLayoutManagerDele
       .foregroundColor: NSColor.textColor,
     ]
     if !hasMarkedText() {
-      applyFixedLineStyle()
+      applyFixedLineStyle(applyToEntireDocument: true)
     }
     return true
   }
@@ -314,7 +312,7 @@ final class CurrentLineTextView: NSTextView, @preconcurrency NSLayoutManagerDele
     needsDisplay = true
   }
 
-  func applyFixedLineStyle() {
+  func applyFixedLineStyle(applyToEntireDocument: Bool = false) {
     guard !isApplyingFixedLineStyle, let textStorage else {
       return
     }
@@ -325,14 +323,18 @@ final class CurrentLineTextView: NSTextView, @preconcurrency NSLayoutManagerDele
     }
 
     let selectedRange = selectedRange()
-    let fullRange = NSRange(location: 0, length: (string as NSString).length)
+    let fullRange = NSRange(location: 0, length: textStorage.length)
     if fullRange.length > 0, let font {
+      let characterIndex = min(selectedRange.location, fullRange.length - 1)
+      let styleRange = applyToEntireDocument
+        ? fullRange
+        : (textStorage.string as NSString).paragraphRange(for: NSRange(location: characterIndex, length: 0))
       textStorage.addAttributes(
         [
           .font: font,
           .paragraphStyle: fixedParagraphStyle(),
         ],
-        range: fullRange
+        range: styleRange
       )
     }
     setSelectedRange(NSRange(
@@ -347,36 +349,39 @@ final class CurrentLineTextView: NSTextView, @preconcurrency NSLayoutManagerDele
   }
 
   private func drawCurrentLineHighlight() {
-    guard let layoutManager, let textContainer else {
+    guard let layoutManager else {
       return
     }
 
-    layoutManager.ensureLayout(for: textContainer)
+    fillCurrentLine(centeredOn: currentLineHighlightRect(layoutManager: layoutManager))
+  }
 
-    let textLength = (string as NSString).length
-    if textLength == 0 || layoutManager.numberOfGlyphs == 0 {
-      fillCurrentLine(centeredOn: NSRect(
+  private func currentLineHighlightRect(layoutManager: NSLayoutManager) -> NSRect {
+    let textLength = textStorage?.length ?? 0
+    guard textLength > 0 else {
+      return NSRect(
         x: textContainerOrigin.x,
         y: textContainerOrigin.y,
         width: max(0, bounds.width - textContainerOrigin.x),
         height: currentLineHeight(layoutManager: layoutManager)
-      ))
-      return
+      )
     }
 
     let selectionLocation = min(selectedRange().location, textLength)
-    if selectionLocation == textLength, string.hasSuffix("\n") {
-      let extraLineRect = layoutManager.extraLineFragmentRect
-      if !extraLineRect.isEmpty {
-        fillCurrentLine(centeredOn: extraLineRect.offsetBy(dx: textContainerOrigin.x, dy: textContainerOrigin.y))
-        return
-      }
-    }
-
     let characterIndex = min(selectionLocation, textLength - 1)
-    let glyphIndex = layoutManager.glyphIndexForCharacter(at: characterIndex)
-    let lineRect = layoutManager.lineFragmentRect(forGlyphAt: glyphIndex, effectiveRange: nil)
-    fillCurrentLine(centeredOn: lineRect.offsetBy(dx: textContainerOrigin.x, dy: textContainerOrigin.y))
+    layoutManager.ensureLayout(forCharacterRange: NSRange(location: characterIndex, length: 1))
+    var lineRect: NSRect
+    if selectionLocation == textLength,
+       textStorage?.string.utf16.last == unichar(10),
+       !layoutManager.extraLineFragmentRect.isEmpty {
+      lineRect = layoutManager.extraLineFragmentRect
+    } else {
+      let glyphIndex = layoutManager.glyphIndexForCharacter(at: characterIndex)
+      lineRect = layoutManager.lineFragmentRect(forGlyphAt: glyphIndex, effectiveRange: nil)
+    }
+    lineRect = lineRect.offsetBy(dx: textContainerOrigin.x, dy: textContainerOrigin.y)
+    let height = currentLineHeight(layoutManager: layoutManager)
+    return NSRect(x: 0, y: lineRect.midY - height / 2, width: bounds.width, height: height)
   }
 
   private func fillCurrentLine(centeredOn lineRect: NSRect) {
@@ -385,14 +390,8 @@ final class CurrentLineTextView: NSTextView, @preconcurrency NSLayoutManagerDele
     }
 
     let lineHeight = currentLineHeight(layoutManager: layoutManager)
-    var highlightRect = NSRect(
-      x: 0,
-      y: lineRect.midY - lineHeight / 2,
-      width: bounds.width,
-      height: lineHeight
-    )
-    highlightRect.origin.x = 0
-    highlightRect.size.width = bounds.width
+    let highlightRect = NSRect(x: 0, y: lineRect.midY - lineHeight / 2, width: bounds.width, height: lineHeight)
+    lastCurrentLineRect = highlightRect
 
     currentLineColor.setFill()
     highlightRect.fill()

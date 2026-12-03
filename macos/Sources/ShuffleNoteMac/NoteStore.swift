@@ -45,11 +45,12 @@ final class NoteStore: ObservableObject {
     guard !hasAppliedSnapshot || snapshot.publicationSequence > publicationSequence else { return }
     hasAppliedSnapshot = true
     publicationSequence = snapshot.publicationSequence
-    let localNotesChanged = notes != snapshot.notes || deletedMarkers != snapshot.deletedMarkers
-    notes = snapshot.notes
+    let notesChanged = notes != snapshot.notes
+    let localNotesChanged = notesChanged || deletedMarkers != snapshot.deletedMarkers
+    if notesChanged { notes = snapshot.notes }
     deletedMarkers = snapshot.deletedMarkers
-    syncBridgeError = snapshot.bridgeError
-    isReady = snapshot.isReady
+    if syncBridgeError != snapshot.bridgeError { syncBridgeError = snapshot.bridgeError }
+    if isReady != snapshot.isReady { isReady = snapshot.isReady }
     autosaveController.observeExternalSnapshot(snapshot)
     if localNotesChanged {
       NotificationCenter.default.post(name: .noteStoreLocalNotesDidChange, object: self)

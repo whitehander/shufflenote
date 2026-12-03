@@ -76,6 +76,7 @@ final class QuickInputController {
   private let panelDelegate = QuickInputPanelDelegate()
   private var panel: QuickInputPanel?
   private var delayedSaveWorkItem: DispatchWorkItem?
+  private var positionSaveWorkItem: DispatchWorkItem?
   private var cancellables: Set<AnyCancellable> = []
   private var editingNoteID: String?
   private var editingOriginalContent: String?
@@ -244,7 +245,20 @@ final class QuickInputController {
   }
 
   private func scheduleDelayedSaveAndHide() {
-    saveNowAndHide()
+    cancelDelayedSave()
+    guard let panel else { saveNowAndHide(); return }
+    panel.orderOut(nil)
+    let delay = max(0, preferences.quickReopenDelaySeconds)
+    let workItem = DispatchWorkItem { [weak self] in
+      Task { @MainActor [weak self] in
+        guard let self else { return }
+        self.delayedSaveWorkItem = nil
+        let result = await self.saveAndClear()
+        guard result.didSaveLocally else { return }
+      }
+    }
+    delayedSaveWorkItem = workItem
+    DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: workItem)
   }
 
   private func hideWithoutSaving() {
@@ -479,7 +493,7 @@ final class QuickInputController {
       guard panel === movedPanel else {
         return
       }
-      self?.rememberPosition(for: movedPanel)
+      self?.schedulePositionSave(for: movedPanel)
     }
     panel.contentView = NSHostingView(
       rootView: QuickInputView(
@@ -511,6 +525,17 @@ final class QuickInputController {
       return
     }
     rememberPosition(for: panel)
+  }
+
+  private func schedulePositionSave(for panel: NSPanel) {
+    positionSaveWorkItem?.cancel()
+    let item = DispatchWorkItem { [weak self, weak panel] in
+      guard let self, let panel else { return }
+      self.positionSaveWorkItem = nil
+      self.rememberPosition(for: panel)
+    }
+    positionSaveWorkItem = item
+    DispatchQueue.main.asyncAfter(deadline: .now() + 0.25, execute: item)
   }
 
   private func rememberPosition(for panel: NSPanel) {
